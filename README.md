@@ -1,13 +1,19 @@
-# 云桥 QQ 运营中心 · 发布下载
+# 财宝 QQ 运营中心 · 版本下载
 
-[项目首页与使用说明](https://github.com/x86begin-c/yunqiao-qq/tree/main) · [1.0.0 版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.0.0)
+[![AI 会员开通与充值 · www.aizc.club](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/main/docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=yunqiao)
 
-## 1.0.0
+**[www.aizc.club](https://www.aizc.club/)**　·　**[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=yunqiao)**
 
-[下载云桥 1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip.sha256)
+财宝免费开源，会员服务可选，模型 API 单独计费。
 
-完整解压后，Windows 双击 `start.cmd`，Linux 运行 `sh start.sh`。可使用 Docker Compose 或 Python 3.11+ 原生启动。压缩包包含前端构建产物、源码、MIT 许可和第三方声明。请按照包内 README 配置。
+## 财宝 1.1.0
 
-本分支只存放发布文件。日常开发使用 `main`。正式运行前请核对 SHA-256 并了解 [QQ 接入边界](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/research.md)。
+**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.1.0)
 
-AI 会员订阅、充值与 Codex 点数可前往 [www.aizc.club](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=yunqiao)。项目免费自托管，会员和模型 API 分别计费。
+Windows 启动文件为 `start.cmd`，Linux 运行 `sh start.sh`。支持 Docker Compose 和 Python 3.11+ 原生启动。运行包包含构建后的前端、源码、MIT 许可和第三方声明。
+
+[项目首页](https://github.com/x86begin-c/yunqiao-qq/tree/main) · [部署、升级与备份](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/deployment.md) · [QQ 接口支持范围](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/research.md)
+
+## 历史版本
+
+[1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.0.0)
