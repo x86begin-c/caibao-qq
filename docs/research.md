@@ -1,10 +1,10 @@
 # 接口与许可证核实
 
-核对时间 2026-12-17 UTC。使用 GitHub 公开仓库浅克隆、分支及标签列表、Releases API 和各仓库文档，以下链接锁定核对的提交。第三方仓库只用于研究，不随交付包分发。
+核对时间 2026-12-18 UTC。使用 GitHub 公开仓库浅克隆、分支及标签列表、Releases API 和各仓库文档，以下链接锁定核对的提交。第三方仓库只用于研究，不随交付包分发。
 
 |项目和实查版本|依据与结论|采用方式|
 |---|---|---|
-|[NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ/tree/105f38e3ecb1428c147e0f9165f65f854233d988)|唯一公开分支 main 只有 Ending README。没有标签，最新 release 返回 404，napneko.github.io 返回 404。[上一提交](https://github.com/NapNeko/NapCatQQ/blob/363a59563d713064853542053d21c7936a38dadd/README.md) 也只剩 README，提及混合许可、未经授权禁止基于其代码开发，链接的 LICENSE 已不在树里。无法审计当前实现或认定可自由分发。|优先兼容用户合法持有的 NapCatQQ OneBot 11 实例。仅对接标准协议，不复制代码、内置镜像、假设某个历史 WebUI 私有接口仍可用或自动安装第三方 QQ 客户端。|
+|[NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ/tree/105f38e3ecb1428c147e0f9165f65f854233d988)|唯一公开分支 main 只有 Ending README。没有标签，最新 release 返回 404，napneko.github.io 返回 404。[上一提交](https://github.com/NapNeko/NapCatQQ/blob/363a59563d713064853542053d21c7936a38dadd/README.md) 也只剩 README，提及混合许可、未经授权禁止基于其代码开发，链接的 LICENSE 已不在树里。无法审计当前实现或认定可自由分发。|优先兼容用户合法持有的 NapCatQQ OneBot 11 实例。对接下表列出的历史 WebUI 契约和 OneBot 11，按实例实际回执判断兼容性。没有复制上游代码、内置镜像或自动安装 QQ 客户端。|
 |[dix8/QQBot](https://github.com/dix8/QQBot/tree/3830eb407c77a9ef0068b4d517f83f902cd86cdd)|AGPL-3.0。核对 README、docs/plugin-development.md、server/src/ws/{onebot-client,event-handler}.ts、web/src/views 下的 BotsView 与 GroupsView。Fastify、反向 WS、按连接维护 echo 和请求事件、腾讯头像 CDN。|借鉴协议行为，独立实现 Python 适配层。未合并 AGPL 代码。|
 |[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot/tree/9959dd5db92c2a3242a25d9673f3a6ee91f7b13d)|AGPL-3.0。核对 docs/zh/platform/aiocqhttp.md、astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py。使用 X-Self-ID 与反向 WS，有独立的官方机器人接入。|以账号、群、用户分隔会话。无需引入第二个服务和插件执行环境。|
 |[Jiangys-Crz/jiangysbot-public](https://github.com/Jiangys-Crz/jiangysbot-public/tree/dcf05fe326a9c5fe743e5ced6635f2ce8b2855a4)|MIT，README 2.2.0。核对 src/qq.js、docs/QQ机器人指令.md。使用官方 OpenAPI v2 与 OpenID，扫码绑定的是官方机器人。|保留账号独立授权、任务持久化等设计，不混用官方 OpenID 与个人 QQ 号。|
@@ -12,12 +12,28 @@
 
 如后续修改、集成或网络提供上述 AGPL 程序，需另行审核其源代码提供义务。MIT 代码如复用应保留版权和许可。协议对接本身不能代替腾讯平台授权。正式运营前确认 QQ 服务条款、客户同意、个人信息处理权限、广告及模型服务合规性。
 
+## 个人 QQ 扫码依据
+
+核对了 NapCatQQ [历史源码](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/index.ts) 和 [许可证](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/LICENSE)。该提交采用 Limited Redistribution License for NapCat，限制复制、改动和再发布，明确禁止将该代码用于商业目的。财宝的 MIT 许可仅适用于本项目，不授予第三方软件使用权。商业使用须先取得相应授权。当前上游首页只保留结束说明，此处的接口不代表所有安装版本都支持。
+
+另核对了 [小鲸鱼的扫码模块](https://github.com/HaireXe-d/HaireXe-dsh-qq-whale/blob/f861f0ed89bc4d77f8a900b19c8fa64ecd6fecf1/lib/qr-login.js) 和 [MIT 许可证](https://github.com/HaireXe-d/HaireXe-dsh-qq-whale/blob/f861f0ed89bc4d77f8a900b19c8fa64ecd6fecf1/LICENSE)。它也通过 NapCat WebUI 获取个人 QQ 登录二维码。财宝独立实现适配层，不复用其安装器、密钥或账号数据。
+
+|核实依据|财宝使用的接口和校验|
+|---|---|
+|[管理授权](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/Auth.ts)|`POST /api/auth/login` 使用 WebUI 授权摘要，按需提供 `totpCode`。临时 Credential 仅留服务端，关闭时请求 `POST /api/auth/logout` 撤销本次管理授权。|
+|[登录路由](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/router/QQLogin.ts) 与[处理函数](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/QQLogin.ts)|`POST /api/QQLogin/CheckLoginStatus` 读取在线状态和二维码内容。缺码时调用 `GetQQLoginQrcode`，用户刷新时调用 `RefreshQRcode`。只显示受支持的 `https://txz.qq.com/p?k=…` 登录内容。其他格式停止显示，需核实后再适配。|
+|[QQ 客户端](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-shell/base.ts)、[版本路由](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/router/Base.ts)|登录成功后以 `POST /api/QQLogin/GetQQLoginInfo` 获取数字 UIN 和在线状态。`GET /api/base/QQVersion` 获取桌面 QQ 版本，`GET /api/base/GetNapCatVersion` 获取服务版本。|
+|[OneBot 配置](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/OB11Config.ts) 和[配置结构](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/onebot/config.ts)|`POST /api/OB11Config/GetConfig` 读取配置。确认接入后只追加所需的 `network.websocketClients` 条目，通过 `POST /api/OB11Config/SetConfig` 的 `config` 字符串提交完整配置，再次读取核实。上游没有原子条件写入，配对期间请不要同时编辑配置。|
+|[反向 WS](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-onebot/network/websocket-client.ts) 和[版本回执](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-onebot/action/system/GetVersionInfo.ts)|检查 Bearer、`X-Self-ID`、`get_login_info`、`get_status` 和 `get_version_info`。只接受 `NapCat.Onebot`、`v11` 和非空版本，不使用 QQ 开放平台机器人登录。|
+
+这套校验依赖部署者信任自己的 NapCat 和电脑 QQ。接口返回值无法证明任意第三方服务的真实性，也不构成腾讯官方认证。财宝不接收 QQ 密码，不代过验证码，不保证腾讯的设备验证、风控或后续版本兼容。测试使用隔离的接口服务，未代用户登录真实 QQ。
+
 ## 接口边界
 
 * OneBot 端启用反向 Universal WebSocket、JSON 数组消息、独立 Bearer Token，绑定预期 QQ。通过 get_login_info 核验身份、get_status 确认在线、get_version_info 记录实际报告版本。未知状态不算在线。通过 get_friend_list、get_group_list 拉取名单。get_group_member_list 只按需读取。get_group_member_info 核实群管理员角色或目标群成员身份。
 * request 事件携带 flag，用 set_friend_add_request(flag, approve) 及 set_group_add_request(flag, sub_type, approve) 处理。只自动同意关键词匹配的好友申请和有管理权且明确启用、匹配规则的群 add。invite 表示邀请登录号入群，必须人工处理。friend_add、group_increase 通知触发欢迎逻辑。
 * send_private_msg(user_id,message)、send_group_msg(group_id,message) 仅发送数组段 text、image 或 at，图片使用 base64://。链接、活动和商品是文本内容。群友定向使用群内 @，对方和群均须授权。私信不会因群成员身份自动开放。成功要求实际 message_id 回执。拒绝、超时、权限不足按实际结果记录，不伪造送达或已读。
-* 无标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。后台提供协议端登录页跳转、连接启停与重新握手。二维码、二次验证和 QQ 登录凭证由外部实例管理。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示首字。
+* OneBot 11 没有标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。扫码由上述独立的 NapCat WebUI 提供。QQ 登录凭证由 QQ 客户端管理，相关二次验证需本人完成。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示首字。
 * 没有 aizc.club 的接口合同，不向猜测的路径发请求。只有管理员明确配置的适配器地址才能调用。Claude、Gemini 等需服务商或网关支持 OpenAI Chat Completions。实际可用模型、平台权限和协议端兼容性需在相应环境验证。
 
 ### 群成员添加好友与群发

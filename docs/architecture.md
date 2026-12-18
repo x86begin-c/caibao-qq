@@ -1,6 +1,6 @@
 # 财宝 · 架构与可行性
 
-浏览器使用 Vue 3、TypeScript、Vite、Element Plus、Lucide 图标与 Vue Flow 图编辑器。单进程 FastAPI 同源提供构建产物、管理 API、管理端实时事件 WS、OneBot 反向 WS 和签名网站入站。使用成熟的 SQLAlchemy、APScheduler、cryptography、Argon2 和 HTTPX。多账号在同一实例中隔离授权、消息、模型配置与任务。更换协议端只需保持 OneBot 11 通用连接与动作契约。详见 [调研结果](research.md)。
+浏览器使用 Vue 3、TypeScript、Vite、Element Plus、Lucide 图标与 Vue Flow 图编辑器。单进程 FastAPI 同源提供构建产物、管理 API、管理端实时事件 WS、OneBot 反向 WS 和签名网站入站。使用成熟的 SQLAlchemy、APScheduler、cryptography、Argon2 和 HTTPX。多账号在同一实例中隔离授权、消息、模型配置与任务。个人 QQ 扫码使用 NapCat WebUI，收发消息走 NapCat.Onebot v11 Universal 反向连接。详见 [调研结果](research.md)。
 
 ## 界面与终端
 
@@ -22,6 +22,8 @@
 |---|---|
 |users / sessions|唯一用户名，口令 Argon2 哈希，角色、有效期与可撤销会话。会话只存随机令牌摘要和简化设备类别|
 |accounts|唯一 QQ 号，独立 Token、登录页、版本、连接状态、欢迎审批规则、AI 和网站配置|
+|napcat_access|实例地址摘要为主键。仅在管理员主动记住授权时加密保存 WebUI 鉴权摘要|
+|napcat_bindings|账号外键、登录实例地址摘要、电脑 QQ 版本及连接设置读回状态。读回前禁止反向连接|
 |contacts|账号 + 类型 + QQ 或群号。记录当前名单、分类、标签、授权凭据说明、黑名单、群管理规则、客户来源、意向阶段和成交时间|
 |messages|收发方向、会话、发件人、内容、时间、来源、去重键、结果与回执。群内自动答复按 thread_qq 记录对应提问者。支持查询历史及限额|
 |tickets|好友或群申请、主动添加群友、群收藏、邀请、人工客服、通知、跟进、工作流审核。按账号记录处理状态和结论|
@@ -30,5 +32,7 @@
 |events / logs|事件防重、审计、异常与连接日志。审计仅存操作摘要，不抄录请求体或凭据|
 
 启动时由 `app/db.py` 创建缺失表，并为早期数据库增加缺失的 `messages.thread_qq` 和 `sessions.device` 列。该步骤同时支持 SQLite 与 PostgreSQL。执行结构变更前需要备份。
+
+`app/napcat_client.py` 封装经过核实的 WebUI 接口。`app/napcat.py` 将临时授权限定在原管理员会话和所选实例内，5 分钟到期。二维码仅返回给原浏览器，由本地组件绘制。确认时重新核对账号并检查原配置，写入后读回，等待真实 OneBot 握手。
 
 协议动作集中于 `app/onebot.py`。群成员加好友进度及群发筛选位于 `app/outreach.py`，发送许可与防重复检查集中于 `app/delivery.py`。只在测试环境使用协议对端和 HTTP 替身。没有绑定 QQ、网站和模型时后台显示空数据和可执行的配置入口。手工建立 CRM、编辑模板、编排与本地节点执行均可独立操作。创建发送任务前需要已核验并授权的对象。

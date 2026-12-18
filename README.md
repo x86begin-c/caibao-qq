@@ -15,16 +15,19 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip"><strong>下载运行包 1.1.0</strong></a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip"><strong>下载运行包 1.2.0</strong></a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
 ## 功能清单
 
-### 01　QQ 账号管理
+### 01　个人 QQ 扫码登录与多账号管理
+
+- 手机 QQ 扫码、动态码验证、二维码刷新、已登录账号识别、登录设备与账号核对。
+- 自动生成独立通信令牌、配置反向连接、回读设置并核验在线状态。仅支持个人 QQ，无官方机器人登录入口。
 
 - 多账号接入与切换，头像、昵称、QQ 号、账号别名、协议端版本、在线状态与最近检查时间。
-- 每个账号独立设置连接令牌、好友规则、群规则、消息限额、任务和 AI 参数。
-- 启用或停止接入、重新连接、异常提醒、接口返回码和响应耗时。扫码登录由协议端提供。
+- 每个账号独立设置好友规则、群规则、消息限额、任务和 AI 参数。
+- 启用或停止接入、重新连接、异常提醒、接口返回码和响应耗时。支持选择多个 NapCat 实例。
 
 ### 02　好友管理
 
@@ -127,15 +130,15 @@
 |服务端|Windows、Linux、Docker Compose，Python 3.11+|
 |前后端|Vue 3、TypeScript、Element Plus、FastAPI、WebSocket、APScheduler|
 |数据库|SQLite，支持 PostgreSQL|
-|QQ 协议|自备合法可用的 NapCatQQ 或兼容 OneBot 11 的协议端，反向 Universal WebSocket|
+|QQ 协议|自备获许可的 NapCatQQ 与电脑 QQ，扫码需兼容 WebUI，消息连接仅接受 NapCat.Onebot v11。第三方许可限制见[接口核实](docs/research.md)|
 |联系权限|人工消息、定时通知、工作流回复、欢迎语和 AI 回复分别授权。群内定向 @ 同时校验群和成员权限|
 |项目许可|[MIT](LICENSE) · [第三方依赖声明](docs/THIRD-PARTY-NOTICES.txt)|
 
 ## 下载与文档
 
-[运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0)
+[运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.2.0)
 
-[部署与备份](docs/deployment.md) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
+[部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 
 [架构与数据结构](docs/architecture.md) · [开发与测试](docs/testing.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)
 
