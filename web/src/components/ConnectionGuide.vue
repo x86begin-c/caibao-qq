@@ -1,27 +1,27 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { UserRoundPlus, QrCode, Cable, Plus, ArrowUpRight } from 'lucide-vue-next'
+import { ShieldCheck, QrCode, CircleCheck, ArrowUpRight } from 'lucide-vue-next'
 import { isAdmin } from '../state'
 const emit = defineEmits<{ create: [] }>()
 const route = useRoute()
 const router = useRouter()
 const steps = [
   {
-    icon: UserRoundPlus,
-    heading: '填写接入信息',
-    note: '填写 QQ 号，生成独立的 OneBot 访问令牌。',
+    icon: QrCode,
+    heading: '手机 QQ 扫码',
+    note: '打开手机 QQ，点击消息页右上角的「＋」和「扫一扫」。',
     tone: 'blue',
   },
   {
-    icon: QrCode,
-    heading: '扫码登录 QQ',
-    note: '在可信的协议端登录页用手机 QQ 扫码确认。',
+    icon: ShieldCheck,
+    heading: '确认个人账号',
+    note: '在手机上确认登录，回到财宝核对 QQ 号和昵称。',
     tone: 'violet',
   },
   {
-    icon: Cable,
-    heading: '连接协议端',
-    note: '在协议端填写反向 WebSocket 地址和相同令牌。',
+    icon: CircleCheck,
+    heading: '自动连接',
+    note: '财宝完成配置和在线核验后，即可同步好友和群组。',
     tone: 'good',
   },
 ]
@@ -33,17 +33,17 @@ const steps = [
       <p>
         {{
           isAdmin
-            ? '支持 NapCatQQ 和兼容 OneBot 11 的协议端。'
+            ? '通过你自己的 NapCat 登录个人 QQ，无需注册官方机器人。'
             : '请联系管理员接入账号，完成后可在顶部切换。'
         }}
       </p>
       <el-button
         v-if="isAdmin"
-        :icon="Plus"
+        :icon="QrCode"
         type="primary"
         @click="route.path === '/accounts' ? emit('create') : router.push('/accounts?new=1')"
       >
-        接入第一个账号
+        扫码登录个人 QQ
       </el-button>
       <el-button
         v-else-if="route.path !== '/accounts'"

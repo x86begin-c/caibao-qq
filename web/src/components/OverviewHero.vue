@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, CalendarDays, ListChecks, Send, UserRoundPlus } from 'lucide-vue-next'
+import { Plus, QrCode, CalendarDays, ListChecks, Send, UserRoundPlus } from 'lucide-vue-next'
 import { state, isAdmin, canWrite, tickets } from '../state'
 import Seascape from './Seascape.vue'
 const router = useRouter()
@@ -45,12 +45,12 @@ watch(date, () => emit('midnight'))
       <div class="actions">
         <el-button
           type="primary"
-          :icon="Plus"
+          :icon="state.aid ? Plus : QrCode"
           :class="{ task: state.aid }"
           v-if="canWrite && (state.aid || isAdmin)"
           @click="router.push(state.aid ? '/tasks?new=1' : '/accounts?new=1')"
         >
-          {{ state.aid ? '新建任务' : '接入 QQ 账号' }}
+          {{ state.aid ? '新建任务' : '扫码登录 QQ' }}
         </el-button>
         <template v-if="state.aid && canWrite">
           <el-button :icon="Send" class="mass" @click="router.push('/tasks?bulk=user')">

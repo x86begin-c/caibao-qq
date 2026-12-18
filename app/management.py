@@ -20,6 +20,7 @@ from .db import (
     Knowledge,
     Log,
     Message,
+    NapCatBinding,
     Run,
     Template,
     Ticket,
@@ -38,8 +39,22 @@ router = APIRouter(prefix="/api")
 async def accounts(u=Depends(current)):
     with DB() as db:
         return [
-            {**public_account(a, u.role == "admin"), "connected": a.id in onebot.links}
-            for a in db.scalars(select(Account).order_by(Account.id))
+            {
+                **public_account(a, u.role == "admin"),
+                "connected": a.id in onebot.links,
+                "paired": binding is not None,
+                "qq_version": binding.qq_version if binding else "",
+                "personal_verified": bool(
+                    binding
+                    and binding.configured
+                    and a.online
+                    and a.id in onebot.links
+                    and onebot.links[a.id].ready
+                ),
+            }
+            for a, binding in db.execute(
+                select(Account, NapCatBinding).outerjoin(NapCatBinding).order_by(Account.id)
+            )
         ]
 
 
@@ -69,6 +84,9 @@ def store_account(data, aid=None):
         if aid:
             a = one(db, Account, aid)
             require(a.qq == data.qq, "不能修改绑定的 QQ 号")
+            if db.get(NapCatBinding, aid):
+                require(not data.token, "扫码账号由系统管理通信令牌，请通过重新扫码修复连接")
+                require(data.login_url == a.login_url, "扫码账号无需设置外部登录页")
         else:
             require(data.token, "请填写协议端令牌")
             require(

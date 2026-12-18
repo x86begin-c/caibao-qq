@@ -1,0 +1,788 @@
+<script setup lang="ts">
+import { QrcodeSvg } from 'qrcode.vue'
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  KeyRound,
+  LoaderCircle,
+  Monitor,
+  RefreshCw,
+  ScanLine,
+  ShieldCheck,
+  Smartphone,
+  Unplug,
+} from 'lucide-vue-next'
+import { useQQScan } from './qqScan'
+const emit = defineEmits<{ manual: [] }>()
+const {
+  visible,
+  phase,
+  instances,
+  active,
+  source,
+  access,
+  code,
+  remember,
+  busy,
+  error,
+  late,
+  personal,
+  qr,
+  version,
+  target,
+  synced,
+  step,
+  close,
+  open,
+  select,
+  forget,
+  start,
+  poll,
+  bind,
+  sync,
+} = useQQScan()
+defineExpose({ open })
+function manual() {
+  close()
+  emit('manual')
+}
+</script>
+
+<template>
+  <el-dialog
+    :model-value="visible"
+    title="登录个人 QQ"
+    class="qq-login"
+    width="468px"
+    align-center
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
+    destroy-on-close
+    @close="close"
+  >
+    <div class="scan-flow">
+      <div v-if="instances.length > 1 && phase !== 'connected'" class="source">
+        <label for="napcat-source">登录实例</label>
+        <el-select id="napcat-source" :model-value="source" :disabled="busy" @change="select">
+          <el-option
+            v-for="(item, i) in instances"
+            :key="item.id"
+            :value="item.id"
+            :label="'实例 ' + (i + 1) + ' · ' + item.address + (item.preferred ? '（上次使用）' : '')"
+          />
+        </el-select>
+      </div>
+
+      <form v-if="phase === 'setup' || phase === 'otp'" class="setup" @submit.prevent="start">
+        <template v-if="phase === 'setup'">
+          <div class="intro">
+            <div class="illustration">
+              <Monitor :size="26" />
+              <i><ScanLine :size="16" /></i>
+            </div>
+            <div>
+              <h3>首次连接 NapCat</h3>
+              <p>它负责在电脑上登录你的个人 QQ。</p>
+            </div>
+          </div>
+          <ol class="instructions">
+            <li>
+              <span>1</span>
+              <div>在运行 QQ 的电脑上启动 NapCat，保留启动窗口。</div>
+            </li>
+            <li>
+              <span>2</span>
+              <div>
+                复制
+                <strong>WebUi User Panel Url</strong>
+                中带
+                <code>token=</code>
+                的整行。
+              </div>
+            </li>
+          </ol>
+          <label class="field" for="webui-address">NapCat 管理链接</label>
+          <el-input
+            id="webui-address"
+            v-model="access"
+            type="password"
+            autocomplete="off"
+            :prefix-icon="KeyRound"
+            placeholder="粘贴完整链接，无需拆分"
+            maxlength="2048"
+            :disabled="busy"
+            size="large"
+            autocapitalize="off"
+            spellcheck="false"
+          />
+          <div class="server">当前实例 · {{ active?.address }}</div>
+          <el-checkbox v-model="remember" :disabled="busy">加密记住授权，下次直接扫码</el-checkbox>
+          <details class="help">
+            <summary>
+              <ChevronDown :size="15" />
+              找不到启动窗口或管理链接
+            </summary>
+            <p>
+              先在电脑上确认已安装并启动来源可信、允许使用的 NapCat。单独打开桌面 QQ 无法提供登录码。
+            </p>
+            <p>
+              在 NapCat 启动日志里搜索
+              <b>WebUi</b>
+              。也可直接粘贴自己的 WebUI 密钥。请勿输入 QQ 密码或转发管理链接。
+            </p>
+            <p>
+              财宝不附带 NapCat。未安装时请联系部署人员配置兼容实例，仅在自己的电脑或可信服务器上使用。
+            </p>
+          </details>
+        </template>
+        <template v-else>
+          <div class="intro">
+            <div class="illustration"><ShieldCheck :size="27" /></div>
+            <div>
+              <h3>验证 NapCat 管理授权</h3>
+              <p>打开绑定的身份验证器，输入当前动态码。</p>
+            </div>
+          </div>
+          <label class="field" for="webui-otp">六位动态验证码</label>
+          <el-input
+            id="webui-otp"
+            v-model="code"
+            maxlength="6"
+            size="large"
+            required
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="请输入六位数字"
+          />
+        </template>
+        <p class="alert" role="alert" v-if="error">
+          <CircleAlert :size="17" />
+          {{ error }}
+        </p>
+        <el-button
+          type="primary"
+          size="large"
+          native-type="submit"
+          :loading="busy"
+          :disabled="phase === 'setup' ? !access.trim() : !/^[0-9]{6}$/.test(code)"
+        >
+          {{ phase === 'setup' ? '连接并获取二维码' : '验证并继续' }}
+          <ArrowRight v-if="!busy" :size="17" />
+        </el-button>
+      </form>
+
+      <section v-else-if="phase === 'failed'" class="stage">
+        <div class="status-icon warning"><Unplug :size="32" /></div>
+        <h3>连接未完成</h3>
+        <p role="alert">{{ error }}</p>
+        <p v-if="active?.managed" class="sub">请联系部署人员检查此实例的管理授权。</p>
+        <el-button type="primary" :icon="RefreshCw" @click="source ? select(source) : open(target)">
+          重新连接
+        </el-button>
+      </section>
+
+      <section v-else class="progress" :class="{ scanning: phase === 'qr' }">
+        <ol class="steps" aria-label="登录进度">
+          <li
+            v-for="(s, i) in ['手机扫码', '确认账号', '连接完成']"
+            :key="s"
+            :class="{ active: i + 1 === step, done: i + 1 < step || step === 3 }"
+            :aria-current="i + 1 === step ? 'step' : undefined"
+          >
+            <span>
+              <Check v-if="i + 1 < step || step === 3" :size="13" />
+              <template v-else>{{ i + 1 }}</template>
+            </span>
+            {{ s }}
+          </li>
+        </ol>
+        <div class="stage" aria-live="polite">
+          <template v-if="phase === 'qr' && qr">
+            <div class="qr">
+              <QrcodeSvg
+                :value="qr"
+                :size="218"
+                :margin="4"
+                level="M"
+                foreground="#101b31"
+                background="#ffffff"
+                role="img"
+                aria-label="请用手机 QQ 扫描此登录二维码"
+              />
+            </div>
+            <h3>打开手机 QQ 扫一扫</h3>
+            <p>
+              在消息页右上角点「＋」选择「扫一扫」。
+              <br />
+              核对登录设备后，在手机上确认。
+            </p>
+            <button class="text-link" :disabled="busy" @click="poll(true)">
+              <RefreshCw :size="14" />
+              刷新二维码
+            </button>
+            <p class="phone-tip">请在电脑打开此页，用手机 QQ 扫码。</p>
+          </template>
+          <template v-else-if="phase === 'expired'">
+            <div class="status-icon warning"><RefreshCw :size="30" /></div>
+            <h3>二维码已失效或登录中断</h3>
+            <p>请刷新登录码，再用手机 QQ 扫描。</p>
+            <el-button type="primary" :icon="RefreshCw" @click="poll(true)">刷新二维码</el-button>
+          </template>
+          <template v-else-if="phase === 'scanned'">
+            <div class="status-icon"><Smartphone :size="33" /></div>
+            <h3>已扫码，等待 QQ 确认</h3>
+            <p>请在手机上确认电脑登录。如有安全验证，请按 QQ 的提示完成。</p>
+          </template>
+          <template v-else-if="phase === 'offline'">
+            <div class="status-icon warning"><Monitor :size="32" /></div>
+            <h3>电脑 QQ 暂时离线</h3>
+            <p>请查看电脑 QQ 和 NapCat 的网络或登录提示。恢复后这里会自动更新。</p>
+          </template>
+          <template v-else-if="phase === 'confirm' || phase === 'connecting' || phase === 'connected'">
+            <div class="portrait">
+              <Face :size="72" :qq="personal.qq" :name="personal.nickname" />
+              <i v-if="phase === 'connected'"><Check :size="16" :stroke-width="3" /></i>
+            </div>
+            <h3>
+              {{
+                phase === 'connected'
+                  ? '个人 QQ 已连接'
+                  : phase === 'confirm'
+                    ? '确认登录的个人 QQ'
+                    : '正在核对连接'
+              }}
+            </h3>
+            <div class="identity">
+              <b>{{ personal.nickname || 'QQ 用户' }}</b>
+              <span>QQ {{ personal.qq }}</span>
+              <small>电脑 QQ {{ personal.qq_version }}</small>
+            </div>
+            <template v-if="phase === 'confirm'">
+              <p>
+                {{
+                  personal.existing
+                    ? '将沿用这个账号已有的运营规则和历史记录。'
+                    : '确认后，财宝会在 NapCat 中添加此账号的消息连接。'
+                }}
+              </p>
+              <el-button size="large" type="primary" :loading="busy" class="wide" @click="bind">
+                确认接入
+                <ArrowRight v-if="!busy" :size="17" />
+              </el-button>
+            </template>
+            <template v-else-if="phase === 'connecting'">
+              <p class="row connecting">
+                <LoaderCircle :size="18" class="spin" />
+                等待此 QQ 的在线回执
+              </p>
+              <p v-if="late" class="sub">
+                暂未收到连接。请确认 NapCat
+                能访问财宝，查看「连接日志」排查。可以关闭此页，后台会继续等待。
+              </p>
+            </template>
+            <template v-else>
+              <p class="row complete">
+                <CircleCheck :size="17" />
+                {{ synced || '登录账号与消息连接一致' }}
+              </p>
+              <p class="alert" v-if="error" role="alert">{{ error }}</p>
+              <div class="actions wide">
+                <el-button v-if="!synced" :loading="busy" @click="sync">同步好友和群组</el-button>
+                <el-button type="primary" :disabled="busy" @click="close">完成</el-button>
+              </div>
+            </template>
+          </template>
+          <template v-else>
+            <div class="status-icon"><LoaderCircle class="spin" :size="30" /></div>
+            <h3>{{ phase === 'loading' ? '正在连接登录服务' : '正在获取 QQ 登录码' }}</h3>
+            <p v-if="late">请检查 NapCat 是否已启动，或尝试刷新。</p>
+            <button v-if="late" class="text-link" @click="poll(true)">
+              <RefreshCw :size="14" />
+              刷新二维码
+            </button>
+          </template>
+        </div>
+        <div class="security">
+          <ShieldCheck :size="16" />
+          <span v-if="phase === 'qr'">仅限本人扫码，请勿截图转发</span>
+          <span v-else-if="target">仅接入 QQ {{ target.qq }}</span>
+          <span v-else>仅接入个人 QQ</span>
+          <small v-if="version">NapCat {{ version }}</small>
+        </div>
+      </section>
+
+      <footer v-if="phase !== 'connected'" class="between">
+        <button v-if="active?.saved" :disabled="busy" class="text-link" @click="forget">
+          忘记管理授权
+        </button>
+        <button
+          v-else-if="!target && ['setup', 'failed', 'otp'].includes(phase)"
+          :disabled="busy"
+          class="text-link"
+          @click="manual"
+        >
+          高级 · 手动配置
+        </button>
+        <span v-else class="sub">{{ active?.address }}</span>
+        <button class="dismiss" :disabled="busy" @click="close">
+          {{ phase === 'connecting' ? '稍后查看' : '取消' }}
+        </button>
+      </footer>
+    </div>
+  </el-dialog>
+</template>
+<style scoped>
+.scan-flow {
+  color: var(--body);
+  overflow-wrap: anywhere;
+}
+.scan-flow h3,
+strong,
+.field,
+.identity b {
+  color: var(--ink);
+}
+.scan-flow ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.scan-flow p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--body);
+}
+.scan-flow .sub,
+.server {
+  font-size: 12px;
+  color: var(--muted);
+}
+.scan-flow button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+.source,
+.intro,
+.instructions li,
+.steps,
+.steps li,
+.security,
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.source {
+  margin: 1px 0 16px;
+  font-size: 13px;
+}
+.source label {
+  flex-shrink: 0;
+}
+.source .el-select {
+  flex: 1;
+  min-width: 0;
+}
+.intro {
+  padding: 18px;
+  gap: 16px;
+  border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--line));
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse 50% 120% at 5% 70%, var(--soft), transparent),
+    linear-gradient(130deg, var(--pale), var(--card));
+}
+.intro p {
+  margin-top: 4px;
+  color: var(--body);
+}
+.illustration,
+.status-icon,
+.portrait {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.illustration {
+  width: 47px;
+  height: 47px;
+  margin-right: 3px;
+  background: var(--card);
+  color: var(--primary);
+  border-radius: 15px;
+  box-shadow: var(--raised);
+}
+.illustration i,
+.portrait i {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  width: 25px;
+  height: 25px;
+  border-radius: 9px;
+  border: 2px solid var(--card);
+  color: white;
+  background: var(--active-fill);
+}
+.scan-flow .instructions {
+  margin: 19px 0 20px;
+}
+.instructions li {
+  align-items: flex-start;
+  line-height: 1.8;
+  font-size: 13px;
+}
+.instructions li + li {
+  margin-top: 9px;
+}
+.instructions span,
+.steps span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  border-radius: 50%;
+  height: 21px;
+  width: 21px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--soft);
+}
+.instructions span {
+  margin-top: 1px;
+}
+.instructions code {
+  font-size: 12px;
+  color: var(--primary);
+}
+.field {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  margin: 18px 0 8px;
+}
+.server {
+  margin: 6px 0;
+}
+.help {
+  padding: 5px 0 2px;
+}
+.help summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--primary);
+  gap: 6px;
+  font-size: 13px;
+  width: fit-content;
+}
+.help summary::-webkit-details-marker {
+  display: none;
+}
+.help[open] summary svg {
+  transform: rotate(180deg);
+}
+.help p {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.setup > .el-button {
+  margin-top: 20px;
+  width: 100%;
+}
+.scan-flow .el-button--large {
+  min-height: 43px;
+  font-size: 14px;
+}
+.scan-flow .el-button--large svg {
+  margin-left: 8px;
+}
+.scan-flow .alert {
+  padding: 10px 12px;
+  margin-top: 12px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--card));
+  text-align: left;
+  border-radius: 10px;
+}
+.alert svg {
+  flex: none;
+}
+.steps {
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.steps li {
+  gap: 6px;
+  white-space: nowrap;
+}
+.steps li + li {
+  flex: 1;
+}
+.steps li + li::before {
+  content: '';
+  flex: 1;
+  width: 7px;
+  height: 1px;
+  background: var(--stroke);
+  margin-right: 5px;
+}
+.steps li:not(.active, .done) span {
+  background: var(--fog);
+  color: var(--muted);
+}
+.steps .active {
+  color: var(--primary);
+  font-weight: 600;
+}
+.steps .done,
+.complete {
+  color: var(--green);
+}
+.steps .done span {
+  background: var(--success-soft);
+  color: var(--green);
+}
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  min-height: 265px;
+  padding: 28px 0 19px;
+}
+.stage h3 {
+  font-size: 18px;
+}
+.stage p {
+  max-width: 320px;
+}
+.stage > .el-button,
+.stage > .actions {
+  margin-top: 10px;
+}
+.stage > .actions {
+  display: flex;
+  gap: 10px;
+}
+.stage > .actions .el-button {
+  flex: 1;
+  min-height: 41px;
+}
+.qr {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  background: #fff;
+  border: 1px solid var(--stroke);
+  box-shadow:
+    var(--raised),
+    0 0 0 7px var(--pale);
+  border-radius: 18px;
+  margin: 4px auto 14px;
+  overflow: hidden;
+}
+.qr svg {
+  width: min(218px, 60vw);
+  height: auto;
+}
+.phone-tip {
+  display: none;
+}
+.status-icon {
+  width: 68px;
+  height: 68px;
+  margin-bottom: 10px;
+  background: var(--soft);
+  color: var(--primary);
+  border-radius: 24px;
+}
+.warning {
+  background: color-mix(in srgb, var(--amber) 10%, var(--card));
+  color: var(--amber);
+}
+.portrait {
+  margin: 4px 0 10px;
+}
+.portrait i {
+  right: -1px;
+  bottom: -1px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.6;
+  margin-bottom: 6px;
+}
+.identity b {
+  font-size: 16px;
+}
+.identity small {
+  color: var(--muted);
+}
+.stage .complete {
+  color: var(--green);
+}
+.stage .connecting {
+  color: var(--primary);
+}
+.spin {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+.security {
+  border-radius: 11px;
+  background: var(--fog);
+  padding: 11px 13px;
+  gap: 6px;
+  color: var(--body);
+  font-size: 12px;
+}
+.security svg {
+  color: var(--green);
+  flex: none;
+}
+.security small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+footer {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  gap: 8px;
+}
+footer .text-link,
+.dismiss {
+  font-size: 13px;
+  min-height: 28px;
+}
+.dismiss {
+  color: var(--muted);
+  margin-left: auto;
+  cursor: pointer;
+  padding-inline: 6px;
+}
+.dismiss:hover {
+  color: var(--ink);
+}
+@media (max-width: 720px) {
+  .intro {
+    padding: 13px;
+    gap: 13px;
+  }
+  .intro h3 {
+    font-size: 15px;
+  }
+  .intro p {
+    font-size: 12px;
+  }
+  .stage {
+    padding: 24px 0 16px;
+  }
+  .steps {
+    gap: 6px;
+  }
+  .steps li {
+    gap: 4px;
+  }
+  .steps li + li::before {
+    margin-right: 1px;
+  }
+  .stage .phone-tip {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .security small {
+    display: none;
+  }
+  .security {
+    justify-content: center;
+  }
+  footer {
+    margin-top: 12px;
+    padding-top: 6px;
+  }
+  .help summary,
+  .dismiss {
+    min-height: 40px;
+  }
+  .setup > .el-button {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .steps li + li::before {
+    display: none;
+  }
+  .steps li + li {
+    flex: auto;
+    justify-content: flex-end;
+  }
+  .steps span {
+    width: 17px;
+    height: 17px;
+  }
+  .steps {
+    font-size: 11px;
+  }
+  .setup :deep(.el-checkbox__label) {
+    font-size: 12px;
+  }
+}
+@media (max-height: 745px) {
+  .scanning .stage {
+    gap: 6px;
+    padding: 14px 0 9px;
+  }
+  .qr {
+    margin: 4px auto 7px;
+  }
+  .qr svg {
+    width: clamp(156px, 29vh, 190px);
+  }
+  .scanning .stage h3 {
+    font-size: 16px;
+  }
+  .scanning .stage p {
+    line-height: 1.56;
+  }
+  .scanning + footer {
+    margin-top: 8px;
+    padding-top: 3px;
+  }
+}
+@media (max-height: 602px) and (max-width: 720px) {
+  .scanning .steps {
+    display: none;
+  }
+  .scanning .stage {
+    padding-top: 3px;
+  }
+}
+</style>

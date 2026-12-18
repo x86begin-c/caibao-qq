@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import ConnectionGuide from '../components/ConnectionGuide.vue'
+import QQScan from '../components/QQScan.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Plus,
   Copy,
   Settings2,
   QrCode,
@@ -35,6 +35,7 @@ import {
 } from '../state'
 const route = useRoute(),
   router = useRouter()
+const scan = ref<InstanceType<typeof QQScan>>()
 const checkId = ref(0),
   results = ref<Row[]>([])
 const actions: Row = {
@@ -72,9 +73,14 @@ const selected = computed(() => state.accounts.find((a) => a.id === detail.value
 function address(id: number) {
   return location.origin.replace(/^http/, 'ws') + '/onebot/' + id
 }
+function useScan(a: Row) {
+  detail.value = 0
+  scan.value?.open(a)
+}
 function show(a?: Row) {
   id.value = a?.id || 0
   form.value = {
+    paired: !!a?.paired,
     qq: a?.qq || '',
     label: a?.label || '',
     token: '',
@@ -98,11 +104,13 @@ async function save() {
   if (!form.value.qq || (!id.value && !form.value.token)) return warn('请填写 QQ 号和令牌')
   busy.value = true
   try {
-    const v = await api(
-      '/accounts' + (id.value ? '/' + id.value : ''),
-      id.value ? 'PUT' : 'POST',
-      form.value,
-    )
+    const v = await api('/accounts' + (id.value ? '/' + id.value : ''), id.value ? 'PUT' : 'POST', {
+      qq: form.value.qq,
+      label: form.value.label,
+      token: form.value.token,
+      login_url: form.value.login_url,
+      policy: form.value.policy,
+    })
     await loadAccounts()
     choose(v.id)
     edit.value = false
@@ -133,20 +141,25 @@ function go(a: Row, path: string) {
 }
 onMounted(() => {
   if (route.query.new && isAdmin.value) {
-    show()
+    scan.value?.open()
     router.replace('/accounts')
   }
 })
 </script>
 <template>
-  <Heading note="管理 OneBot 11 连接和每个账号的独立运营规则。">
+  <Heading note="用手机 QQ 扫码登录个人账号，独立管理每个账号的好友规则和发送限额。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
-    <el-button v-if="isAdmin && state.accounts.length" type="primary" :icon="Plus" @click="show()">
-      接入账号
+    <el-button
+      v-if="isAdmin && state.accounts.length"
+      type="primary"
+      :icon="QrCode"
+      @click="scan?.open()"
+    >
+      扫码登录
     </el-button>
   </Heading>
   <div class="stack">
-    <ConnectionGuide v-if="!state.accounts.length" @create="show()" />
+    <ConnectionGuide v-if="!state.accounts.length" @create="scan?.open()" />
     <div class="ac-grid" v-else>
       <section
         v-for="a in state.accounts"
@@ -178,6 +191,22 @@ onMounted(() => {
           </div>
           <div class="properties">
             <div class="between">
+              <span>账号核验</span>
+              <b :class="{ green: a.personal_verified }">
+                {{
+                  a.personal_verified
+                    ? '个人 QQ · 已核验'
+                    : a.paired
+                      ? '个人 QQ · 等待连接'
+                      : '手动接入 · 未核验客户端'
+                }}
+              </b>
+            </div>
+            <div class="between" v-if="a.paired && a.qq_version">
+              <span>电脑 QQ</span>
+              <b>{{ a.qq_version }}</b>
+            </div>
+            <div class="between">
               <span>协议端</span>
               <b>{{ a.version || '未报告版本' }}</b>
             </div>
@@ -195,7 +224,15 @@ onMounted(() => {
             </div>
           </div>
           <div class="actions access">
-            <el-button v-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
+            <el-button
+              v-if="isAdmin && a.paired"
+              :icon="QrCode"
+              :disabled="!a.enabled"
+              @click="scan?.open(a)"
+            >
+              {{ a.online ? '登录管理' : '重新登录' }}
+            </el-button>
+            <el-button v-else-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
             <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
             <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">日志</el-button>
           </div>
@@ -224,13 +261,15 @@ onMounted(() => {
       </section>
     </div>
     <p class="note">
-      QQ 扫码登录和退出在协议端完成。启用、停止与重连只影响财宝的连接，身份与在线状态验证成功后才能发送。
+      仅连接自己的个人 QQ。每个同时在线的账号需要单独的 NapCat 实例。停止接入只断开财宝连接，退出 QQ
+      请在手机或电脑 QQ 上操作。
     </p>
   </div>
+  <QQScan v-if="isAdmin" ref="scan" @manual="show()" />
   <el-drawer
     v-model="edit"
     size="550px"
-    :title="id ? '账号配置' : '接入 QQ 账号'"
+    :title="id ? '账号配置' : '手动配置 NapCat'"
     destroy-on-close
     :close-on-click-modal="false"
   >
@@ -248,32 +287,36 @@ onMounted(() => {
           <el-form-item label="账号别名">
             <el-input v-model="form.label" placeholder="用于区分不同团队或用途" maxlength="80" />
           </el-form-item>
-          <el-form-item label="OneBot 访问令牌" :required="!id">
-            <div class="row wide">
-              <el-input
-                v-model="form.token"
-                type="password"
-                show-password
-                autocomplete="new-password"
-                :placeholder="id ? '留空保留原令牌' : '至少 16 位，需与协议端相同'"
-              />
-              <el-button @click="form.token = randomKey()" :icon="KeyRound">生成</el-button>
-              <el-button
-                :disabled="!form.token"
-                @click="copy(form.token)"
-                :icon="Copy"
-                title="复制令牌"
-              />
+          <div v-if="form.paired" class="note">已通过扫码接入个人 QQ。消息连接由财宝自动配置。</div>
+          <template v-else>
+            <el-form-item label="OneBot 访问令牌" :required="!id">
+              <div class="row wide">
+                <el-input
+                  v-model="form.token"
+                  type="password"
+                  show-password
+                  autocomplete="new-password"
+                  :placeholder="id ? '留空保留原令牌' : '至少 16 位，需与协议端相同'"
+                />
+                <el-button @click="form.token = randomKey()" :icon="KeyRound">生成</el-button>
+                <el-button
+                  :disabled="!form.token"
+                  @click="copy(form.token)"
+                  :icon="Copy"
+                  title="复制令牌"
+                />
+              </div>
+              <div class="hint">请在保存前复制到协议端。保存后不再回显，轮换令牌会断开已有连接。</div>
+            </el-form-item>
+            <el-form-item label="协议端登录页（可选）">
+              <el-input v-model="form.login_url" placeholder="外部 WebUI 地址，不能包含令牌或参数" />
+              <p class="hint">仅限你信任的地址。可从接入面板跳转并用手机 QQ 扫码。</p>
+            </el-form-item>
+            <div class="note green">
+              仅支持个人 QQ 的 NapCat.Onebot v11。保存后获得反向 WebSocket 地址。需启用 Universal
+              通用连接、数组消息和自动重连。
             </div>
-            <div class="hint">请在保存前复制到协议端。保存后不再回显，轮换令牌会断开已有连接。</div>
-          </el-form-item>
-          <el-form-item label="协议端登录页（可选）">
-            <el-input v-model="form.login_url" placeholder="外部 WebUI 地址，不能包含令牌或参数" />
-            <p class="hint">仅限你信任的地址。可从接入面板跳转并用手机 QQ 扫码。</p>
-          </el-form-item>
-          <div class="note green">
-            保存后获得反向 WebSocket 地址。协议端需要启用 Universal 通用连接、数组消息和自动重连。
-          </div>
+          </template>
         </el-tab-pane>
         <el-tab-pane label="好友规则" name="rules">
           <el-form-item label="自动通过申请的关键词">
@@ -340,7 +383,16 @@ onMounted(() => {
           :label="selected.online ? '在线' : '未在线'"
         />
       </div>
-      <p>1. 打开自己的协议端。先使用手机 QQ 在受信任的登录页完成扫码。</p>
+      <el-button
+        v-if="selected.enabled && !selected.connected"
+        :icon="QrCode"
+        type="primary"
+        @click="useScan(selected)"
+      >
+        改用个人 QQ 扫码登录
+      </el-button>
+      <p>手动接入步骤</p>
+      <p>1. 打开自己的 NapCat，在可信的登录页用手机 QQ 扫码。</p>
       <div v-if="selected.login_url">
         <a :href="selected.login_url" target="_blank" rel="noopener noreferrer" class="text-link">
           <QrCode :size="18" />

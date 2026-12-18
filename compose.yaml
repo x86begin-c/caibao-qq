@@ -16,6 +16,11 @@ services:
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
       TRUSTED_OUTBOUND_HOSTS: "${TRUSTED_OUTBOUND_HOSTS:-}"
       YUNQIAO_KEY: "${YUNQIAO_KEY:-}"
+      NAPCAT_WEBUI_URLS: "${NAPCAT_WEBUI_URLS:-http://host.docker.internal:6099}"
+      NAPCAT_WEBUI_TOKEN: "${NAPCAT_WEBUI_TOKEN:-}"
+      NAPCAT_REVERSE_URL: "${NAPCAT_REVERSE_URL:-ws://127.0.0.1:${PORT:-3000}}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m

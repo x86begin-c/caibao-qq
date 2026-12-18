@@ -1,0 +1,96 @@
+"""Local test-only WebUI contract. Never contacts an actual login provider."""
+
+import asyncio
+import hashlib
+import json
+import os
+import socket
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI, Request
+
+from app.db import DB, NapCatBinding
+
+QR = "https://txz.qq.com/p?k=INVALID-QR-ISOLATED-UI-TEST"
+SECRET = "browser-test-WebUI"
+CREDENTIAL = "test-only-credential"
+
+
+class LocalNapCat:
+    def __init__(self, port):
+        self.target = f"ws://127.0.0.1:{port}"
+        self.network = {"websocketClients": []}
+        self.checks = None
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self.socket.getsockname()[1]}"
+        os.environ["NAPCAT_WEBUI_URLS"] = self.url
+        os.environ["NAPCAT_REVERSE_URL"] = self.target
+        self.web = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+        @self.web.api_route("/api/{path:path}", methods=["GET", "POST"])
+        async def webui(path: str, request: Request):
+            data = await self.perform(path, request)
+            return {"code": 0, "message": "success", "data": data}
+
+    async def perform(self, path, request):
+        if path == "auth/login":
+            body = await request.json()
+            assert body["hash"] == hashlib.sha256((SECRET + ".napcat").encode()).hexdigest()
+            if not body.get("totpCode"):
+                return {"require2FA": True}
+            assert body.get("totpCode") == "084261"
+            return {"Credential": CREDENTIAL}
+        assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        if path == "QQLogin/RefreshQRcode":
+            self.checks = 0
+            return {"qrcodeurl": QR + "&new=1"}
+        if path == "QQLogin/CheckLoginStatus":
+            if self.checks is None:
+                return {"isLogin": False, "qrcodeurl": QR}
+            self.checks += 1
+            if self.checks < 2:
+                return {"isLogin": False, "loginPhase": "qrcode_scanned"}
+            return {"isLogin": True, "loginPhase": "ready"}
+        if path == "OB11Config/SetConfig":
+            data = await request.json()
+            self.network = json.loads(data["config"])["network"]
+            assert len(self.network["websocketClients"]) == 1
+            return None
+        return {
+            "auth/logout": None,
+            "base/GetNapCatVersion": {"version": "4.9.0-test"},
+            "base/QQVersion": "9.9.19-test",
+            "QQLogin/GetQQLoginInfo": {"uin": "12345678", "nick": "回归测试", "online": True},
+            "OB11Config/GetConfig": {"network": self.network},
+        }[path]
+
+    async def token(self):
+        async with asyncio.timeout(15):
+            while True:
+                with DB() as db:
+                    link = db.get(NapCatBinding, 1)
+                    if link and link.configured:
+                        break
+                await asyncio.sleep(0.05)
+        row = self.network["websocketClients"][0]
+        assert row["url"] == self.target + "/onebot/1"
+        assert row["enable"] and row["messagePostFormat"] == "array"
+        return row["token"]
+
+
+@asynccontextmanager
+async def login_service(port):
+    service = LocalNapCat(port)
+    server = uvicorn.Server(uvicorn.Config(service.web, log_level="error", access_log=False))
+    task = asyncio.create_task(server.serve(sockets=[service.socket]))
+    try:
+        while not server.started:
+            if task.done():
+                raise RuntimeError("test login server failed")
+            await asyncio.sleep(0.05)
+        yield service
+    finally:
+        server.should_exit = True
+        await task

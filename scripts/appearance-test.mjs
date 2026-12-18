@@ -169,12 +169,12 @@ try {
   await page.locator('.el-select-dropdown__item:visible').filter({ hasText: '近 30 天' }).click()
   await page.locator('.plot[aria-valuemax="29"]').waitFor()
   await go('/groups')
-  await button('接入第一个账号').click()
-  await page.locator('.el-drawer:visible').waitFor()
+  await button('扫码登录个人 QQ').click()
+  await page.locator('.qq-login:visible').waitFor()
   await page.keyboard.press('Control+k')
   assert.equal(await query.count(), 0)
   await button('取消').click()
-  await page.locator('.el-drawer:visible').waitFor({ state: 'hidden' })
+  await page.locator('.qq-login:visible').waitFor({ state: 'hidden' })
   await api('/accounts', { qq: '12345678', token: 'UI-integration-token', label: '运营中心' })
   for (let i = 0; i < 60; i++) {
     if ((await api('/accounts'))[0].online) break

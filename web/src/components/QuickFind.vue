@@ -7,7 +7,7 @@ import { isAdmin } from '../state'
 
 const keywords: Record<string, string> = {
   '/': '首页 仪表盘 工作台',
-  '/accounts': '账号 接入 扫码 令牌 连接 登录',
+  '/accounts': '个人 QQ 账号 接入 扫码登录 二维码 NapCat 令牌 连接 登录',
   '/friends': '群发 好友申请 联系授权 退订',
   '/groups': '群友 群成员 加群 添加好友 添加群好友 群发 入群审核',
   '/messages': '私聊 会话 消息 发送 回执',

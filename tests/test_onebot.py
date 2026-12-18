@@ -39,7 +39,7 @@ def connected(c, aid, qq=QQ, token=ACCESS):
         rpc(
             ws,
             "get_version_info",
-            {"app_name": "contract-test", "app_version": "1.0", "protocol_version": "v11"},
+            {"app_name": "NapCat.Onebot", "app_version": "1.0", "protocol_version": "v11"},
         )
         eventually(lambda: any(a["id"] == aid and a["online"] for a in ok(c.get("/api/accounts"))))
         yield ws

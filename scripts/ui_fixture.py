@@ -16,12 +16,22 @@ sys.path.insert(0, str(ROOT))
 
 
 async def serve():
-    from app.db import DATA, DB, Account
-    from app.main import app
-
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
+    if os.getenv("UI_TEST_QR") == "1":
+        from scan_fixture import login_service
+
+        async with login_service(port) as webui:
+            await run(sock, port, webui)
+    else:
+        await run(sock, port)
+
+
+async def run(sock, port, webui=None):
+    from app.db import DATA, DB, Account
+    from app.main import app
+
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
@@ -29,10 +39,10 @@ async def serve():
             if task.done():
                 raise RuntimeError("test server failed")
             await asyncio.sleep(0.05)
-        print(
-            "UI_FIXTURE " + json.dumps({"port": port, "code": (DATA / "setup-code").read_text()}),
-            flush=True,
-        )
+        init = {"port": port, "code": (DATA / "setup-code").read_text()}
+        if webui:
+            init["login"] = webui.url
+        print("UI_FIXTURE " + json.dumps(init), flush=True)
         while not task.done():
             with DB() as db:
                 if db.get(Account, 1):
@@ -40,10 +50,11 @@ async def serve():
             await asyncio.sleep(0.1)
         if task.done():
             return
+        token = await webui.token() if webui else "UI-integration-token"
         headers = {
             "X-Self-ID": "12345678",
             "X-Client-Role": "Universal",
-            "Authorization": "Bearer UI-integration-token",
+            "Authorization": "Bearer " + token,
         }
         async with connect(
             f"ws://127.0.0.1:{port}/onebot/1",
@@ -66,7 +77,7 @@ async def serve():
                     "get_login_info": {"user_id": 12345678, "nickname": "回归测试"},
                     "get_status": {"online": True, "good": True},
                     "get_version_info": {
-                        "app_name": "BrowserTest",
+                        "app_name": "NapCat.Onebot",
                         "app_version": "1.0",
                         "protocol_version": "v11",
                     },
@@ -115,6 +126,13 @@ async def serve():
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="yunqiao-ui-") as folder:
         os.environ["DATA_DIR"] = folder
-        for k in ("YUNQIAO_KEY", "DATABASE_URL", "SECURE_COOKIE"):
+        for k in (
+            "YUNQIAO_KEY",
+            "DATABASE_URL",
+            "SECURE_COOKIE",
+            "NAPCAT_WEBUI_URLS",
+            "NAPCAT_WEBUI_TOKEN",
+            "NAPCAT_REVERSE_URL",
+        ):
             os.environ.pop(k, None)
         asyncio.run(serve())

@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, update
 
-from . import auth, integrations, jobs, management, onebot, outreach, people
+from . import auth, integrations, jobs, management, napcat, onebot, outreach, people
 from .core import Problem, hub, identity, log, reveal, unique_event
 from .db import (
     DB,
@@ -114,6 +114,7 @@ async def lifespan(app):
         yield
     finally:
         scheduler.shutdown(wait=False)
+        await napcat.shutdown()
         await hub.stop()
         log("system", "服务停止")
         engine.dispose()
@@ -121,7 +122,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -208,7 +209,7 @@ async def guard(req: Request, call_next):
     return response
 
 
-for m in (auth, people, outreach, integrations, jobs, management):
+for m in (auth, people, outreach, integrations, jobs, management, napcat):
     app.include_router(m.router)
 
 app.websocket("/onebot/{aid}")(onebot.connect)

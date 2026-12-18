@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "build": "npm run check && vite build",
     "test:ui": "node ../scripts/browser-test.mjs",
     "test:phone": "node ../scripts/phone-test.mjs",
-    "test:appearance": "node ../scripts/appearance-test.mjs"
+    "test:appearance": "node ../scripts/appearance-test.mjs",
+    "test:scan": "node ../scripts/scan-test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.3.2",

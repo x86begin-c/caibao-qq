@@ -1,0 +1,373 @@
+"""Administrator-owned QR sessions. QQ credentials stay with the local QQ client."""
+
+import asyncio
+import hmac
+import os
+import secrets
+from contextlib import suppress
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field
+from sqlalchemy import select
+
+from . import onebot
+from .auth import COOKIE, admin
+from .core import Problem, digest, hub, identity, log, one, require, reveal, seal
+from .db import DB, Account, NapCatAccess, NapCatBinding, now
+from .napcat_client import WebUI, parse_access, reverse_base, sources
+from .schemas import QQ, Form, Policy
+
+router = APIRouter(prefix="/api/napcat", dependencies=[Depends(admin)])
+TIMEOUT = 300
+EXPIRED = "本次扫码已结束，请重新打开扫码登录。"
+CHANGED = "QQ 登录账号发生变化，已停止接入。请核对手机 QQ 上的账号后重试。"
+CONFLICT = "此连接与 NapCat 中的已有配置冲突，未覆盖。请先在 NapCat 检查财宝连接。"
+
+
+class Instance(Form):
+    source: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class Start(Instance):
+    access: str = Field(default="", max_length=2048)
+    remember: bool = False
+    code: str = Field(default="", pattern=r"^(?:[0-9]{6})?$")
+    account: int | None = Field(default=None, gt=0)
+
+
+class Ticket(Form):
+    scan: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
+
+
+class Bind(Ticket):
+    qq: QQ
+
+
+@dataclass
+class Scan:
+    owner: str
+    client: WebUI
+    expires: int
+    expected: str
+    seen: str = ""
+    bound: int | None = None
+    timer: asyncio.TimerHandle | None = None
+
+    @property
+    def key(self):
+        return digest(self.client.base)
+
+
+scans: dict[str, Scan] = {}
+
+
+async def revoke(client):
+    # This endpoint revokes only the short-lived WebUI credential, never the QQ login.
+    with suppress(Problem, HTTPException, TimeoutError):
+        async with asyncio.timeout(2):
+            await client.request("auth/logout")
+
+
+def release(scan):
+    flow = scans.pop(scan, None)
+    if flow:
+        if flow.timer:
+            flow.timer.cancel()
+        hub.spawn(revoke(flow.client))
+
+
+async def shutdown():
+    active = list(scans.values())
+    scans.clear()
+    for flow in active:
+        if flow.timer:
+            flow.timer.cancel()
+    await asyncio.gather(*(revoke(f.client) for f in active))
+
+
+def owner(req):
+    return digest(req.cookies[COOKIE])
+
+
+def check_flow(scan, req):
+    flow = scans.get(scan)
+    require(flow and flow.owner == owner(req) and flow.expires > now(), EXPIRED, 410)
+    return flow
+
+
+def resolve(key):
+    urls = sources()
+    for index, url in enumerate(urls):
+        if digest(url) == key:
+            return url, os.getenv("NAPCAT_WEBUI_TOKEN", "") if not index else ""
+    raise Problem("登录实例已变更，请重新打开扫码登录。")
+
+
+@router.get("/instances")
+async def instances(account: int | None = None):
+    with DB() as db:
+        preferred = None
+        if account:
+            one(db, Account, account)
+            binding = db.get(NapCatBinding, account)
+            preferred = binding.endpoint if binding else None
+        items = []
+        for i, url in enumerate(sources()):
+            key = digest(url)
+            managed = not i and bool(os.getenv("NAPCAT_WEBUI_TOKEN"))
+            items.append(
+                {
+                    "id": key,
+                    "address": urlsplit(url).netloc,
+                    "managed": managed,
+                    "saved": bool(db.get(NapCatAccess, key)),
+                    "preferred": key == preferred,
+                }
+            )
+    return items
+
+
+@router.post("/forget")
+async def forget(data: Instance, req: Request):
+    resolve(data.source)
+    async with hub.lock("webui", data.source):
+        with DB.begin() as db:
+            saved = db.get(NapCatAccess, data.source)
+            if saved:
+                db.delete(saved)
+        for scan, flow in list(scans.items()):
+            if flow.key == data.source:
+                release(scan)
+    return {"ok": True}
+
+
+@router.post("/start")
+async def start(data: Start, req: Request):
+    base, env_token = resolve(data.source)
+    async with hub.lock("webui", data.source):
+        for scan, flow in list(scans.items()):
+            if flow.key != data.source:
+                continue
+            require(
+                flow.owner == owner(req) or flow.expires <= now(),
+                "另一位管理员正在连接此实例，请稍后重试。",
+                409,
+            )
+            release(scan)
+        expected = ""
+        with DB() as db:
+            if data.account:
+                a = one(db, Account, data.account)
+                require(a.enabled, "请先在账号卡片上启用接入")
+                expected = a.qq
+            saved = db.get(NapCatAccess, data.source)
+            if env_token:
+                require(not data.access, "此实例由部署端配置，请在部署端更新管理密钥")
+                access = parse_access(env_token, base)
+            elif data.access:
+                access = parse_access(data.access, base)
+            else:
+                require(saved, "首次连接需要粘贴 NapCat 启动窗口中的管理链接。")
+                access = reveal(saved.secret)
+        client = WebUI(base)
+        if not await client.authorize(access, data.code):
+            return {"phase": "otp"}
+        try:
+            version = await client.version()
+            require(identity(req.cookies[COOKIE]), "请重新登录", 401)
+            if data.remember and data.access:
+                with DB.begin() as db:
+                    db.merge(NapCatAccess(endpoint=data.source, secret=seal(access)))
+            scan = secrets.token_urlsafe(24)
+            flow = Scan(owner(req), client, now() + TIMEOUT, expected)
+            scans[scan] = flow
+            flow.timer = asyncio.get_running_loop().call_later(TIMEOUT, release, scan)
+            return {"phase": "preparing", "scan": scan, "version": version, "ttl": TIMEOUT}
+        except BaseException:
+            hub.spawn(revoke(client))
+            raise
+
+
+def connection_status(flow):
+    aid = flow.bound
+    with DB() as db:
+        a = one(db, Account, aid)
+        b = one(db, NapCatBinding, aid)
+        require(a.enabled, "该账号已停止接入，请先启用。")
+        require(a.qq == flow.seen and b.endpoint == flow.key and b.configured, CHANGED)
+        peer = onebot.links.get(aid)
+        ready = bool(peer and peer.ready and peer.qq == a.qq and a.online)
+        return {
+            "phase": "connected" if ready else "connecting",
+            "account": a.id,
+            "qq": a.qq,
+            "nickname": a.nickname,
+            "qq_version": b.qq_version,
+        }
+
+
+async def poll(scan, req, refresh=False):
+    flow = check_flow(scan, req)
+    async with hub.lock("webui", flow.key):
+        check_flow(scan, req)
+        if flow.bound is not None:
+            return connection_status(flow)
+        data = await flow.client.scan(refresh)
+        check_flow(scan, req)
+        if data["phase"] == "confirm":
+            qq = data["qq"]
+            require(
+                not flow.expected or flow.expected == qq,
+                "登录的 QQ 与所选账号不一致，请切换实例。",
+                409,
+            )
+            require(not flow.seen or flow.seen == qq, CHANGED, 409)
+            flow.seen = qq
+            with DB() as db:
+                existing = db.scalar(select(Account).filter_by(qq=qq))
+                data["existing"] = bool(existing)
+        return data
+
+
+@router.get("/status")
+async def status(scan: str, req: Request):
+    return await poll(scan, req)
+
+
+@router.post("/refresh")
+async def refresh(data: Ticket, req: Request):
+    return await poll(data.scan, req, True)
+
+
+@router.post("/cancel")
+async def cancel(data: Ticket, req: Request):
+    if data.scan in scans:
+        flow = check_flow(data.scan, req)
+        async with hub.lock("webui", flow.key):
+            release(data.scan)
+    return {"ok": True}
+
+
+def client_row(a, base):
+    return {
+        "name": f"caibao-{a.id}",
+        "enable": True,
+        "url": f"{base}/onebot/{a.id}",
+        "messagePostFormat": "array",
+        "reportSelfMessage": False,
+        "reconnectInterval": 5000,
+        "token": reveal(a.token),
+        "debug": False,
+        "heartInterval": 30000,
+    }
+
+
+def configured(config, wanted):
+    """Recognize our own settings on retry. Never replace someone else's client."""
+    rows = config["network"]["websocketClients"]
+    matches = [
+        row for row in rows if row.get("name") == wanted["name"] or row.get("url") == wanted["url"]
+    ]
+    if not matches:
+        return False
+    require(len(matches) == 1, CONFLICT, 409)
+    found = matches[0]
+    require(
+        found.get("url") == wanted["url"]
+        and found.get("enable") is True
+        and found.get("messagePostFormat") == "array"
+        and isinstance(found.get("token"), str)
+        and hmac.compare_digest(found["token"].encode(), wanted["token"].encode()),
+        CONFLICT,
+        409,
+    )
+    return True
+
+
+async def same_qq(flow):
+    status = await flow.client.state()
+    require(status["isLogin"], "电脑 QQ 已离线，未确认接入。", 409)
+    person = await flow.client.personal()
+    require(person["qq"] == flow.seen, CHANGED, 409)
+    return person
+
+
+def reserve(flow, person, config, base):
+    # Keep a stable id and token if the network dies after SetConfig. A reservation is
+    # offline and cannot accept a socket until independent config read-back succeeds.
+    with DB.begin() as db:
+        a = db.scalar(select(Account).filter_by(qq=flow.seen))
+        if a is None:
+            a = Account(
+                qq=flow.seen,
+                nickname=person["nickname"],
+                token=seal(secrets.token_urlsafe(32)),
+                policy=Policy().model_dump(),
+            )
+            db.add(a)
+            db.flush()
+        require(a.enabled, "此 QQ 已停止接入，请先在账号卡片上启用。", 409)
+        binding = db.get(NapCatBinding, a.id)
+        wanted = client_row(a, base)
+        exists = configured(config, wanted)
+        if binding:
+            require(
+                binding.endpoint == flow.key, "此 QQ 已绑定其他实例，请使用原实例重新连接。", 409
+            )
+        else:
+            require(
+                a.id not in onebot.links,
+                "此 QQ 已有手动连接。请先在 NapCat 关闭原连接，再重新接入。",
+                409,
+            )
+            binding = NapCatBinding(
+                account=a.id, endpoint=flow.key, qq_version=person["qq_version"]
+            )
+            db.add(binding)
+        if not exists:
+            require(a.id not in onebot.links, "此账号已有活动连接，请核对登录实例。", 409)
+            binding.configured = False
+    hub.push("accounts", a.id)
+    return a.id, wanted, exists
+
+
+@router.post("/bind")
+async def bind(data: Bind, req: Request, user=Depends(admin)):
+    flow = check_flow(data.scan, req)
+    async with hub.lock("webui", flow.key), hub.lock("pair", data.qq):
+        check_flow(data.scan, req)
+        require(flow.seen == data.qq, CHANGED, 409)
+        if flow.bound is not None:
+            return connection_status(flow)
+        base = reverse_base()
+        await same_qq(flow)
+        config = await flow.client.config()
+        person = await same_qq(flow)
+        check_flow(data.scan, req)
+        active = identity(req.cookies[COOKIE])
+        require(active and active.role == "admin", "管理员登录已失效", 403)
+        aid, wanted, exists = reserve(flow, person, config, base)
+        if not exists:
+            # The WebUI only has a whole-document setter. Refuse concurrent edits.
+            require(
+                await flow.client.config() == config, "NapCat 配置已变化，请重新确认接入。", 409
+            )
+            await same_qq(flow)
+            check_flow(data.scan, req)
+            config["network"]["websocketClients"].append(wanted)
+            await flow.client.save(config)
+        saved = await flow.client.config()
+        require(configured(saved, wanted), "未读回财宝连接，账号保持离线，请检查 NapCat 后重试。")
+        await same_qq(flow)
+        with DB.begin() as db:
+            a = one(db, Account, aid)
+            b = one(db, NapCatBinding, aid)
+            require(a.enabled and a.qq == data.qq and b.endpoint == flow.key, CHANGED, 409)
+            b.configured = True
+            b.qq_version = person["qq_version"]
+        flow.bound = aid
+        log("connection", "已核对电脑 QQ 身份及连接配置，等待协议握手", aid, actor=user.name)
+        hub.push("accounts", aid)
+        return connection_status(flow)

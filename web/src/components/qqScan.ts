@@ -1,0 +1,281 @@
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { api, choose, confirm, loadAccounts, type Row } from '../state'
+
+type Phase =
+  | 'loading'
+  | 'setup'
+  | 'otp'
+  | 'preparing'
+  | 'qr'
+  | 'expired'
+  | 'scanned'
+  | 'offline'
+  | 'confirm'
+  | 'connecting'
+  | 'connected'
+  | 'failed'
+
+type Instance = { id: string; address: string; saved: boolean; managed: boolean; preferred: boolean }
+
+export function useQQScan() {
+  const visible = ref(false)
+  const phase = ref<Phase>('loading')
+  const instances = ref<Instance[]>([])
+  const source = ref('')
+  const active = computed(() => instances.value.find((s) => s.id === source.value))
+  const access = ref('')
+  const code = ref('')
+  const remember = ref(false)
+  const busy = ref(false)
+  const error = ref('')
+  const late = ref(false)
+  const personal = ref<Row>({})
+  const qr = ref('')
+  const version = ref('')
+  const target = ref<Row>()
+  const synced = ref('')
+  const step = computed(() =>
+    phase.value === 'connected' ? 3 : ['confirm', 'connecting'].includes(phase.value) ? 2 : 1,
+  )
+  let generation = 0
+  let scan = ''
+  let next = 0
+  let timeout = 0
+  let began = 0
+
+  function cancel(id: string) {
+    if (id) void api('/napcat/cancel', 'POST', { scan: id }, true).catch(() => {})
+  }
+  function clear() {
+    generation++
+    window.clearTimeout(next)
+    window.clearTimeout(timeout)
+    cancel(scan)
+    scan = ''
+    access.value = code.value = qr.value = error.value = version.value = synced.value = ''
+    remember.value = busy.value = late.value = false
+    personal.value = {}
+    began = 0
+  }
+  function close() {
+    clear()
+    visible.value = false
+  }
+  function fail(message: string) {
+    clear()
+    phase.value = 'failed'
+    error.value = message
+  }
+  async function open(account?: Row) {
+    clear()
+    visible.value = true
+    target.value = account
+    instances.value = []
+    source.value = ''
+    phase.value = 'loading'
+    const run = generation
+    try {
+      const list = await api<Instance[]>(
+        '/napcat/instances' + (account ? '?account=' + account.id : ''),
+        'GET',
+        undefined,
+        true,
+      )
+      if (generation !== run) return
+      instances.value = list
+      const initial = list.find((s) => s.preferred) || list[0]
+      if (!initial) return fail('未配置可用的 NapCat 实例。')
+      await select(initial.id)
+    } catch (e: any) {
+      if (generation === run) fail(e.message)
+    }
+  }
+  async function select(id: string) {
+    clear()
+    source.value = id
+    phase.value = 'setup'
+    if (active.value?.saved || active.value?.managed) await start()
+  }
+  async function forget() {
+    const previous = active.value
+    if (!previous?.saved || busy.value) return
+    if (
+      !(await confirm(
+        '将移除财宝记住的 NapCat 管理授权。当前 QQ 登录和已有消息连接会保留。',
+        '忘记此授权',
+      ))
+    )
+      return
+    clear()
+    const run = generation
+    busy.value = true
+    try {
+      await api('/napcat/forget', 'POST', { source: previous.id }, true)
+      if (generation !== run) return
+      previous.saved = false
+      phase.value = 'setup'
+    } catch (e: any) {
+      if (generation === run) fail(e.message)
+    } finally {
+      if (generation === run) busy.value = false
+    }
+  }
+  async function start() {
+    if (busy.value || !active.value) return
+    const run = generation
+    busy.value = true
+    error.value = ''
+    const authorized = active.value.saved || active.value.managed
+    if (authorized && phase.value !== 'otp') phase.value = 'loading'
+    try {
+      const data = await api(
+        '/napcat/start',
+        'POST',
+        {
+          source: source.value,
+          access: access.value.trim(),
+          code: code.value,
+          remember: remember.value,
+          account: target.value?.id,
+        },
+        true,
+      )
+      if (generation !== run) return cancel(data.scan)
+      if (data.phase === 'otp') {
+        phase.value = 'otp'
+        return
+      }
+      if (remember.value && access.value) active.value.saved = true
+      access.value = code.value = ''
+      scan = data.scan
+      version.value = data.version
+      began = Date.now()
+      phase.value = 'preparing'
+      timeout = window.setTimeout(() => {
+        if (generation === run) fail('本次登录窗口已超时，请重新打开并核对 QQ 登录状态。')
+      }, data.ttl * 1000)
+      void poll()
+    } catch (e: any) {
+      if (generation !== run) return
+      code.value = ''
+      if (authorized && phase.value !== 'otp') fail(e.message)
+      else error.value = e.message
+    } finally {
+      if (generation === run) busy.value = false
+    }
+  }
+  function update(data: Row) {
+    if (phase.value !== data.phase) began = Date.now()
+    late.value = Date.now() - began > 18000
+    phase.value = data.phase
+    qr.value = document.hidden || data.phase !== 'qr' ? '' : data.qr
+    if (data.qq) personal.value = data
+    if (data.phase === 'connected') {
+      window.clearTimeout(timeout)
+      cancel(scan)
+      scan = ''
+      choose(data.account)
+      void loadAccounts()
+    } else if (!['expired', 'confirm'].includes(data.phase) && !document.hidden) {
+      next = window.setTimeout(() => poll(), data.phase === 'connecting' ? 1100 : 2000)
+    }
+  }
+  let polling = 0
+  async function poll(refresh = false) {
+    const run = generation
+    if (!scan || polling === run) return
+    window.clearTimeout(next)
+    polling = run
+    if (refresh) {
+      busy.value = true
+      qr.value = ''
+      phase.value = 'preparing'
+    }
+    const ticket = scan
+    try {
+      const result = refresh
+        ? await api('/napcat/refresh', 'POST', { scan: ticket }, true)
+        : await api('/napcat/status?scan=' + encodeURIComponent(ticket), 'GET', undefined, true)
+      if (generation === run && scan === ticket) update(result)
+    } catch (e: any) {
+      if (generation === run && scan === ticket) fail(e.message)
+    } finally {
+      if (polling === run) polling = 0
+      if (refresh && generation === run) busy.value = false
+    }
+  }
+  async function bind() {
+    if (busy.value || !scan || phase.value !== 'confirm') return
+    busy.value = true
+    error.value = ''
+    const run = generation
+    try {
+      const result = await api('/napcat/bind', 'POST', { scan, qq: personal.value.qq }, true)
+      if (generation !== run) return
+      update(result)
+      if (result.phase === 'connecting') await loadAccounts()
+    } catch (e: any) {
+      if (generation === run) fail(e.message)
+    } finally {
+      if (generation === run) busy.value = false
+    }
+  }
+  async function sync() {
+    const run = generation
+    const id = personal.value.account
+    if (!id || busy.value || synced.value) return
+    busy.value = true
+    error.value = ''
+    try {
+      const people = await api('/accounts/' + id + '/sync/user', 'POST', undefined, true)
+      if (run !== generation) return
+      const groups = await api('/accounts/' + id + '/sync/group', 'POST', undefined, true)
+      if (run === generation)
+        synced.value = '已同步 ' + people.count + ' 位好友和 ' + groups.count + ' 个群组'
+    } catch (e: any) {
+      if (run === generation) error.value = e.message
+    } finally {
+      if (run === generation) busy.value = false
+    }
+  }
+  function visibility() {
+    if (document.hidden) {
+      qr.value = ''
+      window.clearTimeout(next)
+    } else if (scan && !busy.value && !['confirm', 'expired'].includes(phase.value)) {
+      void poll()
+    }
+  }
+  onMounted(() => document.addEventListener('visibilitychange', visibility))
+  onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', visibility)
+    clear()
+  })
+  return {
+    visible,
+    phase,
+    active,
+    instances,
+    source,
+    access,
+    code,
+    remember,
+    busy,
+    error,
+    late,
+    personal,
+    qr,
+    version,
+    target,
+    synced,
+    step,
+    close,
+    open,
+    select,
+    forget,
+    start,
+    poll,
+    bind,
+    sync,
+  }
+}

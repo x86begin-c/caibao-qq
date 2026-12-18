@@ -12,7 +12,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy import update
 
 from .core import Problem, account, contact, error_text, hub, log, reveal
-from .db import DB, Account, Contact, confirm_friends, now
+from .db import DB, Account, Contact, NapCatBinding, confirm_friends, now
 
 ACTIONS = frozenset(
     {
@@ -94,21 +94,23 @@ class Peer:
 
     async def handshake(self):
         info = await self.rpc("get_login_info")
-        if not isinstance(info, dict) or str(info.get("user_id")) != self.qq:
+        if (
+            not isinstance(info, dict)
+            or str(info.get("user_id")) != self.qq
+            or {"app_id", "appid", "openid", "open_id", "user_openid"}.intersection(info)
+        ):
             raise Problem("get_login_info 与绑定 QQ 不一致")
         status = await self.rpc("get_status")
-        try:
-            v = await self.rpc("get_version_info")
-            version = (
-                " ".join(
-                    str(v.get(k, ""))[:60] for k in ("app_name", "app_version", "protocol_version")
-                ).strip()
-                if isinstance(v, dict)
-                else ""
-            )
-        except (Problem, TimeoutError):
-            version = ""
-            log("connection", "协议端未提供版本信息", self.aid, "warning")
+        v = await self.rpc("get_version_info")
+        if (
+            not isinstance(v, dict)
+            or v.get("app_name") != "NapCat.Onebot"
+            or v.get("protocol_version") != "v11"
+            or not isinstance(v.get("app_version"), str)
+            or not v["app_version"].strip()
+        ):
+            raise Problem("仅接受个人 QQ 的 NapCat.Onebot v11 连接，协议端身份核对失败")
+        version = f"NapCat.Onebot {v['app_version'][:60]} v11"
         self.ready = True
         self.mark(
             online_status(status),
@@ -183,11 +185,13 @@ def online_status(status):
 async def connect(ws: WebSocket, aid: int):
     with DB() as db:
         a = db.get(Account, aid)
+        binding = db.get(NapCatBinding, aid)
     auth = ws.headers.get("authorization", "")
     role = ws.headers.get("x-client-role", "Universal")
     if (
         not a
         or not a.enabled
+        or (binding is not None and not binding.configured)
         or not hmac.compare_digest(auth.encode(), ("Bearer " + reveal(a.token)).encode())
         or ws.headers.get("x-self-id") != a.qq
         or role.lower() != "universal"

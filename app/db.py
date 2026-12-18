@@ -100,6 +100,24 @@ class Account(Row):
     site = Column(JSON, default=dict)
 
 
+class NapCatBinding(Base):
+    """A local QQ client identified by the administrator before pairing its OneBot link."""
+
+    __tablename__ = "napcat_bindings"
+    account = Column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    endpoint = Column(String(64), nullable=False)
+    qq_version = Column(String(96), nullable=False)
+    configured = Column(Boolean, nullable=False, default=False)
+
+
+class NapCatAccess(Base):
+    """Optional encrypted WebUI access, scoped to an operator-configured endpoint."""
+
+    __tablename__ = "napcat_access"
+    endpoint = Column(String(64), primary_key=True)
+    secret = Column(Text, nullable=False)
+
+
 class Contact(Row):
     __tablename__ = "contacts"
     __table_args__ = (UniqueConstraint("account", "kind", "qq"),)
