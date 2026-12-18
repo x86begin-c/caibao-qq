@@ -1,0 +1,154 @@
+# 部署与运维
+
+[返回首页](../README.md) · [运营手册](guide.md) · [接口合同](integrations.md)
+
+## 1　选择启动方式
+
+应用由一个 FastAPI 进程提供前端、管理 API、管理事件 WebSocket、OneBot 反向 WebSocket、回调接收与定时调度。默认使用 SQLite。建议部署在受控、长期在线、时钟自动同步的主机上。构建时为 npm、pip 及镜像层预留数 GB 磁盘空间，建议至少 4 GB 可用内存。应用不依赖浏览器持续打开。
+
+|场景|入口|数据位置|
+|---|---|---|
+|Windows + Docker Desktop，使用 Linux 容器|双击 `start.cmd` 或在终端用 `docker compose up -d --build --wait`|Compose 项目的 `console_data` 命名卷|
+|Linux + Docker Engine，启用 BuildKit、Compose v2|`sh start.sh`|同上|
+|Windows 原生，Python 3.11+|在项目目录运行 `start.cmd native`|本目录 `data`|
+|Linux 原生，Python 3.11+ 且含 venv、pip|`sh start.sh native`|本目录 `data`|
+
+默认脚本发现 Docker 服务可用且具备 Compose 时优先启动容器。Docker 不可用时走原生启动。如果原本用 Docker 且突然看见“创建管理员”，先核对 Docker 是否已启动及当前数据目录，避免创建另一套数据。默认 Compose 项目名为 `yunqiao`。容器版随 Docker 服务启动时自动重启，手工停止后需自行再次启动。原生版关闭终端即停止，可交由本机服务管理器托管。
+
+原生启动脚本使用项目内的 `.venv`。初次安装和依赖清单变化时会运行 pip。发布包已附 `web/dist`。缺少构建产物或源代码更新时会执行 `npm ci` 与 `npm run build`，请安装 Node.js 22.12+ 和 npm，建议 Node.js 24。部分 Linux 发行版还需安装与当前 Python 配套的 venv 包。不要从其他机器复制虚拟环境。
+
+### Docker 常用命令
+
+在项目根目录执行。首次启动前不必修改配置。构建需要网络访问 Docker Hub、PyPI 和 npm。
+
+```sh
+docker compose config --quiet
+docker compose up -d --build --wait
+docker compose ps
+docker compose exec console cat /app/data/setup-code
+docker compose logs --tail=80 console
+```
+
+打开 [本机后台](http://127.0.0.1:3000)，输入一次性码，填写用户名和密码。用户名最长 64 字符，支持中英文、数字、下划线、点、@ 和连字符。密码为 10 至 128 位，至少 5 种不同字符。管理员创建后，`setup-code` 文件自动删除。无密码后门。不要把初始化码贴在工单、群聊或公共终端日志中。
+
+```sh
+docker compose stop
+docker compose start
+docker compose down
+```
+
+`stop` 保留容器，`start` 启动原容器，`down` 删除本项目容器和网络并保留命名卷。**不要使用 `down -v` 清理生产环境**，该命令会删除包括主密钥在内的数据卷。部署更新前先备份，保留 `.env`、数据卷、当前版本和独立的主密钥副本，再运行 `docker compose up -d --build --wait`。升级后确认健康检查、账号和任务状态。
+
+## 2　配置项
+
+Docker 需要自定义端口或安全策略时，将 `.env.example` 复制成 `.env` 并修改。原生启动读取系统环境变量，不自动读取 `.env`。改动后重启应用或重新创建容器。
+
+|变量|默认值|用途|
+|---|---|---|
+|`PORT`|`3000`|浏览器与 OneBot 共用的主机端口|
+|`BIND_HOST`|`127.0.0.1`|默认只对本机开放。容器内部监听 3000，宿主机只发布本机端口|
+|`SECURE_COOKIE`|`0`|外部 HTTPS 代理场景设为 `1`，强制登录 Cookie 仅走 HTTPS。在本机纯 HTTP 上不要强制|
+|`PUBLIC_ORIGIN`|空|反向代理转写 Host 时，显式填写唯一允许的原始来源，如 `https://ops.example.org`，不带尾斜杠或路径|
+|`TRUSTED_OUTBOUND_HOSTS`|空|逗号分隔的精确主机名，允许管理员指定的内网 HTTP 或 HTTPS 服务。不要填 URL、通配符或不受控域名|
+|`YUNQIAO_KEY`|自动创建|Fernet 主密钥，URL 安全的 Base64 编码 32 字节。默认自动生成 `master.key`。已有数据后不得直接更换|
+|`DATA_DIR`|原生 `data`，容器 `/app/data`|SQLite、备份、主密钥、初始化码。Compose 中需与卷挂载一致|
+|`DATABASE_URL`|本地 SQLite|原生进程的 SQLAlchemy URL。Compose 可用下文独立 PostgreSQL 配置|
+
+脚本不会把管理密码或业务密钥写入源码。默认 Linux 数据目录权限为 0700，密钥文件为 0600。Windows 请使用 NTFS 权限限制项目和数据目录的访问。启用磁盘加密和受控的异地备份。不要用静态服务器公开项目根目录。容器以 UID/GID 10001 运行，根文件系统只读，只有数据卷和临时目录可写。使用自定义绑定目录时需要为此 UID 提供写权限。
+
+## 3　网络、代理和协议端
+
+- 浏览器通过 `/` 使用管理台，`/health` 检查数据库及调度器。`/api/live` 用于管理实时推送，`/onebot/{账号内部 ID}` 供 QQ 协议端反向连接。路径由账号页自动生成。
+- 协议端与后台在同一主机时可用 `ws://127.0.0.1:3000/onebot/1`，最后的数字应换为账号页实际 ID。另一容器的 `127.0.0.1` 指向它自己。同一受信任 Docker 网络可用 `ws://console:3000/onebot/1`。网络互通后再配置 OneBot 11、Universal、数组消息、独立 Access Token 和自动重连。
+- 跨主机只走可信网络或 HTTPS/WSS。外部设备需要能直接连接，不可使用需要浏览器登录的个人预览地址作为机器人或网站回调入口。不要开放 QQ 客户端的 WebUI、原始数据库或控制令牌给公网。
+- 管理后台建议只对 VPN 或受控源 IP 开放。对外确需开放的回调仅代理 `/api/hooks/` 并保留签名头。代理须传递原始 Host、Origin、Authorization、X-Self-ID 和 X-Client-Role。应用仅支持部署在站点根路径。
+- 同一实例只运行 **1 个 worker**。反向连接表、事件队列与调度器都由一个进程拥有。部署 PostgreSQL 后同样遵守。
+
+已在 Nginx 中设置有效 TLS 证书时，可把下列片段放入该域名的 `server` 块，再设置 `SECURE_COOKIE=1`。将源 IP 访问控制和证书配置放在自己的网关。管理台与回调同站部署时，根据来源对回调单独放行。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 120s;
+    client_max_body_size 12m;
+}
+```
+
+## 4　SQLite 备份、校验和恢复
+
+系统每天北京时间 03:10 在线备份一次。管理员也可在 **系统设置 → 数据库备份 → 立即备份** 操作。应用执行 SQLite 备份 API、完整性检查和原子改名。`data/backups` 保留最新 14 个 `yunqiao-*.db`，手动备份也参与轮换。停机错过备份时间后请手动备份。卷内备份不能抵御整盘丢失。
+
+**务必分开保管数据库副本和主密钥**。数据库内除凭据密文外，还包含客户资料、消息、会话令牌摘要、授权记录等敏感信息。使用 `YUNQIAO_KEY` 时需备份部署者提供的同一密钥。QQ 客户端的登录会话需由协议端自行保护和备份。
+
+导出时先建立权限受限的本地目录，将下面的文件名替换成页面列出的实际备份名称。默认密钥可通过 `docker compose cp console:/app/data/master.key` 复制到另一个安全位置，不要在终端直接输出主密钥。
+
+```sh
+docker compose cp console:/app/data/backups/yunqiao-YYYYMMDD-HHMMSS-ffffff.db ./secure-backups/
+docker compose exec console python -m app.maintenance verify /app/data/backups/yunqiao-YYYYMMDD-HHMMSS-ffffff.db
+```
+
+恢复前先断开外部写入并停止应用，只使用自己可信的备份。原文件若存放在卷外，可在停止前用 `docker compose cp` 放入 `/app/data/backups/`。新主机需先恢复原主密钥和正确的卷权限。恢复指令会替换当前库，使用 `--stopped` 声明已确认停机。会校验完整性、外键、账号密文、申请凭据和有效管理员。若已有库，会在 `backups` 保留一份 `before-restore-*.db`，不参与 14 份轮换。
+
+```sh
+docker compose stop console
+docker compose run --rm --no-deps console python -m app.maintenance restore /app/data/backups/yunqiao-YYYYMMDD-HHMMSS-ffffff.db --stopped
+docker compose up -d --wait
+```
+
+原生版停止运行中的应用后，用下列命令。Windows 将 `.venv/bin/python` 换成 `.venv\Scripts\python.exe`。
+
+```sh
+.venv/bin/python -m app.maintenance verify data/backups/yunqiao-YYYYMMDD-HHMMSS-ffffff.db
+.venv/bin/python -m app.maintenance restore data/backups/yunqiao-YYYYMMDD-HHMMSS-ffffff.db --stopped
+```
+
+恢复会清空旧管理会话、关闭账号接入、暂停活跃任务。先核对丢失时间段内的退订、黑名单、联系人、工单、订单和发送回执，恢复后重新同步名单，按需逐项启用。旧数据库不能推断备份之后发生的状态变化。
+
+## 5　账号与应急处理
+
+登录后可在系统设置修改本人的密码。用户修改密码、停用账号、改变角色后，原会话会被撤销。同一来源 5 分钟内连续失败 8 次后会临时限流。忘记密码时，由具备服务器权限的负责人使用本地终端重设启用中的管理员账号。把 `admin` 换为实际用户名，按提示输入两次密码。密码不会出现在命令参数里。此操作会写入审计日志。
+
+```sh
+docker compose exec console python -m app.maintenance reset-admin admin
+```
+
+原生版使用 `.venv/bin/python -m app.maintenance reset-admin admin`。密钥泄露时，应停止账号连接并在相应协议端、模型服务商和网站同时更换凭据。不能用一把新主密钥直接解开历史数据。
+
+## 6　可选 PostgreSQL
+
+使用附带的 `compose.postgres.yaml` 覆盖文件可创建独立 PostgreSQL 17 实例并安装 psycopg 3。默认项目名 `yunqiao_pg`，数据库只在内部网络可见。此方式创建空库，**不会导入原 SQLite 历史**。已有数据的切换须另外迁移、对账和调整序列。初次运行使用独立安装目录，在 `.env` 增加 `YQ_PG_PASSWORD`，值使用本机密码管理器生成的 64 位随机十六进制字符串。保密保存，不要在初始化后仅修改环境变量来轮换数据库密码。
+
+```sh
+docker compose -f compose.yaml -f compose.postgres.yaml up -d --build --wait
+docker compose -f compose.yaml -f compose.postgres.yaml exec console cat /app/data/setup-code
+```
+
+此后所有部署和维护命令都保留相同的两个 `-f` 参数。原生版可在虚拟环境额外安装 `requirements-postgres.txt` 后指向自己的 `postgresql+psycopg://用户:经过URL编码的密码@主机:5432/数据库名`。仍需保留应用数据目录中的密钥。使用云托管数据库时开启 TLS，并限制网络和最小权限。
+
+PostgreSQL 由数据库管理员启用原生备份和恢复策略，SQLite 页面上的备份功能在该模式停用。可按以下方式导出自定义格式备份，命令在容器内生成文件，可避免旧版 PowerShell 重定向破坏二进制数据。
+
+```sh
+docker compose -f compose.yaml -f compose.postgres.yaml exec postgres pg_dump -U yunqiao -Fc -f /tmp/yunqiao-pg.dump yunqiao
+docker compose -f compose.yaml -f compose.postgres.yaml cp postgres:/tmp/yunqiao-pg.dump ./secure-backups/
+```
+
+请定期做恢复演练。使用 `pg_restore` 时，在隔离的新库中验证，撤销历史会话并暂停外发，核对退订后再切换线上连接。
+
+## 7　常见部署故障
+
+|现象|检查与处理|
+|---|---|
+|端口冲突|修改 `PORT` 并重新启动，更新协议端的反向 WS 地址|
+|首次看不到初始化码|查 `/api/session` 的 `setup`，已存在用户时请直接登录或重置管理员密码|
+|管理写操作提示来源校验失败|检查浏览器地址、代理 Host 和 `PUBLIC_ORIGIN`。管理端同源写操作携带 `X-YQ: 1`，网站回调使用独立签名|
+|进入后台后反复回到登录|检查 Cookie 限制、是否在 HTTP 上强制 Secure、系统时钟和登录有效期|
+|实时连接反复重连|检查 WebSocket Upgrade、网关超时、HTTPS 对应的 WSS、账号启停状态|
+|密钥不匹配或服务启动失败|恢复原 `master.key` 或相同 `YUNQIAO_KEY`。检查目录权限和磁盘空间，不要删除数据库|
+|构建时下载失败|检查官方镜像、npm、PyPI 的访问和代理 CA。Dockerfile 支持 BuildKit 的 `build_ca` 临时 secret，企业环境可传受信 CA 文件，无需禁用证书校验|
+|原生页面报缺少构建文件|在 web 目录执行 `npm ci` 和 `npm run build`，再重启原生服务|

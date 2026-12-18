@@ -1,0 +1,120 @@
+"""Local test-only protocol peer and app. Never imports production account data."""
+
+import asyncio
+import json
+import os
+import socket
+import sys
+import tempfile
+from pathlib import Path
+
+import uvicorn
+from websockets.asyncio.client import connect
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+async def serve():
+    from app.db import DATA, DB, Account
+    from app.main import app
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    try:
+        while not server.started:
+            if task.done():
+                raise RuntimeError("test server failed")
+            await asyncio.sleep(0.05)
+        print(
+            "UI_FIXTURE " + json.dumps({"port": port, "code": (DATA / "setup-code").read_text()}),
+            flush=True,
+        )
+        while not task.done():
+            with DB() as db:
+                if db.get(Account, 1):
+                    break
+            await asyncio.sleep(0.1)
+        if task.done():
+            return
+        headers = {
+            "X-Self-ID": "12345678",
+            "X-Client-Role": "Universal",
+            "Authorization": "Bearer UI-integration-token",
+        }
+        async with connect(
+            f"ws://127.0.0.1:{port}/onebot/1",
+            additional_headers=headers,
+            proxy=None,
+            max_size=12_582_912,
+        ) as ws:
+            mid = 50
+            friends = [{"user_id": 23456789, "nickname": "测试联系人"}]
+            candidate = {
+                "group_id": 66778899,
+                "user_id": 34567890,
+                "nickname": "群成员甲",
+                "role": "member",
+            }
+            async for raw in ws:
+                action = json.loads(raw)
+                op = action["action"]
+                value = {
+                    "get_login_info": {"user_id": 12345678, "nickname": "回归测试"},
+                    "get_status": {"online": True, "good": True},
+                    "get_version_info": {
+                        "app_name": "BrowserTest",
+                        "app_version": "1.0",
+                        "protocol_version": "v11",
+                    },
+                    "get_friend_list": friends,
+                    "get_group_list": [
+                        {"group_id": 66778899, "group_name": "测试群", "member_count": 3}
+                    ],
+                    "get_group_member_list": [
+                        {
+                            "group_id": 66778899,
+                            "user_id": 23456789,
+                            "nickname": "测试联系人",
+                            "role": "member",
+                        },
+                        candidate,
+                    ],
+                    "get_group_member_info": candidate,
+                    "send_private_msg": {"message_id": mid},
+                }.get(op)
+                if op == "get_group_member_info":
+                    assert action["params"]["user_id"] == 34567890
+                    # The next explicit sync sees the independently accepted request.
+                    friends.append({"user_id": 34567890, "nickname": "群成员甲"})
+                if op == "send_private_msg":
+                    assert action["params"]["user_id"] == 23456789
+                    segments = action["params"]["message"]
+                    if segments[0].get("data", {}).get("text") == "移动端回执测试":
+                        assert segments[1]["type"] == "image"
+                        assert segments[1]["data"]["file"].startswith("base64:///9j/")
+                    mid += 1
+                await ws.send(
+                    json.dumps(
+                        {
+                            "echo": action["echo"],
+                            "status": "ok" if value else "failed",
+                            "retcode": 0 if value else 1404,
+                            "data": value,
+                        }
+                    )
+                )
+    finally:
+        server.should_exit = True
+        await task
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="yunqiao-ui-") as folder:
+        os.environ["DATA_DIR"] = folder
+        for k in ("YUNQIAO_KEY", "DATABASE_URL", "SECURE_COOKIE"):
+            os.environ.pop(k, None)
+        asyncio.run(serve())

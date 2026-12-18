@@ -1,0 +1,73 @@
+# 开发、验证与上线验收
+
+[首页](../README.md) · [部署](deployment.md) · [双端操作](devices.md) · [接口边界](research.md)
+
+## 从源码运行
+
+需要 Python 3.11+、Node.js 22.12+ 和 npm。建议 Python 3.12、Node.js 24。从项目根目录启动。Linux 用 `python3 -m venv .venv`，然后 `. .venv/bin/activate`。Windows PowerShell 使用 `py -3 -m venv .venv`，然后 `.\.venv\Scripts\Activate.ps1`。如果本机策略禁止激活脚本，将下文的 `python` 替换成 `.venv\Scripts\python.exe`。发布包附带浏览器静态资源，常规使用无需安装开发依赖。
+
+```sh
+python -m pip install -r requirements-dev.txt
+cd web
+npm ci
+npm run build
+cd ..
+python -m uvicorn app.main:app --host 127.0.0.1 --port 3000 --workers 1 --no-access-log --ws-max-size 12582912
+```
+
+默认在当前项目的 `data` 目录创建原生数据库和初始密钥。请先确认终端没有指向正式库的 `DATABASE_URL` 或 `DATA_DIR`。访问 [本机控制台](http://127.0.0.1:3000)。若想调试前端，另一个终端在 `web` 目录执行 `npm run dev`，使用 Vite 输出的网址。`/api` 会代理到本机 3000 端口。OneBot 连接直接指向后端。网页应用安装、图标与离线提示使用构建版验证。软件不开放任意协议转发或匿名调试控制台。
+
+## 自动化测试
+
+```sh
+python -m pytest -q
+python -m ruff check app scripts tests
+python -m ruff format --check app scripts tests
+cd web
+npm run check
+npx prettier --check src ../scripts/*.mjs public/sw.js
+npx playwright install chromium webkit
+npm run test:ui
+npm run test:phone
+cd ..
+```
+
+- `tests/conftest.py` 在导入应用前切到一次性目录，清除外部数据库 URL 和部署主密钥。测试只使用临时 SQLite 文件、本机测试连接和进程内 ASGI 应用。请从项目根目录执行。前端资源测试要求先构建 `web/dist`。
+- 浏览器脚本使用根目录 `.venv` 下的 Python，或环境变量 `PYTHON` 指定的解释器。脚本在本机随机端口启动独立服务、协议测试对端和临时数据库，跳过外部头像请求，完成后关闭浏览器及测试服务。截图保存在 `scratch/ui-check`，不写入业务数据目录。Linux 上可通过 Playwright 官方安装指导补齐系统库。已有兼容系统 Chromium 时可通过 `CHROMIUM` 变量指定其可执行文件。
+- `test:phone` 同时运行两个独立浏览器会话。桌面端使用 Chromium，手机端采用 Playwright WebKit 与 iPhone 13 设备描述，检查触摸和多种屏幕宽度。浏览器模拟无法覆盖真实 iOS 上的系统相机、QQ 登录操作、Safari 省电挂起、系统分享菜单和全部 HEIC 编解码器。
+- `npm run build` 同时进行 Vue TypeScript 类型检查与产物构建。格式检查只读。变更源码后，应重新构建再运行浏览器测试。
+
+## 自动化用例覆盖范围
+
+|文件|核验内容|
+|---|---|
+|`tests/test_auth_crm.py`|管理员初始化、密码散列、登录限制、请求来源、角色、令牌加密、CRM CSV、知识库、上海时区统计|
+|`tests/test_devices.py`|按用户隔离的会话、过期和远程退出、HTTPS Cookie、旧表升级、手机静态资源与私有响应保护|
+|`tests/test_onebot.py`|多账号握手、事件、回执、名单、审批、欢迎语、授权范围、限额、退订、去重、暂停恢复与断线|
+|`tests/test_outreach.py`|可见群成员申请记录、通知和名单双路径核验、退订、授权筛选及混合群发|
+|`tests/test_flow.py`|单次和周期日期、Cron、工作流校验、回调验签与去重、条件分支、审批、失败暂停与示例导入|
+|`tests/test_integrations.py`|本机 OpenAI 兼容接口、站点适配器、商品价格库存、多轮上下文、隔离、敏感问题转人工和访问限制|
+|`tests/test_maintenance.py`|管理员恢复、数据库完整性、密钥不符、原库保护、停机恢复和禁止旧任务自动重发|
+|`tests/test_release.py`|中文空格路径、解压时间戳和前端源文件或构建产物变动检测|
+|`scripts/browser-test.mjs`|首次登录、15 个栏目、录入和保存、图编辑、实时数据、备份、深色模式和窄屏布局|
+|`scripts/phone-test.mjs`|访问二维码与清单、双端登录、触摸添加群友、授权群发、大图压缩、跨端回执、横竖屏、离线恢复和撤销其他设备|
+
+隔离测试对端只实现每个用例所需的标准动作。它不进入 Docker 运行镜像，正常启动不会自动连接它。账号登录、群成员隐私和对方接受申请等操作必须在具备权限的真实环境中另行验收。
+
+## 交付前检查
+
+1. 构建后运行上述测试。浏览器检查重点包括短屏上能看全确认按钮、切换 QQ 后重新核验、电脑收到手机操作回执，以及重连后消息总数不变。
+2. 在独立目录和独立端口验证 `docker compose config --quiet` 与 `docker compose up -d --build --wait`。确认以非 root 用户运行，`/health` 返回成功，首次初始化、登录和备份可用。重启并确认会话、客户和任务数据仍存在。避免将测试容器指向正式卷。PostgreSQL 配置见 [运维文档](deployment.md)。
+3. 打包前保留 `web/node_modules` 和 `web/dist`，在根目录执行 `python scripts/release.py`。脚本收集前端生产依赖许可证、按明确文件清单生成 ZIP，校验压缩包并输出同名 `.zip.sha256`。不会包含工作区数据、密钥、环境变量文件、上游源码、浏览器、缓存或虚拟环境。
+4. Linux 在包旁运行 `sha256sum -c yunqiao-1.0.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\yunqiao-1.0.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
+5. 可用 `examples/order-review.json` 和 `scripts/sign_webhook.py` 做本机联调。测试重复签名事件只触发一次，审批在重启后仍可继续。详细步骤见 [工作流与网站适配器](integrations.md)。
+
+## 接入实际业务前
+
+仅在自有测试账号和获许可的测试群中操作。先将 QQ 服务和外部 API 的真实配置放在专用测试实例中。不要把密钥、群成员资料或生产库提交到代码仓库。
+
+- 在 Windows Edge 和 iPhone Safari 分别登录，添加主屏幕入口，检查双端能看到相同 QQ 账号。手机切换 QQ 后再回来，确认连接恢复。在另一设备撤销手机会话并核对登录失效。
+- 核对协议端版本、登录 QQ、Universal 握手、心跳、好友和群列表与 QQ 客户端相符。检查关闭接入后禁止发送，重新接入需再次握手。扫码、QQ 登录凭证和登录存续由协议端管理。
+- 经授权的测试成员在群里可见。主动申请在 QQ 官方客户端提交。通过前不能私聊，通知或同步成功后可登记已取得的人工许可。手工许可不能自动取得群发权限。选取一个已授权好友与一个已授权群发送单次通知，核对客户端实际显示、后台记录和消息 ID。再测试退订、重复拦截与任务暂停。
+- 在不使用真实客户隐私信息的条件下核验兼容模型的鉴权、上下文、知识库命中和转人工。让网站方按合同返回真实价格、库存、订单状态并发送签名回调。未取得接口及测试账号前，这些仅能完成协议级联调。
+- 检查备份能在隔离目录恢复，恢复状态应撤销所有旧会话、关闭 QQ 接入、暂停活动任务。最后核对权限、网络访问控制、应用密钥、数据保留与应急联系方式。

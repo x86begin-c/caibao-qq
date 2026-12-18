@@ -1,0 +1,31 @@
+name: yunqiao
+services:
+  console:
+    image: yunqiao-console:local
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+    volumes:
+      - console_data:/app/data
+    environment:
+      DATA_DIR: /app/data
+      SECURE_COOKIE: "${SECURE_COOKIE:-0}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      TRUSTED_OUTBOUND_HOSTS: "${TRUSTED_OUTBOUND_HOSTS:-}"
+      YUNQIAO_KEY: "${YUNQIAO_KEY:-}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 40s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  console_data:

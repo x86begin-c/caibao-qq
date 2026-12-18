@@ -1,0 +1,42 @@
+# 接口与许可证核实
+
+核对时间 2026-12-17 UTC。使用 GitHub 公开仓库浅克隆、分支及标签列表、Releases API 和各仓库文档，以下链接锁定核对的提交。第三方仓库只用于研究，不随交付包分发。
+
+|项目和实查版本|依据与结论|采用方式|
+|---|---|---|
+|[NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ/tree/105f38e3ecb1428c147e0f9165f65f854233d988)|唯一公开分支 main 只有 Ending README。没有标签，最新 release 返回 404，napneko.github.io 返回 404。[上一提交](https://github.com/NapNeko/NapCatQQ/blob/363a59563d713064853542053d21c7936a38dadd/README.md) 也只剩 README，提及混合许可、未经授权禁止基于其代码开发，链接的 LICENSE 已不在树里。无法审计当前实现或认定可自由分发。|优先兼容用户合法持有的 NapCatQQ OneBot 11 实例。仅对接标准协议，不复制代码、内置镜像、假设某个历史 WebUI 私有接口仍可用或自动安装第三方 QQ 客户端。|
+|[dix8/QQBot](https://github.com/dix8/QQBot/tree/3830eb407c77a9ef0068b4d517f83f902cd86cdd)|AGPL-3.0。核对 README、docs/plugin-development.md、server/src/ws/{onebot-client,event-handler}.ts、web/src/views 下的 BotsView 与 GroupsView。Fastify、反向 WS、按连接维护 echo 和请求事件、腾讯头像 CDN。|借鉴协议行为，独立实现 Python 适配层。未合并 AGPL 代码。|
+|[AstrBotDevs/AstrBot](https://github.com/AstrBotDevs/AstrBot/tree/9959dd5db92c2a3242a25d9673f3a6ee91f7b13d)|AGPL-3.0。核对 docs/zh/platform/aiocqhttp.md、astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py。使用 X-Self-ID 与反向 WS，有独立的官方机器人接入。|以账号、群、用户分隔会话。无需引入第二个服务和插件执行环境。|
+|[Jiangys-Crz/jiangysbot-public](https://github.com/Jiangys-Crz/jiangysbot-public/tree/dcf05fe326a9c5fe743e5ced6635f2ce8b2855a4)|MIT，README 2.2.0。核对 src/qq.js、docs/QQ机器人指令.md。使用官方 OpenAPI v2 与 OpenID，扫码绑定的是官方机器人。|保留账号独立授权、任务持久化等设计，不混用官方 OpenID 与个人 QQ 号。|
+|[OneBot 11](https://github.com/botuniverse/onebot-11/tree/d4456ee706f9ada9c2dfde56a2bcfc69752600e4)|核对 communication/ws-reverse.md、ws.md、authorization.md、api/public.md、event、message/segment.md。仓库根目录没有 LICENSE。|按公开协议实现互操作，不复制文档内容。|
+
+如后续修改、集成或网络提供上述 AGPL 程序，需另行审核其源代码提供义务。MIT 代码如复用应保留版权和许可。协议对接本身不能代替腾讯平台授权。正式运营前确认 QQ 服务条款、客户同意、个人信息处理权限、广告及模型服务合规性。
+
+## 接口边界
+
+* OneBot 端启用反向 Universal WebSocket、JSON 数组消息、独立 Bearer Token，绑定预期 QQ。通过 get_login_info 核验身份、get_status 确认在线、get_version_info 记录实际报告版本。未知状态不算在线。通过 get_friend_list、get_group_list 拉取名单。get_group_member_list 只按需读取。get_group_member_info 核实群管理员角色或目标群成员身份。
+* request 事件携带 flag，用 set_friend_add_request(flag, approve) 及 set_group_add_request(flag, sub_type, approve) 处理。只自动同意关键词匹配的好友申请和有管理权且明确启用、匹配规则的群 add。invite 表示邀请登录号入群，必须人工处理。friend_add、group_increase 通知触发欢迎逻辑。
+* send_private_msg(user_id,message)、send_group_msg(group_id,message) 仅发送数组段 text、image 或 at，图片使用 base64://。链接、活动和商品是文本内容。群友定向使用群内 @，对方和群均须授权。私信不会因群成员身份自动开放。成功要求实际 message_id 回执。拒绝、超时、权限不足按实际结果记录，不伪造送达或已读。
+* 无标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。后台提供协议端登录页跳转、连接启停与重新握手。二维码、二次验证和 QQ 登录凭证由外部实例管理。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示首字。
+* 没有 aizc.club 的接口合同，不向猜测的路径发请求。只有管理员明确配置的适配器地址才能调用。Claude、Gemini 等需服务商或网关支持 OpenAI Chat Completions。实际可用模型、平台权限和协议端兼容性需在相应环境验证。
+
+### 群成员添加好友与群发
+
+再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。云桥只从合法可见成员中逐个选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
+
+群发由调度器逐对象执行标准发送，并保留每个目标的成功、失败、未知状态和回执。账号范围、用途、群权限、当前名单与退订都在后端再次验证。群发不会自动把成员名单扩展成私聊对象。
+
+### OpenAI 兼容地址
+
+2026-12-18 核对以下官方文档。后台提供可编辑的基础地址，并追加 `/chat/completions`。模型 ID 需按自己的服务和账号权限填写。仅测试了本地兼容服务的请求、认证、上下文和响应处理，没有使用付费模型密钥。
+
+|选项|默认基础地址|核对依据|
+|---|---|---|
+|OpenAI|`https://api.openai.com/v1`|[Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create)|
+|Gemini|`https://generativelanguage.googleapis.com/v1beta/openai`|[OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)|
+|DeepSeek|`https://api.deepseek.com`|[Your First API Call](https://api-docs.deepseek.com/)|
+|Grok|`https://api.grok.com/v1`|[xAI 官方目录](https://docs.x.ai/llms.txt) 指向的 [Chat Completions](https://docs.grok.com/developers/model-capabilities/legacy/chat-completions.md) 已标记为旧版，使用前核实所选模型。若服务仅提供 Responses API，需自行提供兼容网关|
+|Claude|`https://api.anthropic.com/v1`|[OpenAI SDK compatibility](https://platform.claude.com/docs/en/api/openai-sdk)，仅兼容子集|
+|自定义|空|需提供支持非流式 Chat Completions、Bearer 鉴权和字符串响应的网关|
+
+SDK 的额外功能不自动等同于 HTTP 合同兼容性。当前仅依赖 `model`、`messages`、`stream: false` 及返回的 `choices[0].message.content`，不调用原生多媒体、工具调用或 Responses 接口。

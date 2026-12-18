@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "云桥 QQ 运营中心",
+  "short_name": "云桥",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fb",
+  "theme_color": "#00877c",
+  "description": "管理 QQ 好友、群组、客服会话和运营任务。",
+  "icons": [
+    { "src": "/icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "群组管理", "url": "/#/groups" },
+    { "name": "实时消息", "url": "/#/messages" },
+    { "name": "定时任务", "url": "/#/tasks" }
+  ]
+}

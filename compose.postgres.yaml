@@ -1,0 +1,29 @@
+name: yunqiao_pg
+services:
+  console:
+    image: yunqiao-console:postgres
+    build:
+      args:
+        WITH_POSTGRES: "1"
+    environment:
+      DATABASE_URL: "postgresql+psycopg://yunqiao:${YQ_PG_PASSWORD:?Set YQ_PG_PASSWORD using a random 64-character hex password}@postgres:5432/yunqiao"
+    depends_on:
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yunqiao
+      POSTGRES_PASSWORD: "${YQ_PG_PASSWORD:?Set YQ_PG_PASSWORD}"
+      POSTGRES_DB: yunqiao
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "yunqiao", "-d", "yunqiao"]
+      interval: 5s
+      timeout: 4s
+      retries: 18
+    stop_grace_period: 45s
+volumes:
+  postgres_data:

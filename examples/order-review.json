@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "网站订单审核与事件分流",
+  "trigger": "webhook",
+  "payload": {
+    "nodes": [
+      {"id": "begin", "type": "start", "x": 0, "y": 120},
+      {"id": "match", "type": "condition", "x": 275, "y": 120, "field": "event", "op": "equals", "value": "order.completed"},
+      {"id": "review", "type": "review", "x": 550, "y": 0, "value": "请在网站后台核对完成事件，确认无误后登记。{{text}}"},
+      {"id": "accepted", "type": "notify", "x": 825, "y": 0, "value": "已核实订单完成事件。{{text}}"},
+      {"id": "other", "type": "notify", "x": 550, "y": 240, "value": "请处理网站事件 {{event}}。{{text}}"}
+    ],
+    "edges": [
+      {"source": "begin", "port": "next", "target": "match"},
+      {"source": "match", "port": "yes", "target": "review"},
+      {"source": "match", "port": "no", "target": "other"},
+      {"source": "review", "port": "next", "target": "accepted"}
+    ]
+  }
+}

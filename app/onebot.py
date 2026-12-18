@@ -1,0 +1,281 @@
+"""OneBot v11 reverse Universal WS. Only actions from api/public.md are exposed."""
+
+import asyncio
+import hmac
+import re
+import secrets
+from contextlib import suppress
+from time import perf_counter
+
+from anyio import CancelScope
+from fastapi import WebSocket, WebSocketDisconnect
+from sqlalchemy import update
+
+from .core import Problem, account, contact, error_text, hub, log, reveal
+from .db import DB, Account, Contact, confirm_friends, now
+
+ACTIONS = frozenset(
+    {
+        "get_login_info",
+        "get_status",
+        "get_version_info",
+        "get_friend_list",
+        "get_group_list",
+        "get_group_member_info",
+        "get_group_member_list",
+        "set_friend_add_request",
+        "set_group_add_request",
+        "send_private_msg",
+        "send_group_msg",
+    }
+)
+links = {}
+QQ = re.compile("[1-9][0-9]{3,15}")
+
+
+class Peer:
+    def __init__(self, ws, a):
+        self.ws = ws
+        self.aid = a.id
+        self.qq = a.qq
+        self.pending = {}
+        self.replies = {}
+        self.events = asyncio.Queue(500)
+        self.ready = False
+
+    async def rpc(self, action, **params):
+        if action not in ACTIONS:
+            raise Problem("不支持的协议动作")
+        started = perf_counter()
+        response = None
+        ref = secrets.token_hex(12)
+        future = asyncio.get_running_loop().create_future()
+        self.pending[ref] = future
+        try:
+            async with asyncio.timeout(15):
+                await self.ws.send_json({"action": action, "params": params, "echo": ref})
+                response = await future
+        except (WebSocketDisconnect, RuntimeError, OSError) as ex:
+            raise Problem("协议连接中断，需人工确认执行结果") from ex
+        finally:
+            self.pending.pop(ref, None)
+            code = response.get("retcode") if response else None
+            self.replies[action] = {
+                "at": now(),
+                "ms": round(1000 * (perf_counter() - started)),
+                "ok": bool(response and response.get("status") == "ok" and code == 0),
+                "code": code if isinstance(code, int) else None,
+            }
+            hub.push("capabilities", self.aid)
+        if response.get("status") != "ok" or response.get("retcode") != 0:
+            code = response.get("retcode")
+            code = code if isinstance(code, int) else "未知"
+            raise Problem(f"协议端拒绝 {action}，返回码 {code}，请检查版本和权限")
+        return response.get("data")
+
+    def mark(self, online, **fields):
+        if links.get(self.aid) is not self:
+            return
+        with DB.begin() as db:
+            a = db.get(Account, self.aid)
+            was = a.online
+            a.online = bool(online and a.enabled)
+            a.seen = now()
+            for k, v in fields.items():
+                setattr(a, k, v)
+        if a.online != was:
+            log(
+                "connection",
+                "QQ 已在线" if a.online else "协议端报告 QQ 离线",
+                self.aid,
+                "info" if a.online else "warning",
+            )
+            hub.push("accounts", self.aid)
+
+    async def handshake(self):
+        info = await self.rpc("get_login_info")
+        if not isinstance(info, dict) or str(info.get("user_id")) != self.qq:
+            raise Problem("get_login_info 与绑定 QQ 不一致")
+        status = await self.rpc("get_status")
+        try:
+            v = await self.rpc("get_version_info")
+            version = (
+                " ".join(
+                    str(v.get(k, ""))[:60] for k in ("app_name", "app_version", "protocol_version")
+                ).strip()
+                if isinstance(v, dict)
+                else ""
+            )
+        except (Problem, TimeoutError):
+            version = ""
+            log("connection", "协议端未提供版本信息", self.aid, "warning")
+        self.ready = True
+        self.mark(
+            online_status(status),
+            nickname=str(info.get("nickname") or "")[:100],
+            version=version,
+        )
+        log("connection", "身份已核验 · " + (version or "未报告版本"), self.aid)
+        hub.push("accounts", self.aid)
+
+    async def monitor(self):
+        await self.handshake()
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self.consume())
+            while True:
+                await asyncio.sleep(45)
+                self.mark(online_status(await self.rpc("get_status")))
+
+    async def consume(self):
+        from .events import process
+
+        while True:
+            data = await self.events.get()
+            try:
+                await process(self.aid, data)
+            except Exception as exc:
+                log("event", error_text(exc), self.aid, "error")
+
+    async def listen(self):
+        while True:
+            data = await self.ws.receive_json()
+            if not isinstance(data, dict):
+                continue
+            if "echo" in data:
+                f = self.pending.get(str(data["echo"]))
+                if f and not f.done():
+                    f.set_result(data)
+                continue
+            if str(data.get("self_id")) != self.qq:
+                raise Problem("事件账号与绑定 QQ 不一致，连接已关闭")
+            if data.get("post_type") == "meta_event":
+                if self.ready and data.get("meta_event_type") == "heartbeat":
+                    self.mark(online_status(data.get("status")))
+            elif data.get("post_type") in ("request", "message", "notice"):
+                if self.events.full():
+                    raise Problem("事件队列超出容量，需检查消息积压")
+                self.events.put_nowait(data)
+
+    def detach(self):
+        if links.get(self.aid) is self:
+            links.pop(self.aid)
+            with DB.begin() as db:
+                db.get(Account, self.aid).online = False
+            hub.push("accounts", self.aid)
+        for f in self.pending.values():
+            if not f.done():
+                f.set_exception(Problem("回执前连接中断，结果待核实"))
+
+    async def close(self):
+        self.detach()
+        with suppress(RuntimeError, OSError, WebSocketDisconnect):
+            await self.ws.close()
+
+
+def online_status(status):
+    return (
+        isinstance(status, dict)
+        and status.get("online") is True
+        and status.get("good", True) is not False
+    )
+
+
+async def connect(ws: WebSocket, aid: int):
+    with DB() as db:
+        a = db.get(Account, aid)
+    auth = ws.headers.get("authorization", "")
+    role = ws.headers.get("x-client-role", "Universal")
+    if (
+        not a
+        or not a.enabled
+        or not hmac.compare_digest(auth.encode(), ("Bearer " + reveal(a.token)).encode())
+        or ws.headers.get("x-self-id") != a.qq
+        or role.lower() != "universal"
+        or aid in links
+    ):
+        await ws.close(code=1008)
+        return
+    peer = Peer(ws, a)
+    links[aid] = peer
+    tasks = []
+    try:
+        await ws.accept()
+        tasks = [
+            asyncio.create_task(peer.listen()),
+            asyncio.create_task(peer.monitor()),
+        ]
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            t.result()
+    except WebSocketDisconnect:
+        pass
+    except Exception as ex:
+        if isinstance(ex, ExceptionGroup):
+            ex = ex.exceptions[0]
+        log("connection", error_text(ex), aid, "error")
+    finally:
+        # Drop the identity before the first await, even if the ASGI scope is cancelled.
+        for t in tasks:
+            t.cancel()
+        peer.detach()
+        with CancelScope(shield=True):
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await peer.close()
+        log(
+            "connection",
+            "协议连接已断开" + ("，等待协议端重连" if account(aid).enabled else ""),
+            aid,
+            "warning" if account(aid).enabled else "info",
+        )
+
+
+async def call(aid, action, **params):
+    a = account(aid)
+    peer = links.get(aid)
+    if not a.enabled or not a.online or not peer or not peer.ready:
+        raise Problem("QQ 未在线，请先接入协议端并确认登录")
+    return await peer.rpc(action, **params)
+
+
+async def sync(aid, kind):
+    is_group = kind == "group"
+    data = await call(aid, "get_group_list" if is_group else "get_friend_list")
+    field = "group_id" if is_group else "user_id"
+    if not isinstance(data, list) or any(
+        not isinstance(x, dict) or not QQ.fullmatch(str(x.get(field))) for x in data
+    ):
+        raise Problem("协议端名单格式异常，已保留原名单")
+    with DB.begin() as db:
+        db.execute(
+            update(Contact).where(Contact.account == aid, Contact.kind == kind).values(listed=False)
+        )
+        for x in data:
+            c = contact(db, aid, kind, str(x[field]), True)
+            c.listed = True
+            c.name = str(x.get("group_name" if is_group else "nickname") or x[field])[:150]
+            if is_group:
+                c.members = int(x.get("member_count") or 0)
+            elif not c.alias:
+                c.alias = str(x.get("remark") or "")[:100]
+        confirmed = confirm_friends(db, aid) if not is_group else 0
+    log("sync", ("群组" if is_group else "好友") + f"同步完成，共 {len(data)} 条", aid)
+    hub.push("contacts", aid)
+    if confirmed:
+        hub.push("tickets", aid)
+        log("review", f"已通过好友列表核验 {confirmed} 条添加群好友记录", aid)
+    return {"count": len(data), "confirmed": confirmed}
+
+
+async def member_info(aid, gid, qq, admin=False):
+    data = await call(
+        aid, "get_group_member_info", group_id=int(gid), user_id=int(qq), no_cache=True
+    )
+    if (
+        not isinstance(data, dict)
+        or str(data.get("user_id")) != qq
+        or str(data.get("group_id")) != gid
+    ):
+        raise Problem("无法核实群成员身份")
+    if admin and data.get("role") not in ("admin", "owner"):
+        raise Problem("该 QQ 不是群主或管理员")
+    return data

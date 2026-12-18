@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "人工确认与值班提醒",
+  "trigger": "schedule",
+  "schedule": {"mode": "now"},
+  "payload": {
+    "nodes": [
+      {"id": "begin", "type": "start", "x": 0, "y": 20},
+      {"id": "approval", "type": "review", "x": 280, "y": 20, "value": "请确认本次交接事项已经核对，确认后提醒值班人员。"},
+      {"id": "inbox", "type": "notify", "x": 560, "y": 20, "value": "交接已核对，请检查今日待处理的客户咨询与到期跟进。"}
+    ],
+    "edges": [
+      {"source": "begin", "target": "approval", "port": "next"},
+      {"source": "approval", "target": "inbox", "port": "next"}
+    ]
+  }
+}

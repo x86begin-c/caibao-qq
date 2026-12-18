@@ -1,0 +1,408 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Plus,
+  Copy,
+  Settings2,
+  QrCode,
+  RefreshCw,
+  ArrowRight,
+  Power,
+  Logs,
+  KeyRound,
+  Link2,
+  UserRoundCog,
+  ChevronRight,
+} from 'lucide-vue-next'
+import {
+  api,
+  listen,
+  state,
+  ok,
+  warn,
+  nameOf,
+  isAdmin,
+  choose,
+  copy,
+  clone,
+  fmt,
+  randomKey,
+  loadAccounts,
+  confirm,
+  type Row,
+} from '../state'
+const route = useRoute(),
+  router = useRouter()
+const checkId = ref(0),
+  results = ref<Row[]>([])
+const actions: Row = {
+  get_login_info: '账号身份',
+  get_status: '状态查询',
+  get_version_info: '版本信息',
+  get_friend_list: '好友名单',
+  get_group_list: '群组名单',
+  get_group_member_info: '指定群成员',
+  get_group_member_list: '群成员列表',
+  send_private_msg: '好友发送',
+  send_group_msg: '群聊发送',
+  set_friend_add_request: '好友审批',
+  set_group_add_request: '入群审批',
+}
+async function refresh() {
+  const id = checkId.value
+  if (id) {
+    const data = await api('/accounts/' + id + '/capabilities')
+    if (id === checkId.value) results.value = data
+  }
+}
+watch(checkId, () => {
+  results.value = []
+  refresh()
+})
+listen(['capabilities', 'accounts'], refresh, false, false)
+const edit = ref(false),
+  busy = ref(false),
+  id = ref(0),
+  form = ref<Row>({}),
+  tab = ref('connection'),
+  detail = ref(0)
+const selected = computed(() => state.accounts.find((a) => a.id === detail.value))
+function address(id: number) {
+  return location.origin.replace(/^http/, 'ws') + '/onebot/' + id
+}
+function show(a?: Row) {
+  id.value = a?.id || 0
+  form.value = {
+    qq: a?.qq || '',
+    label: a?.label || '',
+    token: '',
+    login_url: a?.login_url || '',
+    policy: clone(
+      a?.policy || {
+        friend_keywords: '',
+        first_reply: '',
+        welcome: '',
+        per_minute: 8,
+        per_day: 150,
+        dedup_seconds: 300,
+        pause_after: 3,
+      },
+    ),
+  }
+  edit.value = true
+  tab.value = 'connection'
+}
+async function save() {
+  if (!form.value.qq || (!id.value && !form.value.token)) return warn('请填写 QQ 号和令牌')
+  busy.value = true
+  try {
+    const v = await api(
+      '/accounts' + (id.value ? '/' + id.value : ''),
+      id.value ? 'PUT' : 'POST',
+      form.value,
+    )
+    await loadAccounts()
+    choose(v.id)
+    edit.value = false
+    form.value.token = ''
+    ok()
+    if (!id.value) detail.value = v.id
+  } finally {
+    busy.value = false
+  }
+}
+async function control(a: Row, action: string) {
+  if (
+    action !== 'start' &&
+    !(await confirm(
+      action === 'stop'
+        ? '将断开运营连接并停止接受新连接。QQ 客户端仍会保持登录，已安排的任务可能失败。'
+        : '将关闭当前连接，请确认协议端已开启自动重连。',
+    ))
+  )
+    return
+  await api('/accounts/' + a.id + '/connection/' + action, 'POST')
+  await loadAccounts()
+  ok(action === 'stop' ? '已停止接入' : '等待协议端连接')
+}
+function go(a: Row, path: string) {
+  choose(a.id)
+  router.push(path)
+}
+onMounted(() => {
+  if (route.query.new && isAdmin.value) {
+    show()
+    router.replace('/accounts')
+  }
+})
+</script>
+<template>
+  <Heading note="管理 OneBot 11 连接和每个账号的独立运营规则。">
+    <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
+    <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="show()">接入账号</el-button>
+  </Heading>
+  <div class="stack">
+    <div v-if="!state.accounts.length" class="panel blank">
+      <Empty
+        :icon="UserRoundCog"
+        title="还没有接入 QQ 账号"
+        note="准备好 OneBot 11 协议端，填写 QQ 号和独立令牌即可接入。"
+      >
+        <el-button v-if="isAdmin" :icon="Plus" type="primary" @click="show()">接入第一个账号</el-button>
+      </Empty>
+    </div>
+    <div class="ac-grid" v-else>
+      <section v-for="a in state.accounts" :key="a.id" class="panel">
+        <div class="pad">
+          <div class="row">
+            <Face :name="nameOf(a)" :qq="a.qq" :size="48" />
+            <div class="flex">
+              <h3 class="clamp">{{ nameOf(a) }}</h3>
+              <p class="clamp">QQ {{ a.qq }} {{ a.label ? a.nickname : '' }}</p>
+            </div>
+            <Badge
+              :color="a.online ? 'good' : a.enabled ? 'warn' : 'neutral'"
+              :label="a.online ? '在线' : a.enabled ? (a.connected ? 'QQ 离线' : '等待连接') : '已停止'"
+            />
+          </div>
+          <div class="properties">
+            <div class="between">
+              <span>协议端</span>
+              <b>{{ a.version || '未报告版本' }}</b>
+            </div>
+            <div class="between">
+              <span>最后在线检查</span>
+              <b>{{ fmt(a.seen) }}</b>
+            </div>
+            <div class="between">
+              <span>发送限额</span>
+              <b>{{ a.policy.per_minute }} 条 / 分钟 · {{ a.policy.per_day }} 条 / 天</b>
+            </div>
+            <div class="between">
+              <span>AI 回复</span>
+              <b :class="{ green: a.ai_enabled }">{{ a.ai_enabled ? '已开启' : '已关闭' }}</b>
+            </div>
+          </div>
+          <div class="actions">
+            <el-button v-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
+            <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
+            <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">日志</el-button>
+          </div>
+        </div>
+        <div class="bottom between">
+          <button class="text-link" @click="checkId = a.id">接口回执</button>
+          <button class="text-link" @click="go(a, '/tasks')">
+            独立任务
+            <ChevronRight :size="15" />
+          </button>
+          <div class="row" v-if="isAdmin">
+            <button class="text-link" v-if="a.enabled" @click="control(a, 'reconnect')">
+              <RefreshCw :size="14" />
+              重连
+            </button>
+            <button class="text-link" @click="control(a, a.enabled ? 'stop' : 'start')">
+              <Power :size="14" />
+              {{ a.enabled ? '停止接入' : '启用接入' }}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p class="note">
+      扫码登录和退出 QQ
+      由外部协议端管理。此处的启用、停止与重连仅控制运营系统的连接，未验证身份和在线状态前不会发送消息。
+    </p>
+  </div>
+  <el-drawer
+    v-model="edit"
+    size="550px"
+    :title="id ? '账号配置' : '接入 QQ 账号'"
+    destroy-on-close
+    :close-on-click-modal="false"
+  >
+    <el-form label-position="top" @submit.prevent>
+      <el-tabs v-model="tab">
+        <el-tab-pane label="接入信息" name="connection">
+          <el-form-item label="QQ 号" required>
+            <el-input
+              v-model="form.qq"
+              :disabled="!!id"
+              placeholder="填写要登录的 QQ 号码"
+              maxlength="16"
+            />
+          </el-form-item>
+          <el-form-item label="账号别名">
+            <el-input v-model="form.label" placeholder="用于区分不同团队或用途" maxlength="80" />
+          </el-form-item>
+          <el-form-item label="OneBot 访问令牌" :required="!id">
+            <div class="row wide">
+              <el-input
+                v-model="form.token"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                :placeholder="id ? '留空保留原令牌' : '至少 16 位，需与协议端相同'"
+              />
+              <el-button @click="form.token = randomKey()" :icon="KeyRound">生成</el-button>
+              <el-button
+                :disabled="!form.token"
+                @click="copy(form.token)"
+                :icon="Copy"
+                title="复制令牌"
+              />
+            </div>
+            <div class="hint">请在保存前复制到协议端。保存后不再回显，轮换令牌会断开已有连接。</div>
+          </el-form-item>
+          <el-form-item label="协议端登录页（可选）">
+            <el-input v-model="form.login_url" placeholder="外部 WebUI 地址，不能包含令牌或参数" />
+            <p class="hint">仅限你信任的地址。可从接入面板跳转并用手机 QQ 扫码。</p>
+          </el-form-item>
+          <div class="note green">
+            保存后获得反向 WebSocket 地址。协议端需要启用 Universal 通用连接、数组消息和自动重连。
+          </div>
+        </el-tab-pane>
+        <el-tab-pane label="好友规则" name="rules">
+          <el-form-item label="自动通过申请的关键词">
+            <el-input
+              v-model="form.policy.friend_keywords"
+              placeholder="多个关键词用逗号分隔，留空则人工处理"
+            />
+            <p class="hint">好友验证信息包含任意关键词时通过。通过申请不会自动授予推广权限。</p>
+          </el-form-item>
+          <el-form-item label="新好友欢迎语">
+            <el-input
+              v-model="form.policy.welcome"
+              type="textarea"
+              :rows="4"
+              placeholder="收到新增好友通知后发送，留空关闭"
+            />
+          </el-form-item>
+          <el-form-item label="新好友首条消息自动回复">
+            <el-input
+              v-model="form.policy.first_reply"
+              type="textarea"
+              :rows="4"
+              placeholder="首次私聊时回复，留空关闭"
+            />
+          </el-form-item>
+          <div class="note">
+            只向已授权客户发送。退订、敏感问题、待人工处理和已匹配工作流的消息优先。
+          </div>
+        </el-tab-pane>
+        <el-tab-pane label="安全限额" name="safe">
+          <div class="form-grid">
+            <el-form-item label="每分钟发送上限">
+              <el-input-number v-model="form.policy.per_minute" :min="1" :max="60" />
+            </el-form-item>
+            <el-form-item label="每日发送上限">
+              <el-input-number v-model="form.policy.per_day" :min="1" :max="2000" />
+            </el-form-item>
+            <el-form-item label="相同内容拦截时长（秒）">
+              <el-input-number v-model="form.policy.dedup_seconds" :min="30" :max="86400" />
+            </el-form-item>
+            <el-form-item label="连续失败多少次后暂停">
+              <el-input-number v-model="form.policy.pause_after" :min="1" :max="10" />
+            </el-form-item>
+          </div>
+          <div class="note">
+            人工发送、工作流、AI 回复和定时任务共用上限。结果不明的消息会计入限额，需人工核查。
+          </div>
+        </el-tab-pane>
+      </el-tabs>
+    </el-form>
+    <template #footer>
+      <el-button @click="edit = false">取消</el-button>
+      <el-button type="primary" :loading="busy" @click="save">
+        {{ id ? '保存配置' : '保存并获取地址' }}
+      </el-button>
+    </template>
+  </el-drawer>
+  <el-dialog :model-value="!!selected" @close="detail = 0" width="570px" title="接入与扫码">
+    <div class="stack" v-if="selected">
+      <div class="between">
+        <h3>{{ selected.qq }}</h3>
+        <Badge
+          :value="selected.online ? 'online' : 'pending'"
+          :label="selected.online ? '在线' : '未在线'"
+        />
+      </div>
+      <p>1. 打开自己的协议端。先使用手机 QQ 在受信任的登录页完成扫码。</p>
+      <div v-if="selected.login_url">
+        <a :href="selected.login_url" target="_blank" rel="noopener noreferrer" class="text-link">
+          <QrCode :size="18" />
+          打开协议端扫码登录
+          <ArrowRight :size="15" />
+        </a>
+        <p class="hint break">{{ selected.login_url }}</p>
+      </div>
+      <div class="note" v-else>
+        尚未配置登录页，请从外部协议端完成扫码。OneBot 11 没有统一的二维码接口。
+      </div>
+      <p>2. 在协议端添加反向 WebSocket 客户端，选择通用连接。填写与后台相同的访问令牌及以下地址。</p>
+      <div class="row">
+        <el-input readonly :model-value="address(detail)" />
+        <el-button :icon="Copy" @click="copy(address(detail))">复制</el-button>
+      </div>
+      <p class="hint">
+        如果协议端部署在其他主机，请替换为对方可达的主机与端口。受登录保护的云预览地址不能直接用作外部回调。
+      </p>
+      <p>3. 启用连接后，本页会实时显示身份核验和在线状态。再到好友或群组管理同步名单。</p>
+    </div>
+  </el-dialog>
+  <el-drawer :model-value="!!checkId" @close="checkId = 0" size="550px" title="当前连接的接口回执">
+    <div class="note">
+      仅显示协议端在本次连接中对实际操作的最后一次响应。未验证表示尚无回执。不会为了测试而主动发消息或处理申请。
+    </div>
+    <article v-for="r in results" :key="r.action" class="between observation">
+      <div class="flex">
+        <b>{{ actions[r.action] }}</b>
+        <p class="mono">{{ r.action }}</p>
+      </div>
+      <div class="column end" style="align-items: end">
+        <Badge
+          :color="!r.at ? 'neutral' : r.ok ? 'good' : 'bad'"
+          :label="
+            !r.at ? '未验证' : r.ok ? '返回成功' : r.code === null ? '无有效回执' : '返回码 ' + r.code
+          "
+        />
+        <small class="muted" v-if="r.at">{{ fmt(r.at, true) }} · {{ r.ms }} ms</small>
+      </div>
+    </article>
+  </el-drawer>
+</template>
+<style scoped>
+.observation {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+  font-size: 13px;
+}
+.bottom {
+  flex-wrap: wrap;
+}
+.ac-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(375px, 100%), 1fr));
+}
+.properties {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 2.45;
+  margin: 17px 0;
+}
+.properties b {
+  font-weight: 500;
+  color: var(--body);
+  max-width: 70%;
+  overflow-wrap: anywhere;
+}
+.bottom {
+  padding: 13px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--fog);
+}
+.el-form {
+  padding-top: 4px;
+}
+</style>

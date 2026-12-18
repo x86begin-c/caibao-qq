@@ -1,0 +1,294 @@
+"""Small synchronous transactions. Never hold a transaction while talking to a bot."""
+
+import json
+import os
+import sqlite3
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    Column,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    event,
+    inspect,
+    text,
+)
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
+DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+TZ = ZoneInfo("Asia/Shanghai")
+DB_URL = os.getenv("DATABASE_URL", f"sqlite:///{(DATA / 'yunqiao.db').as_posix()}")
+engine = create_engine(
+    DB_URL, pool_pre_ping=True, json_serializer=lambda value: json.dumps(value, ensure_ascii=False)
+)
+if engine.dialect.name == "sqlite":
+
+    @event.listens_for(engine, "connect")
+    def configure(dbapi, _):
+        dbapi.execute("PRAGMA journal_mode=WAL")
+        dbapi.execute("PRAGMA busy_timeout=6000")
+        dbapi.execute("PRAGMA foreign_keys=ON")
+
+
+DB = sessionmaker(engine, expire_on_commit=False)
+Base = declarative_base()
+
+
+def now():
+    return int(time.time())
+
+
+def today():
+    return int(datetime.now(TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+
+
+class Row(Base):
+    __abstract__ = True
+    id = Column(Integer, primary_key=True)
+    created = Column(BigInteger, nullable=False, default=now, index=True)
+
+    def fields(self, *hidden):
+        return {
+            col.key: getattr(self, col.key)
+            for col in self.__table__.columns
+            if col.key not in hidden
+        }
+
+
+class User(Row):
+    __tablename__ = "users"
+    name = Column(String(64), unique=True, nullable=False)
+    digest = Column(Text, nullable=False)
+    role = Column(String(16), nullable=False)
+    active = Column(Boolean, default=True)
+
+
+class Session(Row):
+    __tablename__ = "sessions"
+    token = Column(String(64), unique=True, nullable=False)
+    user_id = Column(ForeignKey("users.id"), nullable=False)
+    device = Column(String(64), default="")
+    expires = Column(BigInteger, index=True, nullable=False)
+
+
+class Account(Row):
+    __tablename__ = "accounts"
+    qq = Column(String(20), unique=True, nullable=False)
+    label = Column(String(80), default="")
+    nickname = Column(Text, default="")
+    login_url = Column(Text, default="")
+    token = Column(Text, nullable=False)
+    enabled = Column(Boolean, default=True)
+    online = Column(Boolean, default=False)
+    seen = Column(BigInteger)
+    version = Column(Text, default="")
+    policy = Column(JSON, default=dict)
+    ai = Column(JSON, default=dict)
+    site = Column(JSON, default=dict)
+
+
+class Contact(Row):
+    __tablename__ = "contacts"
+    __table_args__ = (UniqueConstraint("account", "kind", "qq"),)
+    account = Column(ForeignKey("accounts.id"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    qq = Column(String(20), nullable=False)
+    name = Column(Text, default="")
+    alias = Column(Text, default="")
+    listed = Column(Boolean, default=False)
+    joined = Column(BigInteger)
+    members = Column(Integer, default=0)
+    category = Column(Text, default="")
+    tags = Column(JSON, default=list)
+    consent = Column(String(16), default="unknown")
+    proof = Column(Text, default="")
+    consent_at = Column(BigInteger)
+    source = Column(Text, default="QQ")
+    stage = Column(String(16), default="lead")
+    won_at = Column(BigInteger, index=True)
+    notes = Column(Text, default="")
+    policy = Column(JSON, default=dict)
+
+
+class Message(Row):
+    __tablename__ = "messages"
+    __table_args__ = (Index("ix_chat", "account", "kind", "target", "created"),)
+    account = Column(ForeignKey("accounts.id"), nullable=False)
+    kind = Column(String(16), nullable=False)
+    target = Column(String(20), nullable=False)
+    sender = Column(String(20), default="")
+    member = Column(String(20), default="")
+    thread_qq = Column(String(20), default="")
+    name = Column(Text, default="")
+    direction = Column(String(8), nullable=False)
+    body = Column(Text, default="")
+    image = Column(Boolean, default=False)
+    source = Column(String(32), nullable=False)
+    status = Column(String(16), nullable=False)
+    detail = Column(Text, default="")
+    remote_id = Column(String(80))
+    fingerprint = Column(String(64), index=True)
+    key = Column(String(128), unique=True)
+    run_id = Column(ForeignKey("runs.id"), index=True)
+
+
+class Ticket(Row):
+    __tablename__ = "tickets"
+    account = Column(ForeignKey("accounts.id"), index=True, nullable=False)
+    kind = Column(String(24), nullable=False, index=True)
+    qq = Column(String(20), default="")
+    group = Column(String(20), default="")
+    body = Column(Text, default="")
+    flag = Column(Text)
+    subtype = Column(String(20), default="")
+    status = Column(String(16), default="pending", index=True)
+    result = Column(Text, default="")
+    due = Column(BigInteger)
+    handled = Column(BigInteger)
+    actor = Column(Text, default="")
+    run_id = Column(ForeignKey("runs.id"))
+
+
+class Template(Row):
+    __tablename__ = "templates"
+    name = Column(Text, nullable=False)
+    kind = Column(String(24), nullable=False)
+    body = Column(Text, default="")
+    image = Column(Text, default="")
+
+
+class Knowledge(Row):
+    __tablename__ = "knowledge"
+    account = Column(ForeignKey("accounts.id"), index=True)
+    title = Column(Text, nullable=False)
+    content = Column(Text, nullable=False)
+    category = Column(Text, default="通用")
+    active = Column(Boolean, default=True)
+
+
+class Job(Row):
+    __tablename__ = "jobs"
+    account = Column(ForeignKey("accounts.id"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    name = Column(Text, nullable=False)
+    trigger = Column(String(32), nullable=False)
+    schedule = Column(JSON, default=dict)
+    payload = Column(JSON, default=dict)
+    next_at = Column(BigInteger, index=True)
+    state = Column(String(16), default="active")
+    errors = Column(Integer, default=0)
+    detail = Column(Text, default="")
+
+
+class Run(Row):
+    __tablename__ = "runs"
+    job_id = Column(ForeignKey("jobs.id"), index=True, nullable=False)
+    key = Column(String(160), unique=True, nullable=False)
+    state = Column(String(16), default="running")
+    trace = Column(JSON, default=list)
+    cursor = Column(JSON, default=dict)
+    finished = Column(BigInteger)
+    success = Column(Integer, default=0)
+    failed = Column(Integer, default=0)
+
+
+class Event(Row):
+    __tablename__ = "events"
+    key = Column(String(128), unique=True, nullable=False)
+
+
+class Log(Row):
+    __tablename__ = "logs"
+    account = Column(ForeignKey("accounts.id"), index=True)
+    level = Column(String(16), default="info")
+    area = Column(String(24), index=True)
+    actor = Column(Text, default="系统")
+    body = Column(Text)
+
+
+def initialize_schema():
+    """Create new databases and upgrade the early single-folder development schema in place."""
+    Base.metadata.create_all(engine)
+    additions = (
+        ("messages", "thread_qq", "VARCHAR(20)"),
+        ("sessions", "device", "VARCHAR(64)"),
+    )
+    with engine.begin() as conn:
+        inspector = inspect(conn)
+        for table, column, datatype in additions:
+            if column not in {c["name"] for c in inspector.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {datatype} DEFAULT ''"))
+
+
+def confirm_friends(db, aid, qq=None):
+    """Close add-friend tickets only on authoritative friend lists or friend_add events."""
+    from sqlalchemy import select, update
+
+    listed = select(Contact.qq).filter_by(account=aid, kind="user", listed=True)
+    if qq is not None:
+        listed = listed.where(Contact.qq == qq)
+    return db.execute(
+        update(Ticket)
+        .where(
+            Ticket.account == aid,
+            Ticket.kind == "add_friend",
+            Ticket.status == "pending",
+            Ticket.qq.in_(listed),
+        )
+        .values(
+            status="approved",
+            actor="系统",
+            handled=now(),
+            result="好友新增通知已确认" if qq else "好友列表已核验",
+        )
+    ).rowcount
+
+
+def close_contact_requests(db, aid, qq):
+    from sqlalchemy import update
+
+    return db.execute(
+        update(Ticket)
+        .where(
+            Ticket.account == aid,
+            Ticket.kind.in_(("add_friend", "invite")),
+            Ticket.status == "pending",
+            Ticket.qq == qq,
+        )
+        .values(status="rejected", actor="系统", handled=now(), result="客户已拒绝联系或退订")
+    ).rowcount
+
+
+def backup():
+    if engine.dialect.name != "sqlite":
+        raise ValueError("请通过 PostgreSQL 自身工具备份")
+    path = DATA / "backups"
+    path.mkdir(mode=0o700, exist_ok=True)
+    output = path / datetime.now(TZ).strftime("yunqiao-%Y%m%d-%H%M%S-%f.db")
+    temp = output.with_suffix(".part")
+    src = sqlite3.connect(engine.url.database)
+    dest = sqlite3.connect(temp)
+    try:
+        src.backup(dest, pages=256)
+        if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("备份完整性检查失败")
+    finally:
+        dest.close()
+        src.close()
+    temp.replace(output)
+    for old in sorted(path.glob("yunqiao-*.db"))[:-14]:
+        old.unlink(missing_ok=True)
+    return output.name

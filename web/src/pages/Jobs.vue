@@ -1,0 +1,456 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, watch, defineAsyncComponent } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  compactScreen,
+  api,
+  query,
+  listen,
+  fmt,
+  ok,
+  warn,
+  state,
+  canWrite,
+  isAdmin,
+  confirm,
+  printableSchedule,
+  fileText,
+  download,
+  triggers,
+  tickets,
+  type Row,
+} from '../state'
+import {
+  Plus,
+  Upload,
+  Search,
+  UsersRound,
+  Clock3,
+  Workflow,
+  MoreHorizontal,
+  History,
+  ChevronRight,
+  CalendarClock,
+  ListChecks,
+} from 'lucide-vue-next'
+import Composer from '../components/Composer.vue'
+import Targets from '../components/Targets.vue'
+import Audience from '../components/Audience.vue'
+import Timing from '../components/Timing.vue'
+const FlowEditor = defineAsyncComponent(() => import('../components/FlowEditor.vue'))
+const compact = compactScreen()
+const bulk = ref<'user' | 'group'>()
+const router = useRouter(),
+  route = useRoute(),
+  flow = route.path === '/workflows'
+const allow = computed(() => (flow ? isAdmin.value : canWrite.value))
+const items = ref<Row[]>([]),
+  status = ref(''),
+  q = ref(''),
+  upload = ref<HTMLInputElement>()
+const edit = ref(false),
+  saving = ref(false),
+  id = ref(0),
+  form = ref<Row>({}),
+  runs = ref<Row>({ items: [], total: 0 }),
+  logId = ref(0),
+  drawer = ref(false),
+  page = ref(1)
+const mode = flow ? 'flow' : 'send',
+  label = flow ? '工作流' : '任务'
+const visible = computed(() =>
+  items.value.filter(
+    (j) =>
+      (!status.value || status.value === j.state) &&
+      j.name.toLowerCase().includes(q.value.toLowerCase()),
+  ),
+)
+function timing() {
+  return { mode: 'now', at: null, time: '09:00', weekday: 0, day: 1, cron: '' }
+}
+async function load() {
+  items.value = await api('/jobs' + query({ aid: state.aid, kind: mode }))
+  if (drawer.value) await loadRuns()
+}
+listen(['jobs', 'tickets'], load)
+async function loadRuns() {
+  runs.value = await api(
+    '/runs' + query({ jid: logId.value || undefined, aid: state.aid, page: page.value, size: 20 }),
+  )
+}
+function viewLogs(j?: Row) {
+  page.value = 1
+  logId.value = j?.id || 0
+  drawer.value = true
+  loadRuns()
+}
+watch(page, loadRuns)
+function sanitize(d: Row) {
+  return {
+    name: d.name,
+    kind: mode,
+    trigger: d.trigger,
+    account: state.aid,
+    schedule: d.schedule,
+    payload: d.payload,
+  }
+}
+async function show(j?: Row, duplicate = false, initial?: 'user' | 'group') {
+  bulk.value = initial
+  id.value = j && !duplicate ? j.id : 0
+  if (j) {
+    const d = await api('/jobs/' + j.id)
+    form.value = sanitize(d)
+    if (duplicate) {
+      form.value.name += ' 副本'
+      if (d.schedule.mode === 'once') form.value.schedule.at = null
+    }
+  } else {
+    form.value = {
+      name: '',
+      kind: mode,
+      trigger: flow ? 'private' : 'schedule',
+      account: state.aid,
+      schedule: timing(),
+      payload: flow
+        ? { nodes: [{ id: 'start', type: 'start', x: 0, y: 0 }], edges: [], keyword: '', target: null }
+        : { targets: [], body: '', image: '' },
+    }
+  }
+  if (!j && !flow && route.query.template) {
+    const t = await api('/templates/' + route.query.template)
+    form.value.name = t.name
+    form.value.payload.body = t.body
+    form.value.payload.image = t.image
+  }
+  edit.value = true
+}
+async function save(data: Row) {
+  if (!data.name.trim()) return warn('请填写名称')
+  if (!flow && (!data.payload.targets.length || (!data.payload.body.trim() && !data.payload.image)))
+    return warn('请选择发送对象并填写消息内容')
+  const count = data.payload.targets?.length || 0
+  const immediate = data.trigger === 'schedule' && data.schedule.mode === 'now'
+  if (
+    (immediate || count > 1) &&
+    !(await confirm(
+      (count > 1 ? '将向 ' + count + ' 个对象逐条群发。' : '') +
+        (immediate ? '保存后将立即开始执行。' : '保存后将按计划执行。') +
+        '请确认账号、发送对象和内容。',
+      immediate ? '确认立即执行' : '确认群发计划',
+    ))
+  )
+    return
+  saving.value = true
+  try {
+    const j = await api('/jobs' + (id.value ? '/' + id.value : ''), id.value ? 'PUT' : 'POST', data)
+    edit.value = false
+    ok(j.state === 'paused' ? '已保存，任务仍为暂停状态' : '已保存并启用')
+    load()
+  } finally {
+    saving.value = false
+  }
+}
+async function control(j: Row, action: string) {
+  if (
+    action === 'cancel' &&
+    !(await confirm('取消后无法恢复，待审核的执行也将结束。已提交的发送请求无法撤回。'))
+  )
+    return
+  if (action === 'resume' && !(await confirm('恢复后将按计划执行，已过期的单次任务可能立即执行。')))
+    return
+  await api('/jobs/' + j.id + '/' + action, 'POST')
+  ok('状态已更新')
+  load()
+}
+async function command(j: Row, cmd: string) {
+  if (cmd === 'edit' || cmd === 'copy') return show(j, cmd === 'copy')
+  if (cmd === 'export') {
+    const d = sanitize(await api('/jobs/' + j.id))
+    download(
+      'workflow-' + j.id + '.json',
+      JSON.stringify(
+        { version: 1, name: d.name, trigger: d.trigger, schedule: d.schedule, payload: d.payload },
+        null,
+        2,
+      ),
+    )
+  } else await control(j, cmd)
+}
+async function importFlow(e: Event) {
+  const f = fileText(e)
+  if (!f) return
+  if (f.size > 12_000_000) return warn('文件最大 12 MB')
+  let d
+  try {
+    d = JSON.parse(await f.text())
+  } catch {
+    return warn('无法读取 JSON 文件')
+  }
+  if (d?.version !== 1) return warn('不支持的工作流文件版本')
+  const checked = await api('/flows/validate', 'POST', sanitize(d))
+  id.value = 0
+  form.value = checked
+  edit.value = true
+  ok('已载入，请核对目标及各节点后保存')
+}
+onMounted(async () => {
+  if ((route.query.new || route.query.template || route.query.bulk) && allow.value) {
+    await show(
+      undefined,
+      false,
+      route.query.bulk === 'group' ? 'group' : route.query.bulk === 'user' ? 'user' : undefined,
+    )
+    router.replace(route.path)
+  }
+})
+function reviewJobs() {
+  drawer.value = false
+  tickets('review')
+}
+</script>
+<template>
+  <Heading
+    :note="
+      flow ? '通过触发器、条件和动作编排账号的自动运营流程。' : '按北京时间管理单次和循环发送计划。'
+    "
+  >
+    <el-button v-if="flow" :icon="ListChecks" @click="tickets('review')">人工审批</el-button>
+    <template v-if="flow && allow">
+      <input ref="upload" hidden type="file" accept=".json,application/json" @change="importFlow" />
+      <el-button :icon="Upload" @click="upload?.click()">导入</el-button>
+    </template>
+    <el-button v-if="!flow && allow" :icon="UsersRound" @click="show(undefined, false, 'user')">
+      新建群发
+    </el-button>
+    <el-button v-if="allow" type="primary" :icon="Plus" @click="show()">新建{{ label }}</el-button>
+  </Heading>
+  <section class="panel">
+    <div class="toolbar">
+      <div class="actions">
+        <el-input v-model="q" :prefix-icon="Search" :placeholder="'搜索' + label + '名称'" clearable />
+        <el-select v-model="status" clearable placeholder="全部状态">
+          <el-option label="运行中" value="active" />
+          <el-option label="已暂停" value="paused" />
+          <el-option label="已取消" value="cancelled" />
+          <el-option label="已完成" value="done" />
+          <el-option label="失败" value="failed" />
+        </el-select>
+      </div>
+      <button class="text-link" @click="viewLogs()">
+        <History :size="16" />
+        账号执行记录
+      </button>
+    </div>
+    <template v-if="compact && visible.length">
+      <article class="narrow-row" v-for="j in visible" :key="j.id">
+        <div class="between">
+          <div class="cell-person">
+            <span class="tile" :class="flow ? 'violet' : 'good'">
+              <component :is="flow ? Workflow : CalendarClock" :size="18" />
+            </span>
+            <div class="flex">
+              <b class="clamp">{{ j.name }}</b>
+              <p>#{{ j.id }} · {{ j.count }} {{ flow ? '个节点' : '个对象' }}</p>
+              <p v-if="!flow && (j.success || j.failed)">
+                累计成功 {{ j.success }} · 失败 {{ j.failed }}
+              </p>
+            </div>
+          </div>
+          <Badge :value="j.state" />
+        </div>
+        <div class="about">
+          {{ j.trigger === 'schedule' ? printableSchedule(j.schedule) : triggers[j.trigger] }}
+          <span v-if="j.next_at && j.state === 'active'">· 下次 {{ fmt(j.next_at, true) }}</span>
+          <p class="danger" v-if="j.detail">{{ j.detail }}</p>
+        </div>
+        <div class="actions">
+          <el-button link type="primary" @click="viewLogs(j)">记录</el-button>
+          <el-button
+            v-if="allow && ['active', 'paused'].includes(j.state)"
+            link
+            type="primary"
+            @click="control(j, j.state === 'active' ? 'pause' : 'resume')"
+          >
+            {{ j.state === 'active' ? '暂停' : '恢复' }}
+          </el-button>
+          <el-dropdown v-if="allow" trigger="click" @command="(c: string) => command(j, c)">
+            <button aria-label="更多操作" class="icon-btn"><MoreHorizontal /></button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="edit" v-if="['active', 'paused'].includes(j.state)">
+                  编辑{{ label }}
+                </el-dropdown-item>
+                <el-dropdown-item command="copy">复制为新{{ label }}</el-dropdown-item>
+                <el-dropdown-item command="export" v-if="flow">导出 JSON</el-dropdown-item>
+                <el-dropdown-item v-if="['active', 'paused'].includes(j.state)" command="cancel" divided>
+                  <span class="danger">取消{{ label }}</span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </article>
+    </template>
+    <el-table v-else :data="visible">
+      <el-table-column :label="label + '名称'" min-width="200">
+        <template #default="{ row: j }">
+          <div class="cell-person">
+            <span class="tile" :class="flow ? 'violet' : 'good'">
+              <component :is="flow ? Workflow : CalendarClock" :size="18" />
+            </span>
+            <div class="flex">
+              <b class="clamp" :title="j.name">{{ j.name }}</b>
+              <p>#{{ j.id }} · {{ j.count }} {{ flow ? '个节点' : '个对象' }}</p>
+              <p v-if="!flow && (j.success || j.failed)">
+                累计成功 {{ j.success }} · 失败 {{ j.failed }}
+              </p>
+            </div>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="108">
+        <template #default="{ row: j }"><Badge :value="j.state" /></template>
+      </el-table-column>
+      <el-table-column label="触发规则" min-width="142">
+        <template #default="{ row: j }">
+          {{ j.trigger === 'schedule' ? printableSchedule(j.schedule) : triggers[j.trigger] }}
+        </template>
+      </el-table-column>
+      <el-table-column label="下次执行" min-width="163">
+        <template #default="{ row: j }">
+          {{
+            j.trigger === 'schedule' && j.state === 'active'
+              ? j.next_at
+                ? fmt(j.next_at)
+                : '等待本轮结束'
+              : j.state === 'active'
+                ? '等待事件'
+                : '—'
+          }}
+        </template>
+      </el-table-column>
+      <el-table-column label="最近异常" min-width="132" show-overflow-tooltip>
+        <template #default="{ row: j }">
+          <span :class="{ danger: j.detail }">{{ j.detail || '—' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" :width="allow ? 179 : 100" fixed="right">
+        <template #default="{ row: j }">
+          <div class="actions">
+            <el-button link type="primary" @click="viewLogs(j)">记录</el-button>
+            <el-button
+              v-if="allow && ['active', 'paused'].includes(j.state)"
+              link
+              type="primary"
+              @click="control(j, j.state === 'active' ? 'pause' : 'resume')"
+            >
+              {{ j.state === 'active' ? '暂停' : '恢复' }}
+            </el-button>
+            <el-dropdown v-if="allow" trigger="click" @command="(c: string) => command(j, c)">
+              <button aria-label="更多操作" class="icon-btn"><MoreHorizontal /></button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="edit" v-if="['active', 'paused'].includes(j.state)">
+                    编辑{{ label }}
+                  </el-dropdown-item>
+                  <el-dropdown-item command="copy">复制为新{{ label }}</el-dropdown-item>
+                  <el-dropdown-item command="export" v-if="flow">导出 JSON</el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="['active', 'paused'].includes(j.state)"
+                    command="cancel"
+                    divided
+                  >
+                    <span class="danger">取消{{ label }}</span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+      </el-table-column>
+      <template #empty>
+        <Empty
+          :icon="flow ? Workflow : Clock3"
+          :title="'暂无匹配的' + label"
+          :note="flow ? '选择触发条件并连接第一个动作。' : '选择已授权对象和消息内容，安排发送时间。'"
+        />
+      </template>
+    </el-table>
+  </section>
+  <div class="note" style="margin-top: 16px">
+    {{
+      flow
+        ? '事件触发后会执行所有匹配的工作流，已匹配时不再触发默认 AI 回复。人工审核在待办中心处理。'
+        : '同账号的任务共用限额。暂停后会保存剩余进度，恢复时从未发送的对象继续。取消不会撤回已提交的消息。'
+    }}
+  </div>
+  <FlowEditor v-if="flow && edit" :initial="form" :saving="saving" @close="edit = false" @save="save" />
+  <el-drawer
+    v-if="!flow"
+    v-model="edit"
+    :title="id ? '编辑任务' : bulk ? '新建群发' : '新建任务'"
+    size="590px"
+    :close-on-click-modal="false"
+    destroy-on-close
+  >
+    <el-form v-if="form.payload" label-position="top">
+      <el-form-item label="任务名称" required>
+        <el-input v-model="form.name" maxlength="100" placeholder="输入便于识别的名称" />
+      </el-form-item>
+      <el-form-item label="接收对象" required>
+        <Audience v-model="form.payload.targets" :initial="bulk" />
+        <Targets v-model="form.payload.targets" auto scope="job" />
+      </el-form-item>
+      <Composer v-model:body="form.payload.body" v-model:image="form.payload.image" />
+      <div class="delimiter" />
+      <Timing v-model="form.schedule" />
+    </el-form>
+    <template #footer>
+      <el-button @click="edit = false">取消</el-button>
+      <el-button type="primary" @click="save(form)" :loading="saving">
+        {{
+          form.schedule?.mode === 'now'
+            ? form.payload?.targets?.length > 1
+              ? '确认群发'
+              : '保存并执行'
+            : '保存任务'
+        }}
+      </el-button>
+    </template>
+  </el-drawer>
+  <el-drawer v-model="drawer" title="执行记录" size="570px">
+    <Empty v-if="!runs.total" title="暂无执行记录" note="触发后可在此查看逐步结果和失败原因。" />
+    <div class="stack">
+      <div v-for="r in runs.items" :key="r.id" class="panel pad">
+        <div class="between">
+          <b>{{ label }} #{{ r.job_id }} · 执行 #{{ r.id }}</b>
+          <Badge :value="r.state" />
+        </div>
+        <p class="hint" style="margin: 9px 0 15px">
+          {{ fmt(r.created) }} · {{ flow ? '节点' : '发送' }}成功 {{ r.success }} · 失败 {{ r.failed }}
+        </p>
+        <div v-for="(s, i) in r.trace" :key="i" class="step row">
+          <span :class="s.ok === false ? 'bad' : 'green'">●</span>
+          <small>{{ fmt(s.at, true) }}</small>
+          <span class="flex break">{{ s.text }}</span>
+        </div>
+        <button v-if="r.state === 'waiting'" class="text-link" @click="reviewJobs">
+          前往审核
+          <ChevronRight :size="15" />
+        </button>
+      </div>
+    </div>
+    <Pager v-model="page" :total="runs.total" :size="20" />
+  </el-drawer>
+</template>
+<style scoped>
+.step {
+  font-size: 13px;
+  align-items: flex-start;
+  padding: 5px 0;
+}
+.step small {
+  color: var(--muted);
+}
+</style>
