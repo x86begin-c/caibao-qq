@@ -6,14 +6,18 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
-## 财宝 1.1.0
+## 财宝 1.2.0
 
-**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.1.0)
+**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.2.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.2.0)
+
+本版支持在财宝中使用手机 QQ 扫码接入个人账号。需自行准备有权使用的兼容 NapCat 实例，不含 QQ 客户端或官方机器人登录。[扫码步骤](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/guide.md#个人-qq-扫码登录)
 
 Windows 启动文件为 `start.cmd`，Linux 运行 `sh start.sh`。支持 Docker Compose 和 Python 3.11+ 原生启动。运行包包含构建后的前端、源码、MIT 许可和第三方声明。
 
 [项目首页](https://github.com/x86begin-c/yunqiao-qq/tree/main) · [部署、升级与备份](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/deployment.md) · [QQ 接口支持范围](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/research.md)
 
 ## 历史版本
+
+[1.1.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.1.0)
 
 [1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.0.0)
