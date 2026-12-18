@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "会员续费咨询 · 标签与两小时跟进",
+  "trigger": "keyword",
+  "payload": {
+    "keyword": "怎么续费,如何续费,续费入口,续费链接",
+    "nodes": [
+      {"id": "ask", "type": "start", "x": 0, "y": 40},
+      {"id": "segment", "type": "tag", "x": 268, "y": 40, "value": "续费咨询"},
+      {"id": "follow", "type": "follow", "x": 536, "y": 40, "delay": 2, "value": "核对客户的续费问题是否已解决，记录处理结果。需要回复时先核实联系许可。"},
+      {"id": "inbox", "type": "notify", "x": 804, "y": 40, "value": "收到续费咨询，已创建两小时跟进待办。请在实时消息中查看原会话。"}
+    ],
+    "edges": [
+      {"source": "ask", "port": "next", "target": "segment"},
+      {"source": "segment", "port": "next", "target": "follow"},
+      {"source": "follow", "port": "next", "target": "inbox"}
+    ]
+  }
+}

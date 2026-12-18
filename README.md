@@ -1,34 +1,54 @@
 <p align="center">
-  <img src="web/public/mark.svg" width="72" height="72" alt="云桥">
+  <img src="web/public/mark.svg" width="68" height="68" alt="云桥">
 </p>
 
-<h1 align="center">云桥 · QQ 运营中心</h1>
+<h1 align="center">云桥 QQ 机器人</h1>
 
 <p align="center">
-  在 Windows 和 iPhone 上管理 QQ 客户、群组、消息任务与 AI 客服。<br>
-  Vue 3 · FastAPI · OneBot 11 · Docker Compose
+  <strong>面向社群与会员业务的 AI 私域增长中台</strong><br>
+  打通 QQ 多账号矩阵、知识库客服与社交 CRM，让每次咨询都有下一步。
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip"><strong>下载运行包 1.0.0</strong></a> · <a href="#一键启动">快速部署</a> · <a href="docs/devices.md">电脑与手机</a> · <a href="docs/guide.md">运营手册</a> · <a href="docs/integrations.md">工作流示例</a> · <a href="LICENSE">MIT 许可</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip"><strong>下载运行包 1.0.0</strong></a> · <a href="#一键启动">快速部署</a> · <a href="examples/renewal-followup.json">续费模板</a> · <a href="docs/guide.md">运营手册</a>
 </p>
 
 > **AI 会员开通与充值 · [www.aizc.club](https://www.aizc.club/)**<br>
-> 想续订 AI 会员或补充 Codex 点数？前往 [财宝 AI 资讯，查看套餐并充值](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)。<br>
 > [ChatGPT Plus 充值](https://www.aizc.club/products/chatgpt-plus-cdk?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Claude Pro 订阅](https://www.aizc.club/products/claude-pro?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Gemini 充值](https://www.aizc.club/categories/gemini-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Codex 点数](https://www.aizc.club/categories/codex-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)<br>
-> 这是项目维护方提供的可选付费服务，请在购买前核对套餐和使用条件。云桥可以免费自托管。AI 客服需单独配置模型 API，会员订阅和 API 计费相互独立。
+> [财宝 AI 资讯 · 查看全部套餐 →](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)<br>
+> 会员服务由项目维护方提供，按需选购。云桥可免费自托管，AI 客服所用的模型 API 单独计费。
+
+## 群里问续费，两小时后谁来跟？
+
+假设下午两点，群友问了一句「会员怎么续费？」两小时后，群消息已经刷过几百条，这条咨询仍在运营人员的待办里。用云桥的可视化工作流，四个节点就能跑通这套续费 SOP。
+
+|节点|运营动作|
+|---|---|
+|识别|好友私聊或已授权的群里出现「怎么续费」「续费入口」等关键词，触发流程。|
+|打标|给发言人的 CRM 档案打上「续费咨询」标签，后续可按标签筛选。|
+|排期|创建与该客户关联的待办，设置两小时后到期。仍待处理时，在线后台会提醒运营人员。|
+|通知|立即通知后台管理员。运营人员查看原会话、按许可跟进，并在待办中记录处理结果。|
+
+**[查看续费跟进模板](examples/renewal-followup.json)** · [工作流配置指南](docs/integrations.md) · [下载产品海报](docs/images/yunqiao-share.png)
+
+在模板页点 **Download raw file**，进入 **自动化工作流 → 导入**，核对关键词和跟进时间后保存。保存即启用，群内使用需开启该群的自动化权限。这个示例只创建内部记录和提醒，模板本身不会发送 QQ 消息，匹配后也会跳过默认 AI 回复。请先用自己的测试账号试跑。
+
+## 一套后台，串起社群获客、服务与转化
+
+**7 类事件触发 · 9 类动作节点 · 6 种调度方式 · 5 个客户阶段**
+
+- **多账号矩阵运营**　为不同 QQ 分别配置客服人设、群规则与任务。电脑编排工作流，iPhone 处理审批，实时同步消息和执行状态。
+- **群好友跟进与社交 CRM**　从可见群成员登记添加意向，在 QQ 客户端发起申请。后台核验好友关系，保留来源、标签与互动历史，用线索、意向、跟进、成交和未转化五个阶段复盘客户进展。
+- **分层群发**　按标签、分组和客户阶段筛选，混选已授权的好友与群。单任务最多 100 个对象，支持图文、活动和商品模板。发送前复核授权与退订状态，发送后逐项查看回执。
+- **AI 知识库客服**　通过检索增强生成（RAG），把商品资料、售后规则和相关对话交给模型。每个账号独立设置回复策略，退款、投诉等敏感咨询可转人工。支持 OpenAI 兼容接口。
+- **事件驱动的 SOP 编排**　用关键词、入群事件、定时计划或签名 Webhook 触发流程。通过条件分支串联商品查询、人工审批与跟进提醒。审批通过后从下一节点继续。
+- **转化分析与执行追踪**　对照咨询人数、AI 回复量、任务成功率和成交趋势，逐层查看工作流节点与发送记录。异常任务可自动暂停，回执不明时留待人工核实。
 
 ![云桥桌面端运营概览，显示未接入账号时的实际页面](docs/images/overview.png)
 
-## 可以做什么
+**技术架构**　Vue 3 + FastAPI，使用 WebSocket 同步事件，以 APScheduler 调度任务。默认使用 SQLite，可选 PostgreSQL，支持 Docker Compose 私有化部署。[架构与数据模型](docs/architecture.md)
 
-- **多账号管理**　按 QQ 账号切换好友、群组、消息记录、工作流和客服配置。电脑与手机共用一套数据，支持远程撤销其他设备的登录。
-- **客户跟进**　从可见的群成员发起添加跟进，在 QQ 中提交申请。通过通知或名单核验好友关系后，按对方的许可私聊。
-- **分组群发**　面向已授权的好友和群聊发送文字、图片、链接和活动通知。可定时执行，逐项记录回执，检查退订、限额与重复内容。
-- **可视化工作流**　组合关键词、条件分支、商品查询、人工审批和跟进提醒。可导入[站内审批示例](examples/review-reminder.json)，不必先发送 QQ 消息。
-- **AI 客服与知识库**　按账号设置 OpenAI 兼容模型、人设和多轮上下文，敏感问题转人工。支持网站签名回调以及自定义商品和订单适配器。
-
-**接入说明**　后台可以独立运行，初装没有预设客户、联系人或任务。收发 QQ 需要自行准备合法可用的 NapCatQQ 或兼容 OneBot 11 的协议端。扫码在协议端完成。主动添加好友、邀请客户入群和主动申请加群需在 QQ 客户端操作。请遵守平台规则并尊重拒绝与退订。详见[协议和许可核对记录](docs/research.md)。
+**接入说明**　后台可独立启动。收发 QQ 需要自备合法可用的 NapCatQQ 或兼容 OneBot 11 的协议端，扫码在协议端完成。主动加好友、邀请客户入群和主动申请加群需在 QQ 客户端操作。私聊、群发和 AI 回复按用途分别取得授权，商品与订单查询需接入网站接口。[协议与许可核对记录](docs/research.md)
 
 ## Windows 和 iPhone
 
