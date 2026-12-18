@@ -8,6 +8,7 @@
 
 |场景|入口|数据位置|
 |---|---|---|
+|个人 QQ 运行在服务器上，浏览器直接扫码|[服务器扫码版](server-qq.md) · `sh start.sh qq` 或 `start-qq.cmd`，需本地授权镜像|`console_data` 和各 QQ 的独立命名卷|
 |Windows + Docker Desktop，使用 Linux 容器|双击 `start.cmd` 或在终端用 `docker compose up -d --build --wait`|Compose 项目的 `console_data` 命名卷|
 |Linux + Docker Engine，启用 BuildKit、Compose v2|`sh start.sh`|同上|
 |Windows 原生，Python 3.11+|在项目目录运行 `start.cmd native`|本目录 `data`|
@@ -19,7 +20,7 @@
 
 ### Docker 常用命令
 
-在项目根目录执行。首次启动前不必修改配置。构建需要网络访问 Docker Hub、PyPI 和 npm。
+以下为普通外接版的命令。服务器扫码版需使用[专用启动入口](server-qq.md#一次部署)，避免意外切换模式。在项目根目录执行。首次启动前不必修改配置。构建需要网络访问 Docker Hub、PyPI 和 npm。
 
 ```sh
 docker compose config --quiet
@@ -39,9 +40,11 @@ docker compose down
 
 `stop` 保留容器，`start` 启动原容器，`down` 删除本项目容器和网络并保留命名卷。**不要使用 `down -v` 清理生产环境**，该命令会删除包括主密钥在内的数据卷。部署更新前先备份，保留 `.env`、数据卷、当前版本和独立的主密钥副本，再运行 `docker compose up -d --build --wait`。升级后确认健康检查、账号和任务状态。
 
-### 从 1.0.0 或 1.1.0 升级到财宝 1.2.0
+### 从旧版本升级到财宝 1.3.0
 
-本次更新保留原有登录、业务数据和连接配置，启动时自动创建两张配对表。**升级前先确认协议端报告 NapCat.Onebot v11**。其他适配器和缺失版本信息的连接将被拒绝，建议提前暂停相关任务。为兼容已有安装，仓库路径、`yunqiao` Compose 项目名、`YUNQIAO_KEY` 环境变量、`yunqiao.db` 与备份文件前缀保持不变。
+已有 1.2.0 的外接账号可原样升级。切换到服务器登录时，请先完成[账号迁移](server-qq.md#从旧版外接账号迁移)。仅在确认迁移后，原设备的通信令牌才失效。1.0.0 和 1.1.0 启动升级时会自动补建两张配对表。
+
+本次更新保留原有业务数据。**升级前先确认协议端报告 NapCat.Onebot v11**。其他适配器和缺失版本信息的连接将被拒绝，建议提前暂停相关任务。为兼容已有安装，仓库路径、`yunqiao` Compose 项目名、`YUNQIAO_KEY` 环境变量、`yunqiao.db` 与备份文件前缀保持不变。
 
 - **Docker**　备份数据并保留 `.env`，在使用同一项目名和卷的环境中执行上面的更新命令。若曾显式指定 `-p`，升级时使用原值。
 - **原生部署**　先停止服务并备份，解压新版到单独目录。沿用原 `DATA_DIR`，或者在停机状态将原 `data` 完整复制到新版目录，包含 `master.key`。外部数据库和主密钥的环境变量也要沿用。确认同一数据库只有一个运行实例，再启动新版。
@@ -67,6 +70,10 @@ Docker 需要自定义端口或安全策略时，将 `.env.example` 复制成 `.
 ## 3　网络、代理和协议端
 
 ### 个人 QQ 登录
+
+**服务器扫码版**　使用 `compose.qq.yaml` 部署，财宝自动连接专属容器并管理独立密钥。该模式下外接地址和密钥不生效。详见[服务器扫码版](server-qq.md)。
+
+**外接版**　以下变量仅适用于已有独立协议端的部署。
 
 先确认自有 NapCat 实例和电脑 QQ 可以正常运行。首次可在[管理页配对](guide.md#个人-qq-扫码登录)，或由部署人员预配管理授权。每个并发登录的 QQ 需要独立的 NapCat 实例和端口。财宝不含 QQ 客户端及 NapCat。相关版本的许可限制和接口依据见[调研记录](research.md)。
 

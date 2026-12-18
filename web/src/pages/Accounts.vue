@@ -261,8 +261,8 @@ onMounted(() => {
       </section>
     </div>
     <p class="note">
-      仅连接自己的个人 QQ。每个同时在线的账号需要单独的 NapCat 实例。停止接入只断开财宝连接，退出 QQ
-      请在手机或电脑 QQ 上操作。
+      仅连接自己的个人 QQ。停止接入会断开财宝与 QQ 的消息连接。要退出服务器上的 QQ，请通过手机 QQ
+      的登录设备管理操作。
     </p>
   </div>
   <QQScan v-if="isAdmin" ref="scan" @manual="show()" />

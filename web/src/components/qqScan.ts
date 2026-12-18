@@ -3,6 +3,7 @@ import { api, choose, confirm, loadAccounts, type Row } from '../state'
 
 type Phase =
   | 'loading'
+  | 'booting'
   | 'setup'
   | 'otp'
   | 'preparing'
@@ -15,7 +16,15 @@ type Phase =
   | 'connected'
   | 'failed'
 
-type Instance = { id: string; address: string; saved: boolean; managed: boolean; preferred: boolean }
+type Instance = {
+  id: string
+  address: string
+  saved: boolean
+  managed: boolean
+  preferred: boolean
+  server?: boolean
+  bound_qq?: string
+}
 
 export function useQQScan() {
   const visible = ref(false)
@@ -26,6 +35,8 @@ export function useQQScan() {
   const access = ref('')
   const code = ref('')
   const remember = ref(false)
+  const resume = ref(true)
+  const retention = ref('')
   const busy = ref(false)
   const error = ref('')
   const late = ref(false)
@@ -42,6 +53,8 @@ export function useQQScan() {
   let next = 0
   let timeout = 0
   let began = 0
+  let bootStarted = 0
+  let displayedQR = false
 
   function cancel(id: string) {
     if (id) void api('/napcat/cancel', 'POST', { scan: id }, true).catch(() => {})
@@ -54,6 +67,10 @@ export function useQQScan() {
     scan = ''
     access.value = code.value = qr.value = error.value = version.value = synced.value = ''
     remember.value = busy.value = late.value = false
+    resume.value = true
+    retention.value = ''
+    displayedQR = false
+    bootStarted = 0
     personal.value = {}
     began = 0
   }
@@ -83,7 +100,8 @@ export function useQQScan() {
       )
       if (generation !== run) return
       instances.value = list
-      const initial = list.find((s) => s.preferred) || list[0]
+      const initial =
+        list.find((s) => s.preferred) || list.find((s) => s.server && !s.bound_qq) || list[0]
       if (!initial) return fail('未配置可用的 NapCat 实例。')
       await select(initial.id)
     } catch (e: any) {
@@ -126,7 +144,7 @@ export function useQQScan() {
     busy.value = true
     error.value = ''
     const authorized = active.value.saved || active.value.managed
-    if (authorized && phase.value !== 'otp') phase.value = 'loading'
+    if (authorized && phase.value !== 'otp' && phase.value !== 'booting') phase.value = 'loading'
     try {
       const data = await api(
         '/napcat/start',
@@ -141,6 +159,14 @@ export function useQQScan() {
         true,
       )
       if (generation !== run) return cancel(data.scan)
+      if (data.phase === 'booting') {
+        bootStarted ||= Date.now()
+        if (Date.now() - bootStarted > 90000)
+          return fail('服务器上的 QQ 尚未就绪，请检查登录服务的运行状态。')
+        phase.value = 'booting'
+        next = window.setTimeout(() => start(), 3500)
+        return
+      }
       if (data.phase === 'otp') {
         phase.value = 'otp'
         return
@@ -164,14 +190,36 @@ export function useQQScan() {
       if (generation === run) busy.value = false
     }
   }
-  function update(data: Row) {
+  async function update(data: Row) {
     if (phase.value !== data.phase) began = Date.now()
     late.value = Date.now() - began > 18000
     phase.value = data.phase
     qr.value = document.hidden || data.phase !== 'qr' ? '' : data.qr
+    if (qr.value) displayedQR = true
+    if (['expired', 'offline'].includes(data.phase)) displayedQR = false
     if (data.qq) personal.value = data
+    if (data.phase === 'confirm' && typeof data.resume === 'boolean' && !displayedQR)
+      resume.value = data.resume
+    if (data.phase === 'confirm' && data.auto_connect && displayedQR && !document.hidden) {
+      busy.value = false
+      return bind()
+    }
     if (data.phase === 'connected') {
       window.clearTimeout(timeout)
+      if (active.value?.server) {
+        const run = generation
+        busy.value = true
+        try {
+          const result = await api('/napcat/retention', 'POST', { scan, enabled: resume.value }, true)
+          if (run !== generation) return
+          retention.value = result.enabled ? '服务器重启后将尝试恢复登录' : '已关闭重启后自动恢复'
+        } catch (e: any) {
+          if (run !== generation) return
+          error.value = 'QQ 已连接，未确认重启后恢复设置。' + e.message
+        } finally {
+          if (run === generation) busy.value = false
+        }
+      }
       cancel(scan)
       scan = ''
       choose(data.account)
@@ -196,7 +244,7 @@ export function useQQScan() {
       const result = refresh
         ? await api('/napcat/refresh', 'POST', { scan: ticket }, true)
         : await api('/napcat/status?scan=' + encodeURIComponent(ticket), 'GET', undefined, true)
-      if (generation === run && scan === ticket) update(result)
+      if (generation === run && scan === ticket) await update(result)
     } catch (e: any) {
       if (generation === run && scan === ticket) fail(e.message)
     } finally {
@@ -207,13 +255,20 @@ export function useQQScan() {
   async function bind() {
     if (busy.value || !scan || phase.value !== 'confirm') return
     busy.value = true
+    phase.value = 'connecting'
+    began = Date.now()
     error.value = ''
     const run = generation
     try {
-      const result = await api('/napcat/bind', 'POST', { scan, qq: personal.value.qq }, true)
+      const result = await api(
+        '/napcat/bind',
+        'POST',
+        { scan, qq: personal.value.qq, migrate: personal.value.migration === true },
+        true,
+      )
       if (generation !== run) return
-      update(result)
-      if (result.phase === 'connecting') await loadAccounts()
+      await update(result)
+      if (result.phase === 'connecting') void loadAccounts()
     } catch (e: any) {
       if (generation === run) fail(e.message)
     } finally {
@@ -242,6 +297,8 @@ export function useQQScan() {
     if (document.hidden) {
       qr.value = ''
       window.clearTimeout(next)
+    } else if (visible.value && phase.value === 'booting' && !busy.value) {
+      void start()
     } else if (scan && !busy.value && !['confirm', 'expired'].includes(phase.value)) {
       void poll()
     }
@@ -260,6 +317,8 @@ export function useQQScan() {
     access,
     code,
     remember,
+    resume,
+    retention,
     busy,
     error,
     late,

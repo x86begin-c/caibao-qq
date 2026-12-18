@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
+from . import hosted
 from .core import Problem, digest, require
 
 LOCAL = {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
@@ -41,6 +42,8 @@ def base_url(value, protocols):
 
 
 def sources():
+    if slots := hosted.endpoints():
+        return list(slots)
     value = os.getenv("NAPCAT_WEBUI_URLS") or "http://127.0.0.1:6099"
     urls = [base_url(item.strip(), ("http", "https")) for item in value.split(",")]
     require(0 < len(urls) <= 32 and len(set(urls)) == len(urls), "请检查 NapCat 实例数量或重复地址")
@@ -48,6 +51,8 @@ def sources():
 
 
 def reverse_base():
+    if hosted.endpoints():
+        return hosted.PRIVATE_REVERSE
     return base_url(
         os.getenv("NAPCAT_REVERSE_URL") or "ws://127.0.0.1:" + os.getenv("PORT", "3000"),
         ("ws", "wss"),
@@ -195,6 +200,16 @@ class WebUI:
         state = object_data(await self.request("QQLogin/CheckLoginStatus"))
         require(type(state.get("isLogin")) is bool, UNSUPPORTED)
         return state
+
+    async def resume(self, qq, enable):
+        """Keep only QQ's own quick-login preference, never a QQ password."""
+        route = "QQLogin/GetQuickLoginQQ"
+        old = await self.request(route)
+        require(old in (None, "", qq), "服务器中已有其他账号的恢复设置，请先由部署人员核对。")
+        wanted = qq if enable else ""
+        if (old or "") != wanted:
+            await self.request("QQLogin/SetQuickLoginQQ", {"uin": wanted})
+            require(await self.request(route) == wanted, "未能确认服务器重启后的恢复设置。")
 
     async def personal(self):
         data = object_data(await self.request("QQLogin/GetQQLoginInfo"))

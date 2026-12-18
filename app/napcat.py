@@ -12,11 +12,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import select
 
-from . import onebot
+from . import hosted, onebot
 from .auth import COOKIE, admin
 from .core import Problem, digest, hub, identity, log, one, require, reveal, seal
-from .db import DB, Account, NapCatAccess, NapCatBinding, now
-from .napcat_client import WebUI, parse_access, reverse_base, sources
+from .db import DB, Account, NapCatAccess, NapCatBinding, Session, now
+from .napcat_client import UNAVAILABLE, WebUI, parse_access, reverse_base, sources
 from .schemas import QQ, Form, Policy
 
 router = APIRouter(prefix="/api/napcat", dependencies=[Depends(admin)])
@@ -43,6 +43,11 @@ class Ticket(Form):
 
 class Bind(Ticket):
     qq: QQ
+    migrate: bool = False
+
+
+class Retention(Ticket):
+    enabled: bool
 
 
 @dataclass
@@ -52,12 +57,18 @@ class Scan:
     expires: int
     expected: str
     seen: str = ""
+    issued_qr: bool = False
+    migration: tuple[int, str] | None = None
     bound: int | None = None
     timer: asyncio.TimerHandle | None = None
 
     @property
     def key(self):
         return digest(self.client.base)
+
+    @property
+    def hosted(self):
+        return self.client.base in hosted.endpoints()
 
 
 scans: dict[str, Scan] = {}
@@ -101,6 +112,8 @@ def resolve(key):
     urls = sources()
     for index, url in enumerate(urls):
         if digest(url) == key:
+            if url in hosted.endpoints():
+                return url, hosted.access(index + 1)
             return url, os.getenv("NAPCAT_WEBUI_TOKEN", "") if not index else ""
     raise Problem("登录实例已变更，请重新打开扫码登录。")
 
@@ -116,6 +129,22 @@ async def instances(account: int | None = None):
         items = []
         for i, url in enumerate(sources()):
             key = digest(url)
+            if url in hosted.endpoints():
+                bound = db.scalar(
+                    select(Account.qq).join(NapCatBinding).filter(NapCatBinding.endpoint == key)
+                )
+                items.append(
+                    {
+                        "id": key,
+                        "server": True,
+                        "address": f"服务器账号 {i + 1}",
+                        "managed": True,
+                        "saved": False,
+                        "preferred": key == preferred,
+                        "bound_qq": bound or "",
+                    }
+                )
+                continue
             managed = not i and bool(os.getenv("NAPCAT_WEBUI_TOKEN"))
             items.append(
                 {
@@ -131,7 +160,8 @@ async def instances(account: int | None = None):
 
 @router.post("/forget")
 async def forget(data: Instance, req: Request):
-    resolve(data.source)
+    base, _ = resolve(data.source)
+    require(base not in hosted.endpoints(), "服务器配对由部署程序维护。")
     async with hub.lock("webui", data.source):
         with DB.begin() as db:
             saved = db.get(NapCatAccess, data.source)
@@ -150,8 +180,12 @@ async def start(data: Start, req: Request):
         for scan, flow in list(scans.items()):
             if flow.key != data.source:
                 continue
+            with DB() as db:
+                valid = db.scalar(
+                    select(Session.id).where(Session.token == flow.owner, Session.expires > now())
+                )
             require(
-                flow.owner == owner(req) or flow.expires <= now(),
+                flow.owner == owner(req) or flow.expires <= now() or not valid,
                 "另一位管理员正在连接此实例，请稍后重试。",
                 409,
             )
@@ -162,6 +196,18 @@ async def start(data: Start, req: Request):
                 a = one(db, Account, data.account)
                 require(a.enabled, "请先在账号卡片上启用接入")
                 expected = a.qq
+            if base in hosted.endpoints():
+                bound = db.scalar(
+                    select(Account.qq)
+                    .join(NapCatBinding)
+                    .filter(NapCatBinding.endpoint == data.source)
+                )
+                require(
+                    not bound or not expected or bound == expected,
+                    "此服务器实例已绑定其他 QQ，请选择对应实例。",
+                    409,
+                )
+                expected = expected or bound or ""
             saved = db.get(NapCatAccess, data.source)
             if env_token:
                 require(not data.access, "此实例由部署端配置，请在部署端更新管理密钥")
@@ -172,8 +218,13 @@ async def start(data: Start, req: Request):
                 require(saved, "首次连接需要粘贴 NapCat 启动窗口中的管理链接。")
                 access = reveal(saved.secret)
         client = WebUI(base)
-        if not await client.authorize(access, data.code):
-            return {"phase": "otp"}
+        try:
+            if not await client.authorize(access, data.code):
+                return {"phase": "otp"}
+        except Problem as exc:
+            if base in hosted.endpoints() and str(exc) == UNAVAILABLE and not data.code:
+                return {"phase": "booting"}
+            raise
         try:
             version = await client.version()
             require(identity(req.cookies[COOKIE]), "请重新登录", 401)
@@ -216,6 +267,10 @@ async def poll(scan, req, refresh=False):
             return connection_status(flow)
         data = await flow.client.scan(refresh)
         check_flow(scan, req)
+        if data["phase"] == "qr":
+            flow.issued_qr = True
+        elif data["phase"] in ("expired", "offline"):
+            flow.issued_qr = False
         if data["phase"] == "confirm":
             qq = data["qq"]
             require(
@@ -228,6 +283,23 @@ async def poll(scan, req, refresh=False):
             with DB() as db:
                 existing = db.scalar(select(Account).filter_by(qq=qq))
                 data["existing"] = bool(existing)
+                if flow.hosted:
+                    flow.migration = None
+                    if existing:
+                        move = migration_needed(db.get(NapCatBinding, existing.id), flow)
+                        if move:
+                            flow.migration = (existing.id, digest(existing.token))
+                            data["migration"] = True
+                    data["auto_connect"] = bool(
+                        flow.issued_qr
+                        and not flow.migration
+                        and (not existing or flow.expected == qq)
+                    )
+            if flow.hosted and not flow.issued_qr:
+                # Do not silently re-enable quick login on a previously paired instance.
+                with suppress(Problem):
+                    data["resume"] = await flow.client.request("QQLogin/GetQuickLoginQQ") == qq
+                check_flow(scan, req)
         return data
 
 
@@ -248,6 +320,26 @@ async def cancel(data: Ticket, req: Request):
         async with hub.lock("webui", flow.key):
             release(data.scan)
     return {"ok": True}
+
+
+@router.post("/retention")
+async def retention(data: Retention, req: Request, user=Depends(admin)):
+    flow = check_flow(data.scan, req)
+    async with hub.lock("webui", flow.key):
+        check_flow(data.scan, req)
+        require(flow.hosted and flow.bound, "仅限已配对的服务器 QQ。", 409)
+        require(connection_status(flow)["phase"] == "connected", "请等待服务器 QQ 上线。", 409)
+        await same_qq(flow)
+        check_flow(data.scan, req)
+        require(connection_status(flow)["phase"] == "connected", "连接已断开，请重新确认。", 409)
+        await flow.client.resume(flow.seen, data.enabled)
+        log(
+            "connection",
+            "已开启重启后恢复 QQ 登录" if data.enabled else "已关闭重启后恢复 QQ 登录",
+            flow.bound,
+            actor=user.name,
+        )
+        return {"enabled": data.enabled}
 
 
 def client_row(a, base):
@@ -294,11 +386,28 @@ async def same_qq(flow):
     return person
 
 
-def reserve(flow, person, config, base):
+def migration_needed(binding, flow):
+    if not flow.hosted or (binding and binding.endpoint == flow.key):
+        return False
+    require(
+        not binding or binding.endpoint not in {digest(url) for url in hosted.ADDRESSES},
+        "此 QQ 已在另一个服务器位置登录，请从原账号的登录管理进入。",
+        409,
+    )
+    return True
+
+
+def reserve(flow, person, config, base, migrate):
     # Keep a stable id and token if the network dies after SetConfig. A reservation is
     # offline and cannot accept a socket until independent config read-back succeeds.
     with DB.begin() as db:
+        if flow.hosted:
+            bound = db.scalar(
+                select(Account.qq).join(NapCatBinding).filter(NapCatBinding.endpoint == flow.key)
+            )
+            require(not bound or bound == flow.seen, "该实例已有其他 QQ，请核对服务器账号。", 409)
         a = db.scalar(select(Account).filter_by(qq=flow.seen))
+        existing = a is not None
         if a is None:
             a = Account(
                 qq=flow.seen,
@@ -310,6 +419,23 @@ def reserve(flow, person, config, base):
             db.flush()
         require(a.enabled, "此 QQ 已停止接入，请先在账号卡片上启用。", 409)
         binding = db.get(NapCatBinding, a.id)
+        move = existing and migration_needed(binding, flow)
+        require(
+            move == migrate and (not move or flow.migration == (a.id, digest(a.token))),
+            "迁移需要核对原账号，请重新打开扫码登录并确认。",
+            409,
+        )
+        if move:
+            require(
+                a.id not in onebot.links and not a.online,
+                "请先关闭原设备上的消息连接，再迁移此 QQ。",
+                409,
+            )
+            a.token = seal(secrets.token_urlsafe(32))
+            a.login_url = ""
+            if binding:
+                binding.endpoint = flow.key
+                binding.configured = False
         wanted = client_row(a, base)
         exists = configured(config, wanted)
         if binding:
@@ -348,7 +474,9 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
         check_flow(data.scan, req)
         active = identity(req.cookies[COOKIE])
         require(active and active.role == "admin", "管理员登录已失效", 403)
-        aid, wanted, exists = reserve(flow, person, config, base)
+        aid, wanted, exists = reserve(flow, person, config, base, data.migrate)
+        if data.migrate:
+            log("connection", "已迁移至服务器 QQ，原设备的消息连接令牌已失效", aid, actor=user.name)
         if not exists:
             # The WebUI only has a whole-document setter. Refuse concurrent edits.
             require(

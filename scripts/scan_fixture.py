@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI, Request
 
-from app.db import DB, NapCatBinding
+from app import hosted
+from app.db import DATA, DB, NapCatBinding
 
 QR = "https://txz.qq.com/p?k=INVALID-QR-ISOLATED-UI-TEST"
 SECRET = "browser-test-WebUI"
@@ -22,11 +23,20 @@ class LocalNapCat:
         self.target = f"ws://127.0.0.1:{port}"
         self.network = {"websocketClients": []}
         self.checks = None
+        self.server_mode = os.getenv("UI_TEST_HOSTED") == "1"
+        self.automatic = ""
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.socket.bind(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{self.socket.getsockname()[1]}"
         os.environ["NAPCAT_WEBUI_URLS"] = self.url
         os.environ["NAPCAT_REVERSE_URL"] = self.target
+        if self.server_mode:
+            # These overrides live only in the isolated browser fixture process.
+            os.environ["CAIBAO_QQ_COUNT"] = "1"
+            hosted.ROOT = DATA / "private"
+            (hosted.ROOT / "qq1").mkdir(parents=True)
+            hosted.endpoints = lambda: (self.url,)
+            hosted.PRIVATE_REVERSE = self.target
         self.web = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
         @self.web.api_route("/api/{path:path}", methods=["GET", "POST"])
@@ -34,15 +44,35 @@ class LocalNapCat:
             data = await self.perform(path, request)
             return {"code": 0, "message": "success", "data": data}
 
+        if self.server_mode:
+
+            @self.web.post("/simulate-phone-confirmation")
+            async def phone():
+                self.checks = 0
+                return {"ok": True}
+
+            @self.web.get("/test-result")
+            async def result():
+                return {
+                    "auto": self.automatic,
+                    "connections": len(self.network["websocketClients"]),
+                }
+
     async def perform(self, path, request):
         if path == "auth/login":
             body = await request.json()
-            assert body["hash"] == hashlib.sha256((SECRET + ".napcat").encode()).hexdigest()
+            secret = hosted.access(1) if self.server_mode else SECRET
+            assert body["hash"] == hashlib.sha256((secret + ".napcat").encode()).hexdigest()
+            if self.server_mode:
+                return {"Credential": CREDENTIAL}
             if not body.get("totpCode"):
                 return {"require2FA": True}
             assert body.get("totpCode") == "084261"
             return {"Credential": CREDENTIAL}
         assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        if path == "QQLogin/SetQuickLoginQQ":
+            self.automatic = (await request.json())["uin"]
+            return None
         if path == "QQLogin/RefreshQRcode":
             self.checks = 0
             return {"qrcodeurl": QR + "&new=1"}
@@ -63,6 +93,7 @@ class LocalNapCat:
             "base/GetNapCatVersion": {"version": "4.9.0-test"},
             "base/QQVersion": "9.9.19-test",
             "QQLogin/GetQQLoginInfo": {"uin": "12345678", "nick": "回归测试", "online": True},
+            "QQLogin/GetQuickLoginQQ": self.automatic,
             "OB11Config/GetConfig": {"network": self.network},
         }[path]
 

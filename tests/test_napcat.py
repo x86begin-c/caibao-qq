@@ -27,6 +27,8 @@ PATH = "/api/napcat/"
 
 class LocalWebUI:
     def __init__(self):
+        self.secret = TOKEN
+        self.automatic = ""
         self.calls = []
         self.changes = []
         self.state = {"isLogin": False, "loginPhase": "waiting_qrcode", "qrcodeurl": QR}
@@ -46,7 +48,7 @@ class LocalWebUI:
         }
 
     def handle(self, req):
-        assert req.url.host == "127.0.0.1" and req.url.port in (6099, 6100)
+        assert req.url.host in ("127.0.0.1", "qq1", "qq2", "qq3") and req.url.port in (6099, 6100)
         assert not req.url.query and req.url.path.startswith("/api/")
         route = req.url.path[5:]
         self.calls.append(route)
@@ -58,7 +60,7 @@ class LocalWebUI:
         body = json.loads(req.content or b"{}")
         if route == "auth/login":
             assert "authorization" not in req.headers
-            expected = hashlib.sha256((TOKEN + ".napcat").encode()).hexdigest()
+            expected = hashlib.sha256((self.secret + ".napcat").encode()).hexdigest()
             if body.get("hash") != expected:
                 return wrap(None, -1, "token is invalid")
             if self.otp and not body.get("totpCode"):
@@ -69,6 +71,9 @@ class LocalWebUI:
         assert req.headers["authorization"] == "Bearer " + CREDENTIAL
         if route == self.fail:
             return wrap(None, -1, "untrusted " + TOKEN + CREDENTIAL)
+        if route == "QQLogin/SetQuickLoginQQ":
+            self.automatic = body["uin"]
+            return wrap(None)
         if route == "OB11Config/SetConfig":
             assert isinstance(body["config"], str)
             updated = json.loads(body["config"])
@@ -85,6 +90,7 @@ class LocalWebUI:
             "QQLogin/CheckLoginStatus": self.state,
             "QQLogin/GetQQLoginQrcode": {"qrcode": QR},
             "QQLogin/GetQQLoginInfo": self.info,
+            "QQLogin/GetQuickLoginQQ": self.automatic,
             "QQLogin/RefreshQRcode": {"qrcodeurl": QR + "&refresh=1"},
             "OB11Config/GetConfig": self.config,
         }

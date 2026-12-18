@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, update
 
-from . import auth, integrations, jobs, management, napcat, onebot, outreach, people
+from . import auth, hosted, integrations, jobs, management, napcat, onebot, outreach, people
 from .core import Problem, hub, identity, log, reveal, unique_event
 from .db import (
     DB,
@@ -92,6 +92,7 @@ async def maintenance():
 
 @asynccontextmanager
 async def lifespan(app):
+    hosted.initialize()
     initialize_schema()
     auth.initialize()
     count = recover()
@@ -122,7 +123,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.2.0",
+    version="1.3.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,

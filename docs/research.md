@@ -28,6 +28,13 @@
 
 这套校验依赖部署者信任自己的 NapCat 和电脑 QQ。接口返回值无法证明任意第三方服务的真实性，也不构成腾讯官方认证。财宝不接收 QQ 密码，不代过验证码，不保证腾讯的设备验证、风控或后续版本兼容。测试使用隔离的接口服务，未代用户登录真实 QQ。
 
+## 服务器扫码登录依据
+
+- [小鲸鱼安装脚本](https://github.com/HaireXe-d/HaireXe-dsh-qq-whale/blob/f861f0ed89bc4d77f8a900b19c8fa64ecd6fecf1/install.mjs#L315-L385) 的这一版本面向 Windows，会复用或安装 NapCat 并准备 WebUI 和消息配置。这解释了为何使用者可以省去手填配置。不能据此判定其他同名部署使用相同的协议端。
+- 核对时，脚本引用的 NapNeko/NapCatQQ 发行版 `v4.18.42`、原 NapNeko/NapCat-Docker 仓库与 Docker Hub 的 `mlikiowa/napcat-docker` 仓库均返回 404。财宝不下载或再分发第三方客户端。服务器模式只接受部署人员准备的本地镜像。历史代码只能用于核对接口，不能据此推断当前仍可从原地址安装。
+- 对照两个保留的容器启动脚本 [版本 A](https://github.com/j-dank/NapCat-Docker/blob/dc3ca1abc2bcb3b5f1e1087db12c1b8e337d243b/entrypoint.sh)、[版本 B](https://github.com/XueyuanPang-Google/NapCat-Docker/blob/2607fa086898da59b9aa86a79863a9518139975a/entrypoint.sh) 和 [Dockerfile](https://github.com/j-dank/NapCat-Docker/blob/dc3ca1abc2bcb3b5f1e1087db12c1b8e337d243b/Dockerfile)，核对了入口、UID/GID、`WEBUI_TOKEN`、6099 端口及两个持久化目录。仅据此编写独立的 Compose 配置和启动包装脚本，没有将镜像来源切换为这些第三方仓库。
+- [WebUI 启动逻辑](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/index.ts) 支持 `NAPCAT_WEBUI_SECRET_KEY`、`NAPCAT_WEBUI_PREFERRED_PORT`。快捷登录[路由](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/router/QQLogin.ts) 与[实现](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/QQLogin.ts) 定义了 `POST /api/QQLogin/GetQuickLoginQQ` 和 `POST /api/QQLogin/SetQuickLoginQQ`。后者接收 `uin`，使用当前 QQ 号或空字符串，写入后重新读取确认。已有其他号码时阻止覆盖。此设置无法代替首次扫码或平台要求的额外安全验证。
+
 ## 接口边界
 
 * OneBot 端启用反向 Universal WebSocket、JSON 数组消息、独立 Bearer Token，绑定预期 QQ。通过 get_login_info 核验身份、get_status 确认在线、get_version_info 记录实际报告版本。未知状态不算在线。通过 get_friend_list、get_group_list 拉取名单。get_group_member_list 只按需读取。get_group_member_info 核实群管理员角色或目标群成员身份。

@@ -1,0 +1,91 @@
+# Optional server-hosted personal QQ. Supply a locally loaded, authorized NapCat-Docker image.
+# No Docker socket, QQ client files, passwords or WebUI ports are shared with the browser.
+x-qq-service: &qq-service
+  image: "${NAPCAT_IMAGE:-mlikiowa/napcat-docker:latest}"
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  depends_on:
+    console:
+      condition: service_healthy
+  entrypoint: ["/bin/bash", "/run/caibao-entrypoint.sh"]
+  working_dir: /app
+  environment:
+    NAPCAT_UID: "10001"
+    NAPCAT_GID: "10001"
+  shm_size: 256m
+  ulimits:
+    core: 0
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 35s
+  healthcheck:
+    test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6099"]
+    interval: 10s
+    timeout: 4s
+    start_period: 75s
+    retries: 4
+  # The upstream console may print login links or QR codes on stdout.
+  logging:
+    driver: none
+
+services:
+  console:
+    environment:
+      CAIBAO_QQ_COUNT: "${CAIBAO_QQ_COUNT:-1}"
+      NAPCAT_WEBUI_URLS: ""
+      NAPCAT_WEBUI_TOKEN: ""
+      NAPCAT_REVERSE_URL: ""
+    volumes:
+      - qq1_pair:/run/caibao/qq1
+      - qq2_pair:/run/caibao/qq2
+      - qq3_pair:/run/caibao/qq3
+    networks:
+      - default
+      - qq1_private
+      - qq2_private
+      - qq3_private
+
+  qq1:
+    <<: *qq-service
+    networks: [qq1_private]
+    volumes:
+      - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - qq1_pair:/run/caibao-slot:ro
+      - qq1_session:/app/.config/QQ
+      - qq1_config:/app/napcat/config
+
+  qq2:
+    <<: *qq-service
+    profiles: [qq2]
+    networks: [qq2_private]
+    volumes:
+      - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - qq2_pair:/run/caibao-slot:ro
+      - qq2_session:/app/.config/QQ
+      - qq2_config:/app/napcat/config
+
+  qq3:
+    <<: *qq-service
+    profiles: [qq3]
+    networks: [qq3_private]
+    volumes:
+      - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - qq3_pair:/run/caibao-slot:ro
+      - qq3_session:/app/.config/QQ
+      - qq3_config:/app/napcat/config
+
+networks:
+  qq1_private:
+  qq2_private:
+  qq3_private:
+volumes:
+  qq1_pair:
+  qq1_session:
+  qq1_config:
+  qq2_pair:
+  qq2_session:
+  qq2_config:
+  qq3_pair:
+  qq3_session:
+  qq3_config:

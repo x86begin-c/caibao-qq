@@ -127,6 +127,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="yunqiao-ui-") as folder:
         os.environ["DATA_DIR"] = folder
         for k in (
+            "CAIBAO_QQ_COUNT",
             "YUNQIAO_KEY",
             "DATABASE_URL",
             "SECURE_COOKIE",

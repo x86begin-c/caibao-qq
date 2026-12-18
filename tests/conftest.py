@@ -7,6 +7,7 @@ from time import monotonic, sleep
 os.environ.pop("YUNQIAO_KEY", None)
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("SECURE_COOKIE", None)
+os.environ.pop("CAIBAO_QQ_COUNT", None)
 os.environ["TRUSTED_OUTBOUND_HOSTS"] = "127.0.0.1"
 temp = tempfile.TemporaryDirectory(prefix="yunqiao-test-")
 os.environ["DATA_DIR"] = temp.name

@@ -31,6 +31,7 @@ npm run test:appearance
 npm run test:ui
 npm run test:phone
 npm run test:scan
+npm run test:hosted
 cd ..
 ```
 
@@ -39,6 +40,7 @@ cd ..
 - `test:appearance` 从空库开始，验证 320 到 1920 像素宽的页面、主题偏好持久化和只读角色可见范围。`test:ui` 会在协议测试对端收到已授权发送后，保存浅色、深色和窄屏的运营概览截图。
 - `test:phone` 同时运行两个独立浏览器会话。桌面端使用 Chromium，手机端采用 Playwright WebKit 与 iPhone 13 设备描述，检查触摸和多种屏幕宽度。浏览器模拟无法覆盖真实 iOS 上的系统相机、QQ 登录操作、Safari 省电挂起、系统分享菜单和全部 HEIC 编解码器。
 - `test:scan` 通过两个隔离的本机 HTTP 服务与真实 WebSocket 连接，验证桌面与移动扫码界面、TOTP、二维码刷新、确认接入、同步及清除管理授权。测试二维码无登录能力，不连接腾讯。
+- `test:hosted` 使用临时密钥卷和隔离协议端，在 Chromium 和 iPhone 尺寸的 WebKit 中验证免填表、取消不建号、手机确认后自动接入、关闭桌面浏览器后仍在线、重开核对号码与恢复开关。模拟扫码只在测试端提供，正式服务无模拟登录入口。
 - `npm run build` 同时进行 Vue TypeScript 类型检查与产物构建。格式检查只读。变更源码后，应重新构建再运行浏览器测试。
 
 ## 自动化用例覆盖范围
@@ -47,6 +49,7 @@ cd ..
 |---|---|
 |`tests/test_auth_crm.py`|管理员初始化、密码散列、登录限制、请求来源、角色、令牌加密、CRM CSV、知识库、上海时区统计|
 |`tests/test_devices.py`|按用户隔离的会话、过期和远程退出、HTTPS Cookie、旧表升级、手机静态资源与私有响应保护|
+|`tests/test_hosted.py`|独立持久密钥、错误挂载、初次自动配对、旧账号核对、迁移、令牌轮换、恢复开关和实例隔离。|
 |`tests/test_napcat.py`|二维码来源、双因素认证、设备隔离、账号切换、配置冲突与读回、重试、非 NapCat 协议拒绝|
 |`tests/test_onebot.py`|多账号握手、事件、回执、名单、审批、欢迎语、授权范围、限额、退订、去重、暂停恢复与断线|
 |`tests/test_outreach.py`|可见群成员申请记录、通知和名单双路径核验、退订、授权筛选及混合群发|
@@ -65,8 +68,14 @@ cd ..
 1. 构建后运行上述测试。浏览器检查重点包括短屏上能看全确认按钮、切换 QQ 后重新核验、电脑收到手机操作回执，以及重连后消息总数不变。
 2. 在独立目录和独立端口验证 `docker compose config --quiet` 与 `docker compose up -d --build --wait`。确认以非 root 用户运行，`/health` 返回成功，首次初始化、登录和备份可用。重启并确认会话、客户和任务数据仍存在。避免将测试容器指向正式卷。PostgreSQL 配置见 [运维文档](deployment.md)。
 3. 打包前保留 `web/node_modules` 和 `web/dist`，在根目录执行 `python scripts/release.py`。脚本收集前端生产依赖许可证、按明确文件清单生成 ZIP，校验压缩包并输出同名 `.zip.sha256`。不会包含工作区数据、密钥、环境变量文件、上游源码、浏览器、缓存或虚拟环境。
-4. Linux 在包旁运行 `sha256sum -c caibao-1.2.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.2.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
+4. Linux 在包旁运行 `sha256sum -c caibao-1.3.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.3.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
 5. 可用 `examples/order-review.json` 和 `scripts/sign_webhook.py` 做本机联调。测试重复签名事件只触发一次，审批在重启后仍可继续。详细步骤见 [工作流与网站适配器](integrations.md)。
+
+## 服务器扫码版验收
+
+1. 运行 `docker compose -f compose.yaml -f compose.qq.yaml --profile qq2 --profile qq3 config --quiet`。使用隔离项目名和新数据卷，检查 QQ 容器无宿主机映射端口，且只读挂载本实例的配对卷。
+2. 由本人在获许可的目标环境完成真实扫码。核对实际账号、QQ 设备、服务端与闭环连接回执。关闭浏览器，用第二台设备登录后台，检查连接仍在线。
+3. 保留命名卷，重启服务并观察快捷登录。腾讯要求验证时应重新扫码。核对同一账号、联系人和任务仍存在、消息连接未重复创建。测试环境使用协议替身时不能据此宣称已完成真实 QQ 登录。
 
 ## 接入实际业务前
 

@@ -1,0 +1,173 @@
+// A private HTTP and WS peer simulates the phone. The site never sees a pairing key.
+import { chromium, webkit, devices } from '../web/node_modules/playwright/index.mjs'
+import { strict as assert } from 'node:assert'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+process.env.UI_TEST_QR = '1'
+process.env.UI_TEST_HOSTED = '1'
+const { ready, results, shutdown } = await import('./test-server.mjs')
+let desktop, mobile, pc, phone
+const errors = []
+try {
+  const { port, code, login } = await ready
+  const local = 'http://127.0.0.1:' + port
+  const user = { name: 'admin', password: 'isolated-server-browser-test' }
+  desktop = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
+    headless: true,
+  })
+  mobile = await webkit.launch({ executablePath: webkit.executablePath(), headless: true })
+  pc = await desktop.newPage({ viewport: { width: 1366, height: 850 }, locale: 'zh-CN' })
+  phone = await mobile.newPage({ ...devices['iPhone 13'], locale: 'zh-CN' })
+  const dialog = (page) => page.locator('.qq-login:visible')
+  const button = (page, name) => page.getByRole('button', { name, exact: true })
+  async function snap(page, name) {
+    await page.waitForTimeout(350)
+    await page.evaluate(() => document.fonts.ready)
+    const fits = await page.evaluate(() => {
+      const body = document.querySelector('.qq-login .el-dialog__body')
+      return (
+        document.documentElement.scrollWidth <= innerWidth + 1 &&
+        body &&
+        body.scrollWidth <= body.clientWidth + 1
+      )
+    })
+    assert.ok(fits, name + ' width')
+    await page.screenshot({
+      path: resolve(results, 'hosted-' + name + '.png'),
+      scale: 'css',
+      animations: 'disabled',
+    })
+  }
+  async function api(page, path, data) {
+    const r = await page.request.fetch(local + '/api/' + path, {
+      method: data ? 'POST' : 'GET',
+      data,
+      headers: { 'X-YQ': '1' },
+    })
+    assert.equal(r.status(), 200, path)
+    return r.json()
+  }
+  const state = async () => (await pc.request.get(login + '/test-result')).json()
+  for (const page of [phone, pc]) {
+    page.setDefaultTimeout(16000)
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('request', (r) => {
+      // The existing account card requests the public profile photo after pairing.
+      // The isolated browser blocks the image below. Any other destination fails the test.
+      if (
+        !r.url().startsWith(local + '/') &&
+        !(r.resourceType() === 'image' && r.url() === 'https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100')
+      )
+        errors.push('unexpected ' + r.resourceType() + ' origin: ' + new URL(r.url()).origin)
+    })
+    page.on('response', async (r) => {
+      if (!r.url().startsWith(local + '/api/')) return
+      if (r.status() >= 400) errors.push(r.status() + ' ' + r.url().split('?')[0])
+      if (!r.url().includes('/napcat/')) return
+      if (r.headers()['cache-control'] !== 'no-store') errors.push('missing no-store')
+      const text = await r.text().catch(() => '')
+      if (
+        text.includes('test-only-credential') ||
+        text.includes('Bearer ') ||
+        text.includes('webui-key') ||
+        text.includes('ws://console')
+      )
+        errors.push('private connection details')
+    })
+    await page.route('**/*', (r) =>
+      r
+        .request()
+        .url()
+        .startsWith(local + '/')
+        ? r.continue()
+        : r.abort(),
+    )
+    await api(page, 'login', page === phone ? { ...user, code } : user)
+    await page.goto(local)
+    await button(page, '扫码登录 QQ').click()
+    await dialog(page).locator('.qr svg').waitFor()
+    const body = await dialog(page).innerText()
+    assert.ok(body.includes('个人 QQ 运行在服务器'))
+    assert.doesNotMatch(body, /NapCat|OneBot|WebUI|管理授权|令牌|密码/)
+    assert.equal(await dialog(page).locator('input:not([type=checkbox])').count(), 0)
+    await snap(page, page === phone ? 'iphone' : 'desktop')
+    if (page === phone) {
+      await dialog(page).locator('.phone-tip').waitFor()
+      await page.setViewportSize({ width: 320, height: 568 })
+      await snap(page, 'narrow')
+      await page.setViewportSize({ width: 390, height: 844 })
+      const cancelled = page.waitForResponse((r) => r.url().endsWith('/napcat/cancel'))
+      await button(dialog(page), '取消').click()
+      await cancelled
+      await dialog(page).waitFor({ state: 'hidden' })
+    }
+  }
+  assert.deepEqual(await state(), { auto: '', connections: 0 })
+  assert.equal((await api(pc, 'accounts')).length, 0)
+  // Only the test runner may reach this endpoint. No further UI interaction before connection.
+  assert.ok((await pc.request.post(login + '/simulate-phone-confirmation')).ok())
+  await dialog(pc).getByText('已扫码，等待 QQ 确认').waitFor()
+  assert.equal(await dialog(pc).locator('.qr svg').count(), 0)
+  await dialog(pc).getByText('服务器重启后将尝试恢复登录').waitFor()
+  await snap(pc, 'connected')
+  assert.deepEqual(await state(), { auto: '12345678', connections: 1 })
+  await button(pc, '完成').click()
+  await dialog(pc).waitFor({ state: 'hidden' })
+  await pc.close()
+  await phone.goto(local + '/#/accounts')
+  await phone.reload()
+  await phone.getByText('个人 QQ · 已核验').waitFor()
+  const rows = await api(phone, 'accounts')
+  assert.equal(rows.length, 1)
+  assert.ok(rows[0].personal_verified && rows[0].online)
+  await button(phone, '登录管理').click()
+  await button(phone, '确认接入').waitFor()
+  await dialog(phone).getByText('QQ 12345678', { exact: true }).waitFor()
+  await snap(phone, 'existing')
+  await dialog(phone).locator('.el-checkbox').click()
+  await button(phone, '确认接入').click()
+  await dialog(phone).getByText('已关闭重启后自动恢复').waitFor()
+  assert.deepEqual(await (await phone.request.get(login + '/test-result')).json(), {
+    auto: '',
+    connections: 1,
+  })
+  await button(phone, '完成').click()
+  await dialog(phone).waitFor({ state: 'hidden' })
+  await button(phone, '登录管理').click()
+  await button(phone, '确认接入').waitFor()
+  assert.equal(await dialog(phone).getByRole('checkbox').isChecked(), false)
+  await button(dialog(phone), '取消').click()
+  await dialog(phone).waitFor({ state: 'hidden' })
+  assert.equal((await api(phone, 'messages')).total, 0)
+  assert.deepEqual(errors, [])
+  console.log(
+    '服务器模式通过桌面、iPhone WebKit、扫码免填表、自动连接、关闭网页后仍在线、原账号确认、恢复开关测试',
+  )
+} catch (e) {
+  for (const page of [pc, phone]) {
+    if (!page || page.isClosed()) continue
+    console.error(
+      (
+        await page
+          .locator('body')
+          .innerText()
+          .catch(() => '')
+      ).slice(-280),
+    )
+    await page
+      .screenshot({
+        path: resolve(results, page === pc ? 'hosted-pc-error.png' : 'hosted-phone-error.png'),
+        scale: 'css',
+      })
+      .catch(() => {})
+  }
+  console.error(errors)
+  throw e
+} finally {
+  await mobile?.close()
+  await desktop?.close()
+  await shutdown()
+}

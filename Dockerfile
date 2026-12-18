@@ -20,6 +20,7 @@ RUN --mount=type=secret,id=build_ca \
     && groupadd --system --gid 10001 yunqiao \
     && useradd --system --uid 10001 --gid 10001 --no-create-home yunqiao \
     && install -d -m 0700 -o yunqiao -g yunqiao /app/data
+RUN install -d -m 0700 -o 10001 -g 10001 /run/caibao/qq1 /run/caibao/qq2 /run/caibao/qq3
 COPY --chown=10001:10001 app/ ./app/
 COPY --from=frontend --chown=10001:10001 /export/ ./web/dist/
 USER 10001:10001
