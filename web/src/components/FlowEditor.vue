@@ -105,7 +105,7 @@ const makeEdge = (e: Row): Edge => ({
   sourceHandle: e.port,
   type: 'smoothstep',
   markerEnd: MarkerType.ArrowClosed,
-  style: { stroke: e.port === 'no' ? '#dc8965' : '#51aa9f', strokeWidth: 2 },
+  style: { stroke: e.port === 'no' ? 'var(--amber)' : 'var(--primary)', strokeWidth: 2 },
 })
 const nodes = ref<EditorNode[]>(data.value.payload.nodes.map(makeNode))
 const edges = ref<
@@ -183,25 +183,36 @@ function append(field: string) {
 </script>
 <template>
   <teleport to="body">
-    <div class="flow-editor">
+    <div class="flow-editor" role="dialog" aria-modal="true" aria-label="工作流编辑器">
       <div class="flow-bar">
         <button class="icon-btn" aria-label="退出编辑" @click="emit('close')"><ArrowLeft /></button>
-        <el-input v-model="data.name" class="title-input" placeholder="工作流名称" maxlength="100" />
+        <el-input
+          v-model="data.name"
+          aria-label="工作流名称"
+          class="title-input"
+          placeholder="工作流名称"
+          maxlength="100"
+        />
         <div class="flex"></div>
         <button class="icon-btn" title="适应画布" @click="fit"><Expand /></button>
-        <button class="icon-btn" title="节点设置" @click="panel = !panel"><Settings2 /></button>
+        <button class="icon-btn" title="节点设置" :aria-expanded="panel" @click="panel = !panel">
+          <Settings2 />
+        </button>
         <el-button type="primary" :icon="Check" @click="save" :loading="saving">保存工作流</el-button>
       </div>
       <div class="flow-main">
         <div class="palette">
-          <h4>节点库</h4>
+          <h4 class="between">
+            节点库
+            <small>{{ nodes.length }} / 40</small>
+          </h4>
           <button
             v-for="kind in Object.keys(defs).slice(1)"
             :key="kind"
             :title="defs[kind].hint"
             @click="add(kind)"
           >
-            <component :is="defs[kind].icon" :class="defs[kind].style" :size="17" />
+            <i class="tile" :class="defs[kind].style"><component :is="defs[kind].icon" :size="17" /></i>
             <span>{{ defs[kind].label }}</span>
             <Plus :size="14" />
           </button>
@@ -220,7 +231,7 @@ function append(field: string) {
             @node-click="({ node }) => select(node.id)"
             @pane-click="panel = false"
           >
-            <Background pattern-color="#9aaeb5" :gap="20" :size="1.3" />
+            <Background pattern-color="var(--faint)" :gap="22" :size="1.15" />
             <Controls position="bottom-left" :show-interactive="false" />
             <template #node-action="{ id, data: n }">
               <div class="flow-node" :class="{ chosen: id === active }">
@@ -244,7 +255,7 @@ function append(field: string) {
                     type="source"
                     id="no"
                     :position="Position.Right"
-                    :style="{ top: '74%', background: '#dc8965' }"
+                    :style="{ top: '74%', background: 'var(--amber)' }"
                   />
                 </template>
                 <Handle v-else type="source" id="next" :position="Position.Right" />
@@ -258,7 +269,12 @@ function append(field: string) {
         </div>
         <div v-if="current && panel" class="inspector">
           <div class="between">
-            <h3>{{ defs[current.data.type].label }}</h3>
+            <h3 class="row">
+              <span class="tile" :class="defs[current.data.type].style">
+                <component :is="defs[current.data.type].icon" :size="19" />
+              </span>
+              {{ defs[current.data.type].label }}
+            </h3>
             <el-button
               v-if="current.data.type !== 'start'"
               link
@@ -402,7 +418,7 @@ function append(field: string) {
   overflow: auto;
 }
 .palette {
-  width: 185px;
+  width: 202px;
   border-right: 1px solid var(--line);
   padding: 20px 14px;
 }
@@ -414,12 +430,12 @@ function append(field: string) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px;
+  padding: 8px;
   width: 100%;
   font-size: 13px;
-  border-radius: 8px;
+  border-radius: 11px;
 }
-.palette button svg:last-child {
+.palette button > svg:last-child {
   margin-left: auto;
   color: var(--faint);
 }
@@ -447,16 +463,16 @@ function append(field: string) {
 }
 .flow-node {
   position: relative;
-  border-radius: 13px;
+  border-radius: 15px;
   background: var(--card);
   border: 1px solid var(--line);
   padding: 15px 19px;
   width: 214px;
-  box-shadow: 0 3px 10px #2036490c;
+  box-shadow: var(--raised);
 }
 .flow-node.chosen {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px #00ad901c;
+  box-shadow: 0 0 0 3px var(--focus);
 }
 .flow-node b {
   font-size: 14px;
@@ -479,13 +495,13 @@ function append(field: string) {
   color: var(--amber);
 }
 :deep(.vue-flow__handle) {
-  background: #1db9a2;
-  border: 2px solid white;
+  background: var(--accent);
+  border: 2px solid var(--card);
   width: 12px;
   height: 12px;
 }
 .inspector {
-  width: 335px;
+  width: 350px;
   border-left: 1px solid var(--line);
 }
 .inspector > .hint {
@@ -504,7 +520,7 @@ function append(field: string) {
     padding: 8px 3px;
   }
   .palette h4,
-  .palette button svg:last-child {
+  .palette button > svg:last-child {
     display: none;
   }
   .palette button {
@@ -548,6 +564,87 @@ function append(field: string) {
   }
   .flow-main {
     align-items: stretch;
+  }
+}
+
+.palette h4 small {
+  font-weight: 500;
+  color: var(--muted);
+  padding-right: 6px;
+}
+.palette .tile,
+.inspector h3 .tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.palette button {
+  font-weight: 500;
+  color: var(--body);
+  transition: background-color 0.16s;
+}
+.flow-tip {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.flow-node.chosen {
+  background: linear-gradient(135deg, var(--card) 40%, var(--pale));
+}
+.flow-node.chosen .tile {
+  box-shadow: 0 2px 7px var(--focus);
+}
+:deep(.vue-flow__controls) {
+  overflow: hidden;
+  border-radius: 11px;
+  box-shadow: var(--raised);
+  border: 1px solid var(--line);
+}
+:deep(.vue-flow__controls-button) {
+  background: var(--card);
+  border-color: var(--line);
+  color: var(--body);
+  width: 33px;
+  height: 33px;
+}
+:deep(.vue-flow__controls-button svg) {
+  fill: currentColor;
+}
+:deep(.vue-flow__controls-button:hover) {
+  background: var(--soft);
+  color: var(--primary);
+}
+:deep(.vue-flow__edge .vue-flow__edge-path) {
+  transition: stroke-width 0.16s;
+}
+:deep(.vue-flow__edge:hover .vue-flow__edge-path) {
+  stroke-width: 3.2;
+}
+@media (max-width: 720px) {
+  .title-input {
+    flex: 1;
+    min-width: 0;
+  }
+  .flow-bar > .icon-btn {
+    width: 31px;
+  }
+  .flow-bar .el-button {
+    font-size: 12px;
+  }
+  .palette .tile {
+    width: 29px;
+    height: 29px;
+  }
+  .flow-tip {
+    max-width: calc(100% - 14px);
+    font-size: 11px;
+  }
+  .flow-tip svg {
+    flex: none;
+  }
+  .flow-main .inspector {
+    border-radius: 16px 0 0;
+    box-shadow: 0 -6px 16px #192d5e08;
   }
 }
 </style>

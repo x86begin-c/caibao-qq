@@ -124,10 +124,10 @@ async function test() {
   </Heading>
   <div class="integrations">
     <div class="stack">
-      <section class="panel">
+      <section class="panel configuration">
         <div class="panel-title">
           <h3>
-            <component :is="ai ? Bot : PlugZap" :size="20" class="green" />
+            <component :is="ai ? Bot : PlugZap" :size="20" :class="ai ? 'violet' : 'blue'" />
             {{ ai ? '模型服务' : '网站适配器' }}
           </h3>
           <Badge :label="'QQ ' + selected?.qq" color="blue" />
@@ -270,7 +270,7 @@ async function test() {
       </section>
     </div>
     <div class="stack">
-      <section class="panel">
+      <section class="panel configuration">
         <div class="panel-title">
           <h3>
             <FlaskConical :size="18" />
@@ -295,7 +295,7 @@ async function test() {
           <el-button @click="test" :loading="testing" :icon="FlaskConical">
             {{ ai ? '测试回复' : '发起测试' }}
           </el-button>
-          <div class="note break" v-if="result">{{ result }}</div>
+          <div class="note break reply-preview" v-if="result">{{ result }}</div>
         </div>
       </section>
       <section class="panel pad stack">
@@ -329,6 +329,29 @@ async function test() {
 @media (max-width: 850px) {
   .integrations {
     grid-template-columns: 1fr;
+  }
+}
+
+.configuration .panel-title {
+  background: linear-gradient(160deg, var(--pale), transparent 78%);
+}
+.reply-preview {
+  background: var(--pale);
+  border-color: var(--soft);
+  max-height: 50vh;
+  overflow: auto;
+}
+@media (min-width: 1130px) {
+  .integrations > .stack:nth-child(2) {
+    position: sticky;
+    top: calc(var(--bar) + 22px);
+    align-self: start;
+    max-height: calc(100dvh - var(--bar) - 36px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .integrations > .stack:nth-child(2) .panel {
+    flex-shrink: 0;
   }
 }
 </style>

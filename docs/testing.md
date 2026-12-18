@@ -27,6 +27,7 @@ cd web
 npm run check
 npx prettier --check src ../scripts/*.mjs public/sw.js
 npx playwright install chromium webkit
+npm run test:appearance
 npm run test:ui
 npm run test:phone
 cd ..
@@ -34,6 +35,7 @@ cd ..
 
 - `tests/conftest.py` 在导入应用前切到一次性目录，清除外部数据库 URL 和部署主密钥。测试只使用临时 SQLite 文件、本机测试连接和进程内 ASGI 应用。请从项目根目录执行。前端资源测试要求先构建 `web/dist`。
 - 浏览器脚本使用根目录 `.venv` 下的 Python，或环境变量 `PYTHON` 指定的解释器。脚本在本机随机端口启动独立服务、协议测试对端和临时数据库，跳过外部头像请求，完成后关闭浏览器及测试服务。截图保存在 `scratch/ui-check`，不写入业务数据目录。Linux 上可通过 Playwright 官方安装指导补齐系统库。已有兼容系统 Chromium 时可通过 `CHROMIUM` 变量指定其可执行文件。
+- `test:appearance` 从空库开始，验证 320 到 1920 像素宽的页面、主题偏好持久化和只读角色可见范围。`test:ui` 会在协议测试对端收到已授权发送后，保存浅色、深色和窄屏的运营概览截图。
 - `test:phone` 同时运行两个独立浏览器会话。桌面端使用 Chromium，手机端采用 Playwright WebKit 与 iPhone 13 设备描述，检查触摸和多种屏幕宽度。浏览器模拟无法覆盖真实 iOS 上的系统相机、QQ 登录操作、Safari 省电挂起、系统分享菜单和全部 HEIC 编解码器。
 - `npm run build` 同时进行 Vue TypeScript 类型检查与产物构建。格式检查只读。变更源码后，应重新构建再运行浏览器测试。
 
@@ -49,6 +51,7 @@ cd ..
 |`tests/test_integrations.py`|本机 OpenAI 兼容接口、站点适配器、商品价格库存、多轮上下文、隔离、敏感问题转人工和访问限制|
 |`tests/test_maintenance.py`|管理员恢复、数据库完整性、密钥不符、原库保护、停机恢复和禁止旧任务自动重发|
 |`tests/test_release.py`|中文空格路径、解压时间戳和前端源文件或构建产物变动检测|
+|`scripts/appearance-test.mjs`|财宝标识、三套配色、深浅切换、快捷搜索权限、空数据状态、趋势图键盘交互、群发与群友快捷入口、CSV 下载和八种视口布局|
 |`scripts/browser-test.mjs`|首次登录、15 个栏目、录入和保存、图编辑、实时数据、备份、深色模式和窄屏布局|
 |`scripts/phone-test.mjs`|访问二维码与清单、双端登录、触摸添加群友、授权群发、大图压缩、跨端回执、横竖屏、离线恢复和撤销其他设备|
 
@@ -59,7 +62,7 @@ cd ..
 1. 构建后运行上述测试。浏览器检查重点包括短屏上能看全确认按钮、切换 QQ 后重新核验、电脑收到手机操作回执，以及重连后消息总数不变。
 2. 在独立目录和独立端口验证 `docker compose config --quiet` 与 `docker compose up -d --build --wait`。确认以非 root 用户运行，`/health` 返回成功，首次初始化、登录和备份可用。重启并确认会话、客户和任务数据仍存在。避免将测试容器指向正式卷。PostgreSQL 配置见 [运维文档](deployment.md)。
 3. 打包前保留 `web/node_modules` 和 `web/dist`，在根目录执行 `python scripts/release.py`。脚本收集前端生产依赖许可证、按明确文件清单生成 ZIP，校验压缩包并输出同名 `.zip.sha256`。不会包含工作区数据、密钥、环境变量文件、上游源码、浏览器、缓存或虚拟环境。
-4. Linux 在包旁运行 `sha256sum -c yunqiao-1.0.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\yunqiao-1.0.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
+4. Linux 在包旁运行 `sha256sum -c caibao-1.1.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.1.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
 5. 可用 `examples/order-review.json` 和 `scripts/sign_webhook.py` 做本机联调。测试重复签名事件只触发一次，审批在重启后仍可继续。详细步骤见 [工作流与网站适配器](integrations.md)。
 
 ## 接入实际业务前

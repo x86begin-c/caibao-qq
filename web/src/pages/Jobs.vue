@@ -208,6 +208,10 @@ function reviewJobs() {
   drawer.value = false
   tickets('review')
 }
+function clearFilters() {
+  q.value = ''
+  status.value = ''
+}
 </script>
 <template>
   <Heading
@@ -242,7 +246,21 @@ function reviewJobs() {
         账号执行记录
       </button>
     </div>
-    <template v-if="compact && visible.length">
+    <Empty
+      v-if="!visible.length"
+      :icon="flow ? Workflow : Clock3"
+      :title="(q || status ? '没有匹配的' : '暂无') + label"
+      :note="
+        q || status
+          ? '更改名称或清除状态筛选。'
+          : flow
+            ? '选择触发条件并连接第一个动作。'
+            : '选择已授权对象和消息内容，安排发送时间。'
+      "
+    >
+      <el-button v-if="q || status" @click="clearFilters">清除筛选</el-button>
+    </Empty>
+    <template v-else-if="compact">
       <article class="narrow-row" v-for="j in visible" :key="j.id">
         <div class="between">
           <div class="cell-person">
@@ -369,13 +387,6 @@ function reviewJobs() {
           </div>
         </template>
       </el-table-column>
-      <template #empty>
-        <Empty
-          :icon="flow ? Workflow : Clock3"
-          :title="'暂无匹配的' + label"
-          :note="flow ? '选择触发条件并连接第一个动作。' : '选择已授权对象和消息内容，安排发送时间。'"
-        />
-      </template>
     </el-table>
   </section>
   <div class="note" style="margin-top: 16px">
@@ -394,7 +405,11 @@ function reviewJobs() {
     :close-on-click-modal="false"
     destroy-on-close
   >
-    <el-form v-if="form.payload" label-position="top">
+    <el-form v-if="form.payload" label-position="top" class="job-form">
+      <div class="job-section">
+        <span>1</span>
+        任务与对象
+      </div>
       <el-form-item label="任务名称" required>
         <el-input v-model="form.name" maxlength="100" placeholder="输入便于识别的名称" />
       </el-form-item>
@@ -402,8 +417,15 @@ function reviewJobs() {
         <Audience v-model="form.payload.targets" :initial="bulk" />
         <Targets v-model="form.payload.targets" auto scope="job" />
       </el-form-item>
+      <div class="job-section">
+        <span>2</span>
+        消息内容
+      </div>
       <Composer v-model:body="form.payload.body" v-model:image="form.payload.image" />
-      <div class="delimiter" />
+      <div class="job-section">
+        <span>3</span>
+        执行时间
+      </div>
       <Timing v-model="form.schedule" />
     </el-form>
     <template #footer>
@@ -452,5 +474,47 @@ function reviewJobs() {
 }
 .step small {
   color: var(--muted);
+}
+
+.job-section {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+  font-size: 15px;
+  margin: 20px 0 17px;
+  border-top: 1px solid var(--line);
+  padding-top: 19px;
+}
+.job-section:first-child {
+  margin-top: 0;
+  border: 0;
+  padding-top: 0;
+}
+.job-section span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--primary);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .job-section {
+    margin: 16px 0 13px;
+    padding-top: 16px;
+  }
+  .toolbar .actions {
+    flex-wrap: nowrap;
+  }
+  .toolbar .actions .el-input {
+    flex: 1;
+  }
+  .toolbar .actions .el-select {
+    flex: none;
+    width: 112px;
+  }
 }
 </style>

@@ -59,7 +59,7 @@ def verify_db(conn):
         "logs",
     }
     if not expected <= tables:
-        raise ValueError("文件不是本版本的云桥数据库")
+        raise ValueError("文件不是本版本的财宝数据库")
     if conn.execute("SELECT count(*) FROM users WHERE active=1 AND role='admin'").fetchone()[0] < 1:
         raise ValueError("备份没有可用的管理员")
     count = 0
@@ -131,7 +131,7 @@ def check_or_restore(path: Path, restore=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="云桥本机维护工具")
+    parser = argparse.ArgumentParser(description="财宝本机维护工具")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("reset-admin", help="重置本机管理员密码并撤销已有会话").add_argument(
         "username"

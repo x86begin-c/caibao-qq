@@ -66,7 +66,7 @@ async function revoke(session: Row) {
       </h3>
       <Badge v-if="installed" label="已安装" color="good" />
       <el-button v-else-if="invitation" type="primary" plain :icon="Download" @click="install">
-        安装云桥
+        安装财宝
       </el-button>
     </div>
     <div class="pad body">
@@ -77,7 +77,7 @@ async function revoke(session: Row) {
             Windows
           </h4>
           <p>
-            使用 Edge 或 Chrome 访问后台。浏览器提供安装入口时，可从地址栏或浏览器菜单将云桥安装为应用。
+            使用 Edge 或 Chrome 访问后台。浏览器提供安装入口时，可从地址栏或浏览器菜单将财宝安装为应用。
           </p>
         </div>
         <div>

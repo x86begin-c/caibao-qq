@@ -99,7 +99,7 @@ def main():
         print("一次性初始化码", setup_file.read_text().strip(), flush=True)
     host = os.getenv("BIND_HOST", "127.0.0.1")
     port = int(os.getenv("PORT", "3000"))
-    print(f"云桥运营中心 http://127.0.0.1:{port}/", flush=True)
+    print(f"财宝运营中心 http://127.0.0.1:{port}/", flush=True)
     uvicorn.run(
         "app.main:app", host=host, port=port, workers=1, access_log=False, ws_max_size=12582912
     )

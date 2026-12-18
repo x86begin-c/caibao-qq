@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="web/public/mark.svg" width="56" height="56" alt="云桥">
+  <img src="web/public/mark.svg" width="56" height="56" alt="财宝">
 </p>
 
-<h1 align="center">云桥 QQ 机器人</h1>
+<h1 align="center">财宝 QQ 机器人</h1>
 
 <p align="center">
   <strong>多账号管理 · 群好友管理 · 定时群发 · AI 客服</strong>
@@ -12,10 +12,10 @@
 
 > **[www.aizc.club](https://www.aizc.club/)** · **[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)**<br>
 > [ChatGPT Plus 充值](https://www.aizc.club/products/chatgpt-plus-cdk?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Claude Pro 订阅](https://www.aizc.club/products/claude-pro?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Gemini 充值](https://www.aizc.club/categories/gemini-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Codex 点数](https://www.aizc.club/categories/codex-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)<br>
-> 云桥开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
+> 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip"><strong>下载运行包 1.0.0</strong></a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/yunqiao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip"><strong>下载运行包 1.1.0</strong></a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
 ## 功能清单
@@ -93,6 +93,7 @@
 - 在线 QQ 数、好友总数、群组总数、今日新增好友、今日咨询人数。
 - 今日发送量、AI 回复次数、任务成功率与失败率、客户转化趋势。
 - 数据库状态、实时连接、调度器状态、运行中的任务与到期跟进。
+- 群发、添加群好友和新建任务快捷入口，消息与客户趋势切换、图例筛选和逐日明细。
 
 ### 13　数据统计
 
@@ -108,11 +109,15 @@
 
 - 管理员、运营人员、只读成员三级角色，登录认证、成员启停、修改密码、登录设备管理与远程退出。
 - API Key、协议令牌与签名密钥加密存储。SQLite 支持手动备份和每日自动备份，保留最近 14 份。
-- 简体中文界面、深浅色主题、可折叠侧栏、Windows 浏览器和 iPhone Safari 适配。
+- 海湾蓝、暮紫、松绿三套配色，均支持浅色和深色。可折叠侧栏、快捷搜索、iPhone 触控导航。
 
 ## 管理后台
 
-![云桥运营概览](docs/images/overview.png)
+[深色模式](docs/images/overview-dark.png) · [手机概览](docs/images/phone-overview.png) · [登录界面](docs/images/setup.png) · [配色对照](docs/images/themes.png)
+
+![财宝 QQ 运营中心 · 海湾蓝](docs/images/overview.png)
+
+截图来自隔离联调环境。首次安装无预置账号、客户或任务。
 
 ## 平台与接口
 
@@ -128,10 +133,10 @@
 
 ## 下载与文档
 
-[运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0)
+[运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0)
 
 [部署与备份](docs/deployment.md) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 
 [架构与数据结构](docs/architecture.md) · [开发与测试](docs/testing.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)
 
-云桥为独立开源项目，与腾讯及各模型服务商无官方隶属关系。
+财宝为独立开源项目，与腾讯及各模型服务商无官方隶属关系。

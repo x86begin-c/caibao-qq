@@ -29,6 +29,9 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Radio,
+  Reply,
+  CirclePause,
+  WifiOff,
 } from 'lucide-vue-next'
 import Targets from '../components/Targets.vue'
 import Composer from '../components/Composer.vue'
@@ -64,8 +67,8 @@ async function load() {
   if (seq === s) data.value = d
 }
 function filter() {
-  page.value = 1
-  load()
+  if (page.value === 1) load()
+  else page.value = 1
 }
 listen(['messages'], () => {
   if (!paused.value) load()
@@ -122,6 +125,12 @@ function togglePause() {
   paused.value = !paused.value
   if (!paused.value) load()
 }
+function clearFilters() {
+  q.value = ''
+  source.value = ''
+  status.value = ''
+  filter()
+}
 </script>
 <template>
   <Heading note="监控消息收发、查看协议回执和处理人工咨询。">
@@ -129,7 +138,7 @@ function togglePause() {
     <el-button :icon="Send" v-if="canWrite" type="primary" @click="start()">立即发送</el-button>
   </Heading>
   <section class="panel">
-    <div v-if="route.query.target" class="between pad">
+    <div v-if="route.query.target" class="between conversation">
       <button class="text-link" @click="router.push('/messages')">
         <ChevronLeft :size="16" />
         全部消息
@@ -157,34 +166,48 @@ function togglePause() {
         </el-select>
         <el-button @click="filter">查询</el-button>
       </div>
+    </div>
+    <div class="feed-info">
+      <div class="connection" role="status">
+        <span :class="paused || !state.live ? 'warn' : 'good'">
+          <component :is="paused ? CirclePause : state.live ? Radio : WifiOff" :size="16" />
+          {{ paused ? '已暂停刷新' : state.live ? '实时刷新中' : '正在重连' }}
+        </span>
+        <span>{{ selected?.qq }} {{ selected?.online ? '在线' : '离线' }}</span>
+        <span class="extra">{{ paused ? '仅暂停页面刷新' : '最新消息在前' }}</span>
+      </div>
       <button class="text-link" @click="togglePause">
-        <component :is="paused ? Play : Pause" :size="15" />
+        <component :is="paused ? Play : Pause" :size="14" />
         {{ paused ? '继续刷新' : '暂停刷新' }}
       </button>
     </div>
-    <div class="feed-info">
-      <Radio :size="15" />
-      {{ paused ? '刷新已暂停，系统仍在接收消息' : state.live ? '实时刷新中' : '等待实时连接' }} ·
-      {{ selected?.qq }} {{ selected?.online ? '在线' : '离线' }}
-      <span>最新消息在前</span>
-    </div>
     <Empty
       v-if="!data.total"
-      title="没有匹配的消息"
+      :title="q || status || source ? '没有匹配的消息' : '暂无消息'"
       :icon="MessageSquare"
-      note="账号接入后，收到和发送的消息会出现在这里。"
-    />
-    <article v-for="m in data.items" :key="m.id">
-      <Face :qq="m.sender || m.target" :name="m.name" :size="38" />
+      :note="
+        q || status || source
+          ? '更改关键词或清除来源和状态筛选。'
+          : '这个账号的收发记录和协议回执会显示在这里。'
+      "
+    >
+      <el-button v-if="q || status || source" @click="clearFilters">清除筛选</el-button>
+    </Empty>
+    <article v-for="m in data.items" :key="m.id" :class="{ outgoing: m.direction === 'out' }">
+      <Face
+        :qq="m.direction === 'in' ? m.sender || m.target : selected?.qq || ''"
+        :name="m.direction === 'in' ? m.name : '我'"
+        :size="39"
+      />
       <div class="flex stack">
         <div class="between">
-          <div class="inline">
-            <b>{{ m.direction === 'in' ? m.name || m.sender : '我' }}</b>
+          <div class="inline who">
+            <b class="clamp">{{ m.direction === 'in' ? m.name || m.sender : '我' }}</b>
             <span v-if="m.direction === 'in'">{{ m.sender }}</span>
             <component
               :is="m.direction === 'in' ? ArrowDownLeft : ArrowUpRight"
               :size="16"
-              class="green"
+              :class="m.direction === 'in' ? 'green' : 'blue'"
             />
             <button
               class="text-link"
@@ -194,16 +217,16 @@ function togglePause() {
               {{ m.member ? '@' + m.member : '' }}
             </button>
           </div>
-          <small>{{ fmt(m.created) }}</small>
+          <small class="number">{{ fmt(m.created) }}</small>
         </div>
         <div class="break msg">
-          {{ m.image ? '[图片] ' : '' }}{{ m.body || (!m.image ? '[非文本消息]' : '') }}
+          {{ (m.image ? '[图片] ' : '') + (m.body || (!m.image ? '[非文本消息]' : '')) }}
         </div>
         <div class="inline">
           <Badge :value="m.status" />
           <small>{{ sources[m.source] }} {{ m.remote_id ? '· ID ' + m.remote_id : '' }}</small>
           <span class="danger">{{ m.detail }}</span>
-          <el-button v-if="canWrite" link type="primary" @click="start(m)">回复</el-button>
+          <el-button v-if="canWrite" link type="primary" :icon="Reply" @click="start(m)">回复</el-button>
         </div>
       </div>
     </article>
@@ -232,58 +255,156 @@ function togglePause() {
   </el-drawer>
 </template>
 <style scoped>
-.feed-info {
+.toolbar .actions {
+  width: 100%;
+}
+.toolbar .el-input {
+  width: clamp(255px, 30vw, 410px);
+}
+.conversation {
+  background: var(--pale);
+  padding: 15px 22px;
+  flex-wrap: wrap;
+}
+.feed-info,
+.connection,
+.connection span {
   display: flex;
   align-items: center;
-  padding: 10px 22px;
+}
+.feed-info {
+  padding: 9px 22px;
   background: var(--fog);
   border-block: 1px solid var(--line);
-  gap: 9px;
+  justify-content: space-between;
   color: var(--muted);
   font-size: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.feed-info svg {
-  color: var(--primary);
+.feed-info .text-link {
+  min-height: 27px;
 }
-.feed-info span {
-  margin-left: auto;
+.connection {
+  flex-wrap: wrap;
+  gap: 13px;
+}
+.connection span {
+  gap: 7px;
+  line-height: 1.2;
+}
+.connection span + span {
+  border-left: 1px solid var(--stroke);
+  padding-left: 13px;
 }
 article {
   display: flex;
-  gap: 14px;
-  padding: 19px 22px;
+  gap: 15px;
+  padding: 21px 23px 17px;
   border-bottom: 1px solid var(--line);
-  font-size: 13px;
   color: var(--muted);
+  font-size: 13px;
+}
+article:last-of-type {
+  border-bottom: 0;
 }
 article .stack {
-  gap: 8px;
+  gap: 9px;
 }
 article .between {
-  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 5px;
+  align-items: flex-start;
+  gap: 6px;
 }
 article b {
   color: var(--ink);
+  font-size: 14px;
+}
+.who {
+  max-width: 100%;
+  gap: 8px;
+}
+.who b {
+  max-width: min(300px, 47vw);
+}
+.who .text-link {
+  color: var(--body);
+}
+.who .text-link:hover {
+  color: var(--primary);
+}
+.msg {
+  padding: 10px 14px;
+  border-radius: 4px 15px 15px 15px;
+  background: var(--fog);
+  color: var(--ink);
+  font-size: 14px;
+  width: fit-content;
+  max-width: 92%;
+  line-height: 1.8;
+}
+.outgoing .msg {
+  background: var(--pale);
+}
+article .danger {
+  overflow-wrap: anywhere;
 }
 article .el-button {
   margin-left: auto;
 }
-.msg {
-  color: var(--ink);
-  font-size: 14px;
-}
-@media (max-width: 580px) {
-  article {
-    padding: 16px 14px;
-    gap: 10px;
+@media (max-width: 720px) {
+  .toolbar .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+  }
+  .toolbar .el-input {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .toolbar .el-select {
+    width: 100%;
+    min-width: 0;
   }
   .feed-info {
-    padding: 9px 13px;
+    padding: 6px 14px;
+    gap: 3px;
+    font-size: 11px;
   }
-  .feed-info span {
+  .connection {
+    gap: 7px;
+  }
+  .connection span {
+    gap: 4px;
+  }
+  .connection span + span {
+    padding-left: 7px;
+  }
+  .connection .extra {
     display: none;
+  }
+  .feed-info .text-link {
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .conversation {
+    padding: 12px 15px;
+  }
+  article {
+    padding: 16px 14px 12px;
+    gap: 11px;
+  }
+  .msg {
+    max-width: 100%;
+    padding: 9px 11px;
+  }
+  .who {
+    gap: 5px;
+  }
+  article .inline:last-child {
+    gap: 6px;
+  }
+  article .el-button {
+    min-height: 34px;
   }
 }
 </style>

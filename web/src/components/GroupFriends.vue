@@ -118,7 +118,7 @@ defineExpose({ show })
     destroy-on-close
   >
     <div class="stack">
-      <div class="row">
+      <div class="row member-selector">
         <el-select
           v-model="gid"
           placeholder="选择已加入的群，或输入群号搜索"
@@ -144,8 +144,7 @@ defineExpose({ show })
         <el-button :icon="ClipboardList" @click="review">添加记录</el-button>
       </div>
       <div class="note">
-        选中群成员后，在 QQ
-        群内点开成员资料发送好友申请。对方通过后，系统会通过新增好友通知或同步好友名单确认。群成员不会整批导入客户库。
+        选择成员后，请在 QQ 群内提交好友申请。对方通过后，系统根据好友通知或同步名单核验。
       </div>
       <template v-if="gid">
         <div class="row">
@@ -225,11 +224,11 @@ defineExpose({ show })
     @close="person = undefined"
   >
     <div class="stack" v-if="person">
-      <div class="between">
+      <div class="between member-record">
         <div class="cell-person">
           <Face :name="person.nickname" :qq="String(person.user_id)" />
-          <div>
-            <b>{{ person.card || person.nickname }}</b>
+          <div class="flex">
+            <b class="clamp">{{ person.card || person.nickname }}</b>
             <p>QQ {{ person.user_id }} · 群 {{ gid }}</p>
           </div>
         </div>
@@ -254,9 +253,9 @@ defineExpose({ show })
         />
       </div>
       <div class="note">
-        OneBot 11 没有主动请求加好友的标准操作。请在 QQ
-        群内打开该成员资料，点击「加好友」并提交。若不允许添加，请尊重对方设置。此处只登记进度，好友关系由
-        QQ 确认。
+        OneBot 11 不支持主动加好友。请在 QQ
+        群内打开成员资料，点「加好友」提交申请。若对方禁止添加，请停止操作。此处仅登记进度，好友关系由 QQ
+        确认。
       </div>
     </div>
     <template #footer>
@@ -287,6 +286,43 @@ defineExpose({ show })
   }
   .person .inline {
     font-size: 11px;
+  }
+}
+
+.member-record {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.member-record .cell-person {
+  min-width: 0;
+  flex: 1 1 165px;
+}
+.member-record p {
+  overflow-wrap: anywhere;
+}
+.member-selector .el-select {
+  min-width: 0;
+}
+@media (max-width: 550px) {
+  .person {
+    padding-block: 12px;
+  }
+  .member-record .cell-person {
+    gap: 8px;
+  }
+  .member-record .el-button {
+    margin-left: auto;
+    min-height: 33px;
+  }
+  .member-selector {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .member-selector .el-select {
+    width: 100%;
+  }
+  .member-selector .el-button {
+    flex: auto;
   }
 }
 </style>

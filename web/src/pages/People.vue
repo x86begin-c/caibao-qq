@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   RefreshCw,
@@ -10,6 +10,11 @@ import {
   Upload,
   CalendarPlus,
   Star,
+  History,
+  UserCheck,
+  Bookmark,
+  Check,
+  X,
   ListFilter,
   UserRoundPlus,
   Send,
@@ -55,6 +60,24 @@ const q = ref(''),
   stage = ref(''),
   page = ref(1),
   data = ref<Row>({ items: [], total: 0 })
+const expanded = ref(false)
+const filterCount = computed(
+  () => [consent.value, stage.value, category.value.trim()].filter(Boolean).length,
+)
+onMounted(() => {
+  if (group && canWrite.value && route.query.members === '1') {
+    groupFriends.value?.show()
+    router.replace('/groups')
+  }
+})
+function reset() {
+  q.value = category.value = consent.value = stage.value = ''
+  filter()
+}
+function showUnsubscribed() {
+  expanded.value = true
+  consent.value = 'unsubscribed'
+}
 const form = ref<Row>({}),
   edit = ref(false),
   id = ref(0),
@@ -86,8 +109,8 @@ async function load() {
 listen(['contacts'], load)
 watch(page, load)
 function filter() {
-  page.value = 1
-  load()
+  if (page.value === 1) load()
+  else page.value = 1
 }
 watch([consent, stage], filter)
 async function sync() {
@@ -198,7 +221,7 @@ function chat(c: Row) {
 }
 </script>
 <template>
-  <Heading :note="note">
+  <Heading :note="note" class="people-heading" :class="{ group, crm }">
     <el-button v-if="group && canWrite" :icon="UserRoundPlus" @click="groupFriends?.show()">
       添加群好友
     </el-button>
@@ -213,36 +236,73 @@ function chat(c: Row) {
       <template v-if="isAdmin">
         <input ref="upload" hidden type="file" accept=".csv,text/csv" @change="importCsv" />
         <el-button :icon="Upload" @click="upload?.click()">导入 CSV</el-button>
-        <a :href="'/api' + base() + '/customers.csv'" download>
-          <el-button :icon="Download">导出</el-button>
-        </a>
+        <el-button tag="a" :icon="Download" :href="'/api' + base() + '/customers.csv'" download>
+          导出
+        </el-button>
       </template>
       <el-button type="primary" v-if="canWrite" :icon="Plus" @click="show()">新增客户</el-button>
     </template>
     <template v-else>
-      <el-button v-if="group && canWrite" :icon="Star" @click="action('favorite')">收藏群号</el-button>
-      <el-button :icon="ClipboardList" @click="tickets(group ? 'group_request' : 'friend_request')">
-        {{ group ? '入群审核' : '好友申请' }}
-      </el-button>
       <el-button v-if="canWrite" type="primary" :icon="RefreshCw" :loading="syncing" @click="sync">
         同步{{ label }}
       </el-button>
     </template>
   </Heading>
-  <section class="panel">
+  <section class="panel directory">
     <div class="toolbar">
-      <div class="actions">
+      <div class="actions finder">
         <el-input
           v-model="q"
-          :prefix-icon="Search"
           :placeholder="group ? '搜索群名、群号、标签' : '搜索昵称、QQ、标签或来源'"
           clearable
           @clear="filter"
           @keyup.enter="filter"
-        />
+        >
+          <template #suffix>
+            <button aria-label="搜索名单" class="search-submit" @click="filter">
+              <Search :size="16" />
+            </button>
+          </template>
+        </el-input>
+        <el-button
+          :icon="ListFilter"
+          :plain="expanded || !!filterCount"
+          :type="expanded || filterCount ? 'primary' : 'default'"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          筛选{{ filterCount ? ' · ' + filterCount : '' }}
+        </el-button>
+      </div>
+      <div class="shortcuts">
+        <template v-if="!crm">
+          <button @click="tickets(group ? 'group_request' : 'friend_request')">
+            <UserCheck />
+            {{ group ? '入群审核' : '好友申请' }}
+          </button>
+          <button @click="tickets('add_friend')">
+            <History />
+            群好友添加记录
+          </button>
+          <button v-if="group && canWrite" @click="action('favorite')">
+            <Star />
+            收藏群号
+          </button>
+          <button v-if="group" @click="tickets('favorite')">
+            <Bookmark />
+            收藏与加群
+          </button>
+        </template>
+        <button v-else @click="tickets('follow')">
+          <ClipboardList />
+          查看跟进待办
+        </button>
+      </div>
+    </div>
+    <el-collapse-transition>
+      <div v-show="expanded" class="filters">
         <el-input
           v-model="category"
-          style="max-width: 140px"
           placeholder="按分组筛选"
           clearable
           @clear="filter"
@@ -254,13 +314,25 @@ function chat(c: Row) {
         <el-select v-if="crm" v-model="stage" placeholder="客户阶段" clearable>
           <el-option v-for="(v, k) in stages" :key="k" :label="v" :value="k" />
         </el-select>
-        <el-button @click="filter" :icon="ListFilter">筛选</el-button>
+        <el-button type="primary" :icon="Check" @click="filter">应用筛选</el-button>
+        <el-button :icon="X" @click="reset">重置</el-button>
       </div>
-      <button class="text-link" v-if="!crm" @click="tickets('add_friend')">群好友添加记录</button>
-      <button class="text-link" v-if="group" @click="tickets('favorite')">收藏与加群</button>
-      <button class="text-link" v-if="crm" @click="tickets('follow')">查看跟进待办</button>
-    </div>
-    <template v-if="compact && data.items.length">
+    </el-collapse-transition>
+    <Empty
+      v-if="!data.items.length"
+      :icon="filterCount || q ? Search : UserRoundPlus"
+      :title="filterCount || q ? '没有匹配的' + label : '暂无' + label"
+      :note="
+        filterCount || q
+          ? '可以更改关键词或清除筛选条件。'
+          : crm
+            ? '可以新增客户、导入 CSV 或同步好友。'
+            : 'QQ 在线时，同步' + label + '即可更新名单。'
+      "
+    >
+      <el-button v-if="filterCount || q" @click="reset">清除筛选</el-button>
+    </Empty>
+    <template v-else-if="compact">
       <article class="narrow-row" v-for="c in data.items" :key="c.id">
         <div class="between">
           <div class="cell-person">
@@ -324,7 +396,7 @@ function chat(c: Row) {
       <el-table-column v-if="group" label="自动化" width="89">
         <template #default="{ row: c }">{{ c.policy.automation ? '开启' : '关闭' }}</template>
       </el-table-column>
-      <el-table-column label="操作" :width="canWrite ? (group ? 230 : 204) : 110" fixed="right">
+      <el-table-column label="操作" :width="canWrite ? (group ? 256 : 210) : 110" fixed="right">
         <template #default="{ row: c }">
           <div class="actions">
             <el-button link type="primary" @click="show(c)">{{ canWrite ? '编辑' : '查看' }}</el-button>
@@ -339,14 +411,6 @@ function chat(c: Row) {
           </div>
         </template>
       </el-table-column>
-      <template #empty>
-        <Empty
-          :title="'暂无匹配的' + label"
-          :note="
-            crm ? '新增客户或导入 CSV，好友也会同步到这里。' : '请先连接账号并同步名单，或调整筛选条件。'
-          "
-        />
-      </template>
     </el-table>
     <Pager v-model="page" :total="data.total" />
   </section>
@@ -357,7 +421,7 @@ function chat(c: Row) {
   </div>
   <div class="note" style="margin-top: 16px" v-else>
     退订和拒绝联系记录由好友与客户管理共享。用户可发送“退订”停止联系，或私聊发送“同意联系”仅授权人工消息。
-    <button class="text-link" @click="consent = 'unsubscribed'">查看退订名单</button>
+    <button class="text-link" @click="showUnsubscribed">查看退订名单</button>
   </div>
   <el-drawer
     v-model="edit"
@@ -544,3 +608,172 @@ function chat(c: Row) {
   </el-dialog>
   <GroupFriends v-if="group && canWrite" ref="groupFriends" />
 </template>
+
+<style scoped>
+.finder {
+  flex-wrap: nowrap;
+  flex: 1;
+  max-width: 432px;
+}
+.finder .el-input {
+  width: auto;
+  min-width: 140px;
+  flex: 1;
+}
+.search-submit {
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  margin-right: -6px;
+}
+.search-submit:hover {
+  color: var(--primary);
+}
+.shortcuts,
+.shortcuts button,
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.shortcuts {
+  gap: 4px;
+}
+.shortcuts button {
+  gap: 6px;
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--body);
+  font-size: 13px;
+  font-weight: 500;
+}
+.shortcuts svg {
+  color: var(--muted);
+  height: 16px;
+  width: 16px;
+}
+.shortcuts button:hover {
+  color: var(--primary);
+  background: var(--pale);
+}
+.shortcuts button:hover svg {
+  color: inherit;
+}
+.filters {
+  padding: 0 22px 17px;
+  border-bottom: 1px solid var(--line);
+}
+.filters .el-input,
+.filters .el-select {
+  width: 154px;
+}
+.directory :deep(.el-table .el-button.is-link) {
+  font-weight: 500;
+}
+.directory :deep(.el-table .actions) {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+.narrow-row > .actions {
+  border-top: 1px dashed var(--line);
+  margin-top: 5px;
+  padding-top: 4px;
+  gap: clamp(8px, 4vw, 22px);
+}
+.narrow-row > .actions .el-button:last-child {
+  margin-left: auto;
+}
+.narrow-row {
+  padding-bottom: 9px;
+}
+@media (max-width: 1150px) {
+  .shortcuts {
+    gap: 2px;
+  }
+  .shortcuts button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 720px) {
+  .finder {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+  .finder .el-input {
+    min-width: 0;
+  }
+  .filters {
+    padding: 0 15px 15px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .filters .el-input,
+  .filters .el-select {
+    width: 100%;
+  }
+  .filters .el-select:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .shortcuts {
+    margin: 0 -4px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: calc(100% + 8px);
+    gap: 2px;
+  }
+  .shortcuts button {
+    white-space: nowrap;
+    flex-wrap: nowrap;
+    padding-inline: 5px;
+    min-height: 37px;
+    font-size: 12px;
+    gap: 7px;
+  }
+  .shortcuts svg {
+    color: var(--primary);
+  }
+  .directory .toolbar {
+    gap: 9px;
+    padding-bottom: 10px;
+  }
+  .people-heading :deep(.actions) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .people-heading :deep(.el-button) {
+    flex: auto;
+    padding: 9px;
+    min-height: 40px;
+  }
+  .people-heading.group :deep(.el-button) {
+    font-size: 12px;
+  }
+  .people-heading.crm :deep(.el-button) {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 520px) {
+  .people-heading.crm :deep(.actions) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .people-heading.crm :deep(.el-button:only-child) {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 380px) {
+  .people-heading.group :deep(.el-button) {
+    padding-inline: 7px;
+  }
+  .people-heading.group :deep(.el-button .el-icon) {
+    display: none;
+  }
+  .people-heading.group :deep(.el-button > span) {
+    margin: 0;
+  }
+}
+</style>

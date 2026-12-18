@@ -1,18 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   ChevronRight,
   ChevronDown,
   PanelLeft,
-  Sun,
-  Moon,
+  X,
+  PanelLeftOpen,
   Bell,
   LogOut,
   Settings2,
   Radio,
   Menu,
-  Plus,
   RefreshCw,
   LayoutDashboard,
   ContactRound,
@@ -36,6 +35,10 @@ import {
   nameOf,
 } from './state'
 import Login from './Login.vue'
+import ConnectionGuide from './components/ConnectionGuide.vue'
+import Brand from './components/Brand.vue'
+import Appearance from './components/Appearance.vue'
+import QuickFind from './components/QuickFind.vue'
 import Tickets from './components/Tickets.vue'
 const route = useRoute(),
   router = useRouter()
@@ -49,7 +52,30 @@ const noAccount = computed(
       route.path,
     ),
 )
-const online = computed(() => state.accounts.filter((a) => a.online).length)
+const menuButton = ref<HTMLButtonElement>(),
+  closeButton = ref<HTMLButtonElement>()
+const desktop = window.matchMedia('(min-width: 981px)')
+const small = ref(!desktop.matches)
+function viewport() {
+  small.value = !desktop.matches
+  if (!small.value) mobile.value = false
+}
+function closeMenu() {
+  mobile.value = false
+  nextTick(() => menuButton.value?.focus())
+}
+watch(mobile, (v) => {
+  document.body.classList.toggle('menu-open', v)
+  if (v) nextTick(() => closeButton.value?.focus())
+})
+watch(
+  () => state.user,
+  (user) => {
+    if (!user) mobile.value = false
+  },
+)
+onMounted(() => desktop.addEventListener('change', viewport))
+onUnmounted(() => desktop.removeEventListener('change', viewport))
 const favorites = [
   { path: '/', icon: LayoutDashboard, label: '概览' },
   { path: '/friends', icon: ContactRound, label: '好友' },
@@ -58,10 +84,16 @@ const favorites = [
   { path: '/tasks', icon: Clock3, label: '任务' },
 ]
 watch(
-  () => state.dark,
-  (v) => {
-    localStorage.theme = v ? 'dark' : 'light'
-    document.documentElement.classList.toggle('dark', v)
+  [() => state.dark, () => state.palette],
+  ([dark, palette]) => {
+    localStorage.theme = dark ? 'dark' : 'light'
+    localStorage.palette = palette
+    const root = document.documentElement
+    root.classList.toggle('dark', dark)
+    root.dataset.tone = palette
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', getComputedStyle(root).getPropertyValue('--card').trim())
   },
   { immediate: true },
 )
@@ -93,17 +125,20 @@ onMounted(start)
       <el-button @click="start" :icon="RefreshCw">重试</el-button>
     </Empty>
   </div>
-  <div v-else-if="!state.ready" class="splash"><img src="/mark.svg" width="48" alt="云桥" /></div>
+  <div v-else-if="!state.ready" class="splash"><img src="/mark.svg" width="48" alt="财宝" /></div>
   <Login v-else-if="!state.user" />
-  <div v-else class="shell" :class="{ slim, mobile }">
-    <div v-if="mobile" class="mobile-shade" @click="mobile = false" />
-    <aside class="sidebar">
-      <router-link to="/" class="wordmark">
-        <img src="/mark.svg" />
-        <strong>云桥</strong>
-        <span>运营中心</span>
-      </router-link>
-      <nav>
+  <div v-else class="shell" :class="{ slim, mobile }" @keydown.esc="mobile && closeMenu()">
+    <div v-if="mobile" class="mobile-shade" @click="closeMenu" />
+    <aside class="sidebar" id="main-sidebar" :inert="small && !mobile">
+      <div class="side-head">
+        <router-link to="/" class="brand" aria-label="财宝 QQ 运营中心" @click="mobile = false">
+          <Brand />
+        </router-link>
+        <button class="icon-btn handheld" ref="closeButton" aria-label="关闭菜单" @click="closeMenu">
+          <X />
+        </button>
+      </div>
+      <nav aria-label="主导航">
         <div class="section" v-for="section in sections" :key="section.title">
           <div class="section-title">{{ section.title }}</div>
           <template v-for="item in section.items" :key="item.path">
@@ -112,11 +147,11 @@ onMounted(start)
               :to="item.path"
               class="nav-link"
               :title="item.label"
+              :aria-label="item.label"
               @click="mobile = false"
             >
               <component :is="item.icon" :size="18" :stroke-width="1.85" />
               <span>{{ item.label }}</span>
-              <i v-if="item.path === '/messages' && online" class="unread" />
             </router-link>
           </template>
         </div>
@@ -127,18 +162,35 @@ onMounted(start)
         <Radio :size="16" />
       </div>
     </aside>
-    <div class="workspace">
+    <div class="workspace" :inert="mobile">
       <header class="topbar">
         <div class="row breadcrumb">
-          <button class="icon-btn desktop" aria-label="折叠菜单" @click="slim = !slim">
-            <PanelLeft />
+          <button
+            class="icon-btn desktop"
+            :aria-label="slim ? '展开菜单' : '折叠菜单'"
+            aria-controls="main-sidebar"
+            :aria-expanded="!slim"
+            @click="slim = !slim"
+          >
+            <PanelLeftOpen v-if="slim" />
+            <PanelLeft v-else />
           </button>
-          <button class="icon-btn handheld" aria-label="菜单" @click="mobile = true"><Menu /></button>
+          <button
+            ref="menuButton"
+            class="icon-btn handheld"
+            aria-label="菜单"
+            aria-controls="main-sidebar"
+            :aria-expanded="mobile"
+            @click="mobile = true"
+          >
+            <Menu />
+          </button>
           <span class="muted desktop">{{ route.meta.section }}</span>
           <ChevronRight class="desktop" :size="14" />
           <b>{{ route.meta.title }}</b>
         </div>
         <div class="row top-actions">
+          <QuickFind />
           <el-dropdown
             trigger="click"
             @command="(v: number | 'create') => (v === 'create' ? router.push('/accounts') : choose(v))"
@@ -160,11 +212,13 @@ onMounted(start)
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <button class="icon-btn" title="切换外观" @click="state.dark = !state.dark">
-            <Sun v-if="state.dark" />
-            <Moon v-else />
-          </button>
-          <button class="icon-btn" title="待办中心" @click="tickets()">
+          <Appearance />
+          <button
+            class="icon-btn"
+            title="待办中心"
+            :aria-label="state.pending ? '待办中心，' + state.pending + ' 项待办' : '打开待办中心'"
+            @click="tickets()"
+          >
             <Bell />
             <sup v-if="state.pending">{{ state.pending > 99 ? '99+' : state.pending }}</sup>
           </button>
@@ -198,13 +252,7 @@ onMounted(start)
         </div>
         <template v-else-if="noAccount">
           <Heading />
-          <div class="panel blank">
-            <Empty title="先接入一个 QQ 账号" note="账号接入后，可以在顶部切换不同账号的运营数据。">
-              <el-button type="primary" :icon="Plus" @click="router.push('/accounts')">
-                前往账号管理
-              </el-button>
-            </Empty>
-          </div>
+          <ConnectionGuide />
         </template>
         <router-view v-else v-slot="{ Component }">
           <component
@@ -214,9 +262,9 @@ onMounted(start)
         </router-view>
       </main>
     </div>
-    <nav class="mobile-tabs" aria-label="快捷导航">
+    <nav class="mobile-tabs" aria-label="快捷导航" :inert="mobile">
       <router-link v-for="item in favorites" :key="item.path" :to="item.path">
-        <component :is="item.icon" :size="21" :stroke-width="1.9" />
+        <i><component :is="item.icon" :size="21" :stroke-width="1.9" /></i>
         <span>{{ item.label }}</span>
       </router-link>
     </nav>

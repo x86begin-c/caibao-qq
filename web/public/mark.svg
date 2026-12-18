@@ -1,1 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><defs><linearGradient id="a" x2=".9" y2="1"><stop stop-color="#12b5a2"/><stop offset="1" stop-color="#007b76"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#a)"/><path d="M8 28a9 9 0 0 1 7.3-9A10.4 10.4 0 0 1 35 18a8 8 0 0 1 5 7c0 4.5-3.7 8-8 8H17l-5 4v-5a8 8 0 0 1-4-4Z" fill="#edfffc"/><path d="M15 28c5-1 8.5-2 11.5-7l5 5m-5-5 1-5" stroke="#009989" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="sea" x1=".08" x2=".82" y1="0" y2="1">
+      <stop stop-color="#559dff"/><stop offset=".52" stop-color="#3367f4"/><stop offset="1" stop-color="#2944cd"/>
+    </linearGradient>
+    <linearGradient id="ice" x1=".1" x2=".3" y1=".1" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#addefe"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="14" fill="url(#sea)"/>
+  <path fill="#b6deff" d="m23 39.4-15-17c-.9-1-.8-2.2.1-3.3l5.1-6.2c.8-.9 1.6-1.3 2.8-1.3h12l-5 9.1h16z"/>
+  <path fill="#fff" d="M7.5 20.7h31.7l-6.5 7.2H14z"/>
+  <path fill="#fff" d="m7.5 20.7 5.7-7.8c.8-.9 1.7-1.3 2.8-1.3h12L19 21z"/>
+  <path fill="#89baff" d="m16 11.6 3 9.1 9-9.1zM7.5 20.7H19l4 18.7z"/>
+  <path fill="url(#ice)" d="M19 20.7h10.8l-6.8 18.7z"/>
+  <path fill="#d0e8ff" d="M29.8 20.7h9.4L23 39.4z"/>
+  <path fill="#ffda83" d="M35.4 6.5c1.4 5.6 2.3 6.6 7.7 8-5.4 1.3-6.3 2.4-7.7 7.9-1.3-5.5-2.3-6.6-7.7-7.9 5.4-1.4 6.4-2.4 7.7-8Z"/>
+</svg>

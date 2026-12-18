@@ -29,6 +29,9 @@ dist/
 *.bundle
 yunqiao-iphone.png
 yunqiao-*-checks.md
+caibao-preview/
+caibao-qq-*
+caibao-*-checks.md
 backups/
 .codex/
 .aws/

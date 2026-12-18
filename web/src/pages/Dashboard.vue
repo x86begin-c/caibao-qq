@@ -2,17 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Plus,
   ArrowUpRight,
   ChevronRight,
-  Radio,
-  ContactRound,
   MessagesSquare,
-  Send,
-  Users,
   UserRoundPlus,
   Bot,
-  CalendarDays,
   ListChecks,
   Server,
   Activity,
@@ -21,15 +15,18 @@ import {
   MailCheck,
   RefreshCw,
 } from 'lucide-vue-next'
+import OverviewHero from '../components/OverviewHero.vue'
+import TaskMeter from '../components/TaskMeter.vue'
+import MetricIcon from '../components/MetricIcon.vue'
 import Trend from '../components/Trend.vue'
 import {
+  choose,
   api,
   state,
   query,
   listen,
   fmt,
   tickets,
-  canWrite,
   isAdmin,
   acct,
   areas,
@@ -43,7 +40,8 @@ const days = ref(7),
   scope = ref(detail ? state.aid : 0),
   d = ref<Row>(),
   recent = ref<Row[]>([]),
-  loading = ref(false)
+  loading = ref(false),
+  failed = ref(false)
 let request = 0
 async function load() {
   const id = ++request
@@ -51,12 +49,17 @@ async function load() {
   try {
     const [stats, logs] = await Promise.all([
       api('/stats' + query({ aid: scope.value || null, days: days.value })),
-      api('/logs' + query({ aid: scope.value || null, size: 5 })),
+      detail
+        ? Promise.resolve({ items: [] })
+        : api('/logs' + query({ aid: scope.value || null, size: 5 })),
     ])
     if (id === request) {
       d.value = stats
       recent.value = logs.items
+      failed.value = false
     }
+  } catch {
+    if (id === request) failed.value = true
   } finally {
     if (id === request) loading.value = false
   }
@@ -64,7 +67,10 @@ async function load() {
 listen(['messages', 'jobs', 'contacts', 'tickets', 'accounts', 'logs'], load)
 watch([days, scope], load)
 const today = computed(() => d.value?.trend.at(-1) || {})
-const total = computed(() => (d.value ? d.value.success + d.value.failed : 0))
+function visit(target: string) {
+  if (detail && scope.value && scope.value !== state.aid) choose(scope.value)
+  router.push(target)
+}
 function percent(n: number, t: number) {
   return t ? Math.round((n * 1000) / t) / 10 + '%' : '—'
 }
@@ -75,34 +81,30 @@ const cards = computed(() =>
         {
           title: '在线 QQ 账号',
           value: d.value.online,
-          desc: '共 ' + d.value.total + ' 个接入账号',
-          icon: Radio,
+          desc: '已接入 ' + d.value.total + ' 个账号',
+          kind: 'online',
           to: '/accounts',
-          c: 'good',
         },
         {
           title: '好友总数',
           value: d.value.friends,
           desc: '今日新增 ' + d.value.new_friends + ' 人',
-          icon: ContactRound,
+          kind: 'friends',
           to: '/friends',
-          c: 'blue',
         },
         {
           title: '群组总数',
           value: d.value.groups,
-          desc: '已加入的群聊',
-          icon: Users,
+          desc: '已加入群聊',
+          kind: 'groups',
           to: '/groups',
-          c: 'violet',
         },
         {
           title: '今日发送消息',
           value: today.value.sent,
           desc: 'AI 回复 ' + today.value.ai + ' 次',
-          icon: Send,
+          kind: 'sent',
           to: '/messages',
-          c: 'warn',
         },
       ],
 )
@@ -126,46 +128,35 @@ const lines: Row = {
     ['新增客户', '成交客户', '咨询人数'],
   ],
 }
-const date = computed(() =>
-  new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeZone: 'Asia/Shanghai' }).format(new Date()),
-)
 </script>
 <template>
-  <Heading :note="detail ? '查看消息趋势、任务结果与客户转化情况。' : date + '  ·  全部账号数据'">
-    <template v-if="detail">
-      <el-select v-model="scope" aria-label="统计范围">
-        <el-option label="全部账号" :value="0" />
-        <el-option v-for="a in state.accounts" :key="a.id" :label="acct(a.id)" :value="a.id" />
-      </el-select>
-      <el-button :icon="RefreshCw" :loading="loading" @click="load">刷新</el-button>
-    </template>
-    <template v-else>
-      <el-button :icon="CalendarDays" @click="tickets()">
-        待办中心
-        <span v-if="state.pending">· {{ state.pending }}</span>
-      </el-button>
-      <el-button
-        type="primary"
-        :icon="Plus"
-        v-if="canWrite && (state.aid || isAdmin)"
-        @click="router.push(state.aid ? '/tasks?new=1' : '/accounts?new=1')"
-      >
-        {{ state.aid ? '新建任务' : '接入 QQ 账号' }}
-      </el-button>
-    </template>
+  <Heading v-if="detail" note="按账号和日期查看消息、任务和客户转化。">
+    <el-select v-model="scope" aria-label="统计范围">
+      <el-option label="全部账号" :value="0" />
+      <el-option v-for="a in state.accounts" :key="a.id" :label="acct(a.id)" :value="a.id" />
+    </el-select>
+    <el-button :icon="RefreshCw" :loading="loading" @click="load">刷新</el-button>
   </Heading>
+  <OverviewHero v-else @midnight="load" />
+  <div v-if="failed" class="note amber between retry" role="alert">
+    {{ d ? '数据更新失败，当前显示上一次的结果。' : '加载数据失败，请检查网络。' }}
+    <el-button :icon="RefreshCw" :loading="loading" @click="load">重新加载</el-button>
+  </div>
+  <div v-else-if="!d" class="cards waiting" role="status" aria-label="正在加载运营数据">
+    <el-skeleton class="panel" v-for="i in 4" :key="i" animated :rows="2" />
+  </div>
   <div v-if="d" class="dash stack">
     <div class="cards">
-      <button v-for="c in cards" :key="c.title" class="panel kpi" @click="router.push(c.to)">
-        <span class="between">
-          <span>{{ c.title }}</span>
-          <span class="tile" :class="c.c"><component :is="c.icon" :size="20" /></span>
+      <button v-for="c in cards" :key="c.title" class="panel kpi" @click="visit(c.to)">
+        <span class="metric-title">
+          {{ c.title }}
+          <ArrowUpRight :size="14" />
         </span>
-        <strong class="number">{{ c.value.toLocaleString() }}</strong>
-        <div class="between">
-          <small>{{ c.desc }}</small>
-          <ArrowUpRight :size="15" />
-        </div>
+        <strong class="number" :class="{ long: String(c.value).length > 5 }">
+          {{ c.value.toLocaleString() }}
+        </strong>
+        <small>{{ c.desc }}</small>
+        <MetricIcon :kind="c.kind" />
       </button>
     </div>
     <div class="cards" v-if="detail">
@@ -178,70 +169,36 @@ const date = computed(() =>
       </div>
     </div>
     <div class="major">
-      <section class="panel">
+      <section class="panel trend-panel">
         <div class="panel-title">
           <h3>{{ metric === '客户' ? '客户转化趋势' : '消息收发趋势' }}</h3>
           <div class="inline">
             <el-segmented v-model="metric" :options="['消息', '客户']" size="small" />
-            <el-select v-model="days" size="small" style="width: 99px" aria-label="统计时间">
+            <el-select v-model="days" size="small" class="days-picker" aria-label="统计时间">
               <el-option v-for="n in [7, 14, 30, 90]" :key="n" :label="'近 ' + n + ' 天'" :value="n" />
             </el-select>
           </div>
         </div>
         <Trend :series="d.trend" :lines="lines[metric][0]" :names="lines[metric][1]" />
       </section>
-      <section class="panel results">
-        <div class="panel-title">
-          <h3>任务执行情况</h3>
-          <small>近 {{ days }} 天</small>
-        </div>
-        <div
-          class="donut"
-          :style="{
-            background: total
-              ? 'conic-gradient(var(--primary) ' + percent(d.success, total) + ',#ef9778 0)'
-              : 'var(--line)',
-          }"
-        >
-          <div>
-            <strong>{{ percent(d.success, total) }}</strong>
-            <small>任务成功率</small>
-          </div>
-        </div>
-        <div class="result-grid">
-          <div>
-            <span>
-              <i />
-              执行成功
-            </span>
-            <h2>
-              {{ d.success }}
-              <small>次</small>
-            </h2>
-          </div>
-          <div>
-            <span>
-              <i class="fail" />
-              执行失败
-            </span>
-            <h2>
-              {{ d.failed }}
-              <small>次</small>
-            </h2>
-          </div>
-          <div>
-            <span>失败率</span>
-            <h2>{{ percent(d.failed, total) }}</h2>
-          </div>
-        </div>
-      </section>
+      <TaskMeter :days="days" :success="d.success" :failed="d.failed" @tasks="visit('/tasks')" />
     </div>
     <div v-if="!detail" class="panel more">
       <button
         v-for="(v, i) in more"
         :key="String(v[0])"
         @click="
-          router.push(i === 0 ? '/messages' : i === 1 ? '/friends' : i === 2 && isAdmin ? '/ai' : '/crm')
+          router.push(
+            i === 0
+              ? '/messages'
+              : i === 1
+                ? '/friends'
+                : i === 2
+                  ? isAdmin
+                    ? '/ai'
+                    : '/stats'
+                  : '/crm',
+          )
         "
       >
         <component :is="v[2]" :class="v[3]" :size="19" />
@@ -253,10 +210,10 @@ const date = computed(() =>
       <section class="panel">
         <div class="panel-title">
           <h3>{{ detail ? '转化概况' : '最近动态' }}</h3>
-          <router-link class="text-link" :to="detail ? '/crm' : '/logs'">
+          <button class="text-link" @click="visit(detail ? '/crm' : '/logs')">
             查看全部
             <ChevronRight :size="15" />
-          </router-link>
+          </button>
         </div>
         <div v-if="detail" class="pad stack">
           <div
@@ -283,7 +240,7 @@ const date = computed(() =>
         <div class="updates" v-else>
           <div class="row" v-for="l in recent" :key="l.id">
             <span class="level" :class="l.level"></span>
-            <span>{{ areas[l.area] }}</span>
+            <span>{{ areas[l.area] || l.area }}</span>
             <span class="flex clamp" :title="l.body">{{ l.body }}</span>
             <small>{{ fmt(l.created, true) }}</small>
           </div>
@@ -340,109 +297,121 @@ const date = computed(() =>
   </div>
 </template>
 <style scoped>
-.dash {
-  gap: 18px;
+.retry {
+  margin-bottom: 16px;
+}
+.waiting .panel {
+  padding: 20px;
 }
 .cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  gap: var(--space, 18px);
+}
+.dash {
+  --space: 18px;
+  gap: var(--space);
 }
 .kpi {
+  padding: 19px 22px 17px;
   text-align: left;
-  padding: 16px 21px 17px;
+  position: relative;
+  isolation: isolate;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+.metric-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 540;
   color: var(--body);
-  transition: 0.2s;
 }
-.kpi:hover {
-  border-color: color-mix(in srgb, var(--primary) 40%, var(--line));
-  box-shadow: 0 6px 18px #124c570a;
-  transform: translateY(-2px);
-}
-.kpi .tile {
-  width: 36px;
-  height: 36px;
+.metric-title svg {
+  opacity: 0;
+  transition: opacity 0.18s;
 }
 .kpi strong {
-  font-size: 32px;
-  font-weight: 600;
-  color: var(--ink);
   display: block;
-  line-height: 1.3;
-  margin: 0 0 9px;
-  letter-spacing: -0.015em;
+  margin: 4px 0 5px;
+  line-height: 1.27;
+  font-size: 34px;
+  font-weight: 670;
+  color: var(--ink);
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
 }
-.kpi .between:last-child,
+.kpi strong.long {
+  font-size: clamp(22px, 1.8vw, 32px);
+}
+.kpi small,
 .updates small {
   color: var(--muted);
 }
+.kpi .metric-art {
+  position: absolute;
+  top: 50%;
+  right: 7.5%;
+  width: clamp(49px, 4.6vw, 75px);
+  transform: translateY(-50%);
+  transition: transform 0.24s;
+  z-index: -1;
+}
+.kpi:has(.long) .metric-art {
+  opacity: 0.12;
+}
+@media (hover: hover) {
+  .kpi:hover {
+    box-shadow: var(--raised);
+    transform: translateY(-2px);
+    border-color: var(--el-color-primary-light-8);
+  }
+  .kpi:hover .metric-title {
+    color: var(--primary);
+  }
+  .kpi:hover .metric-title svg {
+    opacity: 1;
+  }
+  .kpi:hover .metric-art {
+    transform: translateY(-53%) scale(1.05);
+  }
+}
+.kpi:active {
+  transform: scale(0.986);
+}
 .major {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(314px, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1.93fr) minmax(320px, 1fr);
+  gap: var(--space);
 }
-.results {
-  display: flex;
-  flex-direction: column;
+.trend-panel .panel-title {
+  padding-block: 18px 12px;
 }
-.donut {
-  width: 151px;
-  height: 151px;
-  border-radius: 50%;
-  margin: auto;
-  display: grid;
-  place-items: center;
-  position: relative;
+.trend-panel .inline {
+  flex-wrap: nowrap;
 }
-.donut div {
-  background: var(--card);
-  width: 125px;
-  height: 125px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 1px;
+.days-picker {
+  width: 101px;
 }
-.donut strong {
-  font-size: 27px;
+.trend-panel :deep(.el-segmented__item-label) {
+  padding: 0 5px;
 }
-.donut small,
-.result-grid span {
-  font-size: 12px;
-  color: var(--muted);
+.trend-panel :deep(.el-select__wrapper) {
+  border-radius: 9px;
 }
-.result-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  text-align: center;
-  padding: 0 10px;
-  margin: 25px 0 24px;
-}
-.result-grid > div + div {
-  border-left: 1px solid var(--line);
-}
-.result-grid i,
 .level {
   width: 7px;
   height: 7px;
   display: inline-block;
   border-radius: 50%;
-  background: var(--primary);
+  background: var(--accent);
   margin-right: 3px;
 }
-.result-grid .fail,
 .level.error {
-  background: #ef9778;
-}
-.result-grid h2 {
-  margin-top: 5px;
-  font-size: 19px;
-}
-.result-grid small {
-  color: var(--muted);
-  font-weight: 400;
+  background: var(--danger);
 }
 .more {
   display: grid;
@@ -510,21 +479,34 @@ const date = computed(() =>
 .el-progress {
   margin-top: 6px;
 }
+
 @media (max-width: 1160px) {
-  .cards,
-  .major,
   .dash {
-    gap: 13px;
+    --space: 13px;
   }
   .kpi {
-    padding: 14px 16px;
+    padding: 16px;
+  }
+  .kpi .metric-art {
+    right: 5%;
+    width: 44px;
+  }
+  .kpi strong {
+    font-size: 30px;
   }
   .more button {
-    padding: 0 13px;
-    gap: 5px;
+    padding-inline: 13px;
+    gap: 6px;
   }
   .major {
-    grid-template-columns: minmax(0, 1.6fr) minmax(284px, 1fr);
+    grid-template-columns: minmax(0, 1.75fr) minmax(281px, 1fr);
+  }
+  .trend-panel .inline {
+    gap: 6px;
+  }
+  .mini {
+    padding: 14px;
+    gap: 8px;
   }
 }
 @media (max-width: 820px) {
@@ -536,35 +518,43 @@ const date = computed(() =>
     grid-template-columns: 1fr 1fr;
   }
   .more {
-    gap: 15px 0;
+    gap: 16px 0;
   }
   .more button:nth-child(3) {
     border: 0;
   }
-  .kpi strong {
-    font-size: 28px;
-  }
   .mini {
     padding: 13px;
   }
-}
-@media (max-width: 490px) {
-  .kpi {
-    padding: 12px 13px;
-    font-size: 13px;
+  .kpi .metric-art {
+    width: 56px;
+    right: 7%;
   }
-  .kpi .tile {
-    width: 31px;
-    height: 31px;
+}
+@media (max-width: 540px) {
+  .kpi {
+    padding: 13px 14px;
+  }
+  .kpi .metric-art {
+    width: 41px;
+    right: 6%;
+    top: 47%;
+  }
+  .metric-title {
+    font-size: 13px;
   }
   .kpi small {
     font-size: 11px;
   }
   .kpi strong {
-    margin-top: 2px;
+    font-size: 27px;
+    margin: 3px 0;
   }
-  .cards {
-    gap: 10px;
+  .kpi strong.long {
+    font-size: 21px;
+  }
+  .kpi:has(.long) .metric-art {
+    opacity: 0.07;
   }
   .more button {
     font-size: 12px;
@@ -574,13 +564,59 @@ const date = computed(() =>
     height: 32px;
   }
   .updates {
-    padding: 0 13px 16px;
+    padding: 0 14px 15px;
   }
   .updates small {
     font-size: 10px;
   }
   .major .panel-title {
     gap: 8px;
+  }
+  .major h3 {
+    font-size: 15px;
+  }
+  .dash {
+    --space: 12px;
+  }
+  .days-picker {
+    width: 94px;
+  }
+  .trend-panel .panel-title {
+    padding-block: 14px;
+  }
+  .trend-panel :deep(.el-segmented__item-label) {
+    padding: 0 2px;
+  }
+}
+@media (max-width: 390px) {
+  .kpi {
+    padding: 12px;
+  }
+  .kpi .metric-art {
+    width: 37px;
+  }
+  .cards {
+    gap: 10px;
+  }
+  .more button {
+    gap: 5px;
+    padding-inline: 10px;
+  }
+  .more b {
+    font-size: 17px;
+  }
+  .updates .row {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .trend-panel .inline {
+    gap: 4px;
+  }
+  .trend-panel .panel-title {
+    padding-inline: 12px;
+  }
+  .days-picker {
+    width: 85px;
   }
   .major h3 {
     font-size: 14px;

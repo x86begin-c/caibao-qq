@@ -1,6 +1,10 @@
-# 云桥 · 架构与可行性
+# 财宝 · 架构与可行性
 
 浏览器使用 Vue 3、TypeScript、Vite、Element Plus、Lucide 图标与 Vue Flow 图编辑器。单进程 FastAPI 同源提供构建产物、管理 API、管理端实时事件 WS、OneBot 反向 WS 和签名网站入站。使用成熟的 SQLAlchemy、APScheduler、cryptography、Argon2 和 HTTPX。多账号在同一实例中隔离授权、消息、模型配置与任务。更换协议端只需保持 OneBot 11 通用连接与动作契约。详见 [调研结果](research.md)。
+
+## 界面与终端
+
+`web/src/styles/palette.css` 定义海湾蓝、暮紫、松绿及各自的深色变量，`controls.css` 和 `shell.css` 统一控件与导航。登录页与概览使用同一幅可缩放的本地 SVG，字体优先使用系统中文字体，拉丁字符和数字使用随包分发的 Inter。`QuickFind.vue` 根据已有路由和角色过滤搜索结果，接口权限仍由服务端校验。外观偏好仅保存在浏览器本地。
 
 ## 运行路径
 

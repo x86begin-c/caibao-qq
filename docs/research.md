@@ -22,7 +22,7 @@
 
 ### 群成员添加好友与群发
 
-再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。云桥只从合法可见成员中逐个选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
+再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。财宝只从合法可见成员中逐个选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
 
 群发由调度器逐对象执行标准发送，并保留每个目标的成功、失败、未知状态和回执。账号范围、用途、群权限、当前名单与退订都在后端再次验证。群发不会自动把成员名单扩展成私聊对象。
 

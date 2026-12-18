@@ -1,0 +1,239 @@
+/* Ship the Latin glyphs locally. CJK text keeps each platform's native UI font. */
+@font-face {
+  font-family: Inter;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+:root {
+  color-scheme: light;
+  --paper: #f4f6fb;
+  --card: #fff;
+  --glass: #ffffffed;
+  --ink: #15213a;
+  --body: #41506a;
+  --muted: #6a7891;
+  --faint: #97a4bc;
+  --line: #e6eaf3;
+  --stroke: #dce2ee;
+  --fog: #f6f8fc;
+  --primary: #315de6;
+  --hover: #2445c6;
+  --accent: #3562ef;
+  --soft: #eaf0ff;
+  --pale: #f3f7ff;
+  --focus: #355eff21;
+  --active-fill: linear-gradient(112deg, #4378f7 0%, #3158e7 96%);
+  --blue: #336ee0;
+  --green: #04866a;
+  --success-soft: #e4f8f1;
+  --violet: #7553c8;
+  --amber: #a85f0d;
+  --danger: #c43e51;
+  --shadow: 0 4px 18px -5px #1b37620a, 0 1px 3px #1b376205;
+  --raised: 0 10px 25px -10px #2e498426, 0 1px 3px #1b37620b;
+  --floating: 0 18px 60px -15px #142b582c, 0 2px 9px #162b4810;
+  --radius: 18px;
+  --control-radius: 10px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --el-font-family:
+    Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Noto Sans CJK SC', system-ui, sans-serif;
+  font: 14px/1.6 var(--el-font-family);
+  color: var(--ink);
+  background: var(--paper);
+  text-rendering: optimizeLegibility;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+html.dark {
+  color-scheme: dark;
+  --paper: #0d1423;
+  --card: #151f32;
+  --glass: #151f32eb;
+  --ink: #eff3ff;
+  --body: #c2cee4;
+  --muted: #9baac4;
+  --faint: #8193b3;
+  --line: #26344d;
+  --stroke: #36445d;
+  --fog: #1c2941;
+  --primary: #94b6ff;
+  --hover: #c3d6ff;
+  --accent: #4672f1;
+  --soft: #243b68;
+  --pale: #1a2c4a;
+  --focus: #689cff32;
+  --active-fill: linear-gradient(112deg, #3e69e8, #364fcb);
+  --blue: #88b9ff;
+  --green: #65dcbc;
+  --success-soft: #133c3c;
+  --violet: #b8a2ff;
+  --amber: #ffc17a;
+  --danger: #ff8b95;
+  --shadow: 0 3px 9px #03091714;
+  --raised: 0 9px 28px -8px #0309155c;
+  --floating: 0 20px 60px -15px #000713b3;
+}
+:root,
+html.dark {
+  --el-color-primary: var(--primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary) 75%, var(--card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary) 56%, var(--card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary) 34%, var(--card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary) 20%, var(--card));
+  --el-color-primary-light-9: var(--pale);
+  --el-color-primary-dark-2: var(--hover);
+  --el-color-success: var(--green);
+  --el-color-warning: var(--amber);
+  --el-color-danger: var(--danger);
+  --el-color-error: var(--danger);
+  --el-text-color-primary: var(--ink);
+  --el-text-color-regular: var(--body);
+  --el-text-color-secondary: var(--muted);
+  --el-text-color-placeholder: var(--faint);
+  --el-fill-color-blank: var(--card);
+  --el-fill-color-lighter: var(--fog);
+  --el-fill-color-light: var(--fog);
+  --el-bg-color: var(--card);
+  --el-bg-color-page: var(--paper);
+  --el-bg-color-overlay: var(--card);
+  --el-border-color: var(--stroke);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line);
+  --el-border-color-hover: var(--faint);
+  --el-border-radius-base: var(--control-radius);
+  --el-component-size: 38px;
+  --el-component-size-small: 30px;
+  --el-font-size-base: 14px;
+  --el-box-shadow-light: var(--floating);
+  --el-overlay-color-lighter: #0b193c50;
+}
+@media (max-width: 720px) {
+  :root {
+    --radius: 15px;
+  }
+}
+/* Surfaces, type, charts and scenery change together. Status colors keep their meanings. */
+:root {
+  --hero-start: #eaf2ff;
+  --hero-mid: #e4efff;
+  --hero-end: #c6ddff;
+  --hero-ink: #142d60;
+  --hero-body: #445d83;
+  --meter-start: #4676fc;
+  --meter-end: #41b7eb;
+  --chart-second: #16ad93;
+  --accent-shadow: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+html.dark {
+  --hero-start: #1a2a49;
+  --hero-mid: #1d3053;
+  --hero-end: #293e70;
+  --hero-ink: #f2f6ff;
+  --hero-body: #b8c9ed;
+  --chart-second: #47d3b2;
+}
+html[data-tone='iris'] {
+  --paper: #f6f5fa;
+  --ink: #28223c;
+  --body: #514965;
+  --muted: #746c89;
+  --faint: #9b93ae;
+  --line: #ebe8f3;
+  --stroke: #e0dcea;
+  --fog: #f8f7fc;
+  --primary: #6749bd;
+  --hover: #5234a8;
+  --accent: #7050ca;
+  --soft: #f1edff;
+  --pale: #f8f5ff;
+  --focus: #7654cc21;
+  --active-fill: linear-gradient(112deg, #8e6ee1, #6547c3);
+  --hero-start: #f3edff;
+  --hero-mid: #ede7fc;
+  --hero-end: #ddd5ff;
+  --hero-ink: #37245e;
+  --hero-body: #60537a;
+  --meter-start: #765be5;
+  --meter-end: #ce96ea;
+}
+html.dark[data-tone='iris'] {
+  --paper: #13111e;
+  --card: #1e1c30;
+  --glass: #1e1c30ee;
+  --ink: #f3f1fc;
+  --body: #cfcae6;
+  --muted: #aaa5c5;
+  --faint: #938ca8;
+  --line: #322e46;
+  --stroke: #49405e;
+  --fog: #2a263f;
+  --primary: #c0acff;
+  --hover: #e1d7ff;
+  --accent: #7452c8;
+  --soft: #392d61;
+  --pale: #2a2449;
+  --focus: #a585ff30;
+  --hero-start: #2b2147;
+  --hero-mid: #302653;
+  --hero-end: #4d3973;
+  --hero-ink: #f1ebff;
+  --hero-body: #cfc1f0;
+}
+html[data-tone='pine'] {
+  --paper: #f2f6f5;
+  --ink: #172d30;
+  --body: #375358;
+  --muted: #5d7578;
+  --faint: #899fa3;
+  --line: #e4ecea;
+  --stroke: #d6e4e0;
+  --fog: #f5f9f8;
+  --primary: #147367;
+  --hover: #0a564b;
+  --accent: #14796b;
+  --soft: #e2f2eb;
+  --pale: #f1f9f5;
+  --focus: #22867921;
+  --active-fill: linear-gradient(112deg, #229184, #0c6d61);
+  --hero-start: #e8f6ee;
+  --hero-mid: #e2f1eb;
+  --hero-end: #beded6;
+  --hero-ink: #173e39;
+  --hero-body: #42625f;
+  --meter-start: #167366;
+  --meter-end: #48c896;
+  --chart-second: #5886eb;
+}
+html.dark[data-tone='pine'] {
+  --paper: #0c1719;
+  --card: #142426;
+  --glass: #142426ed;
+  --ink: #e7f4ef;
+  --body: #bfd6d1;
+  --muted: #96b6af;
+  --faint: #83a19f;
+  --line: #243d3c;
+  --stroke: #34504e;
+  --fog: #1d3132;
+  --primary: #74d6bd;
+  --hover: #b6f1de;
+  --accent: #147d70;
+  --soft: #19483f;
+  --pale: #1a3434;
+  --focus: #62ddbd32;
+  --hero-start: #193532;
+  --hero-mid: #1b3e39;
+  --hero-end: #225b59;
+  --hero-ink: #ecfffa;
+  --hero-body: #b4d3c9;
+  --chart-second: #91a9ff;
+}

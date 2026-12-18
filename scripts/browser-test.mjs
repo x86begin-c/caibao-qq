@@ -213,10 +213,25 @@ try {
   ]
   assert.equal(pages.length, 15)
   await nav('运营概览')
+  await page.locator('.plot > svg').waitFor()
+  await page.locator('.el-message:visible').first().waitFor({ state: 'hidden' })
+  const captureOverview = async (name) => {
+    await page.mouse.move(1, 1)
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({
+      path: resolve(results, name + '.png'),
+      animations: 'disabled',
+      scale: 'css',
+    })
+  }
+  await captureOverview('overview-desktop')
   await page.getByTitle('切换外观').click()
+  await captureOverview('overview-night')
   await snap('dark')
   await page.getByTitle('切换外观').click()
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('.mobile-tabs').waitFor()
+  await captureOverview('overview-mobile')
   for (const href of pages) {
     await page.goto(local + '/' + href)
     await wait(290)

@@ -231,14 +231,24 @@ try {
   await phone.evaluate(() => window.dispatchEvent(new Event('offline')))
   await phone.locator('.offline-banner').waitFor()
   await wait(300)
+  let reconnects = 0
+  const onReconnect = (socket) => {
+    if (socket.url().endsWith('/api/live')) reconnects++
+  }
+  phone.on('websocket', onReconnect)
   await phone.context().setOffline(false)
-  await phone.evaluate(() => window.dispatchEvent(new Event('online')))
+  await phone.evaluate(() => {
+    window.dispatchEvent(new Event('online'))
+    window.dispatchEvent(new Event('online'))
+  })
   await phone.locator('.offline-banner').waitFor({ state: 'hidden' })
   await phone.locator('.service').getByText('实时服务已连接').waitFor({ state: 'attached' })
+  phone.off('websocket', onReconnect)
+  assert.ok(reconnects <= 1, 'Duplicate online events must not start parallel WebSocket handshakes')
   assert.equal((await api('/messages')).total, 1)
   await pc.context().setOffline(true)
   await pc.reload()
-  await pc.getByText('暂时无法连接云桥').waitFor()
+  await pc.getByText('暂时无法连接财宝').waitFor()
   await pc.context().setOffline(false)
   await pc.getByRole('link', { name: '重新连接' }).click()
   await pc.locator('.dash').waitFor()

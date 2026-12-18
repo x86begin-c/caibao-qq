@@ -125,7 +125,7 @@ function changeKind() {
             清空已选
           </el-button>
         </div>
-        <div class="filter">
+        <div class="filter" :class="{ groups: kind === 'group' }">
           <el-input
             v-model="q"
             clearable
@@ -175,7 +175,12 @@ function changeKind() {
           </div>
         </div>
         <div class="list" v-loading="loading">
-          <label v-for="r in data.items" :key="r.kind + r.qq" class="row choice">
+          <label
+            v-for="r in data.items"
+            :key="r.kind + r.qq"
+            class="row choice"
+            :class="{ picked: selected(r) }"
+          >
             <input
               type="checkbox"
               :checked="selected(r)"
@@ -198,8 +203,8 @@ function changeKind() {
         </div>
         <Pager v-model="page" :total="data.total" :size="15" />
         <div class="note">
-          可跨页选择好友和群聊，每个任务最多 100
-          个对象。只选取已授权定时通知的对象，保存和逐条发送前均会重新检查授权与退订状态。群成员不会被自动加入私聊名单。
+          好友和群聊可跨页混选，单次最多 100
+          个对象。仅显示已授权定时通知的对象，保存和发送前会复核权限与退订状态。群成员不会自动进入私聊名单。
         </div>
       </div>
       <template #footer>
@@ -249,7 +254,7 @@ function changeKind() {
   background: var(--soft);
 }
 .choice input {
-  accent-color: var(--primary);
+  accent-color: var(--accent);
   width: 16px;
   height: 16px;
 }
@@ -290,6 +295,44 @@ function changeKind() {
   }
   .choice span.clamp {
     max-width: 30%;
+  }
+}
+
+.choice input {
+  flex-shrink: 0;
+}
+.choice.picked {
+  background: var(--pale);
+}
+.choice:last-child {
+  border-bottom: 0;
+}
+.choice small {
+  color: var(--muted);
+}
+.list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+@media (min-width: 661px) {
+  .filter.groups {
+    grid-template-columns: 1.35fr 1fr 1fr auto;
+  }
+}
+@media (max-width: 660px) {
+  .filter .el-button:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .note {
+    font-size: 12px;
+    padding: 9px 12px;
+  }
+  .list .choice {
+    padding: 10px 7px;
+    gap: 7px;
+  }
+  .summary .row .el-button {
+    padding-inline: 11px;
   }
 }
 </style>

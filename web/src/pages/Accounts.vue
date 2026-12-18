@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConnectionGuide from '../components/ConnectionGuide.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -12,7 +13,7 @@ import {
   Logs,
   KeyRound,
   Link2,
-  UserRoundCog,
+  Check,
   ChevronRight,
 } from 'lucide-vue-next'
 import {
@@ -140,22 +141,21 @@ onMounted(() => {
 <template>
   <Heading note="管理 OneBot 11 连接和每个账号的独立运营规则。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
-    <el-button v-if="isAdmin" type="primary" :icon="Plus" @click="show()">接入账号</el-button>
+    <el-button v-if="isAdmin && state.accounts.length" type="primary" :icon="Plus" @click="show()">
+      接入账号
+    </el-button>
   </Heading>
   <div class="stack">
-    <div v-if="!state.accounts.length" class="panel blank">
-      <Empty
-        :icon="UserRoundCog"
-        title="还没有接入 QQ 账号"
-        note="准备好 OneBot 11 协议端，填写 QQ 号和独立令牌即可接入。"
-      >
-        <el-button v-if="isAdmin" :icon="Plus" type="primary" @click="show()">接入第一个账号</el-button>
-      </Empty>
-    </div>
+    <ConnectionGuide v-if="!state.accounts.length" @create="show()" />
     <div class="ac-grid" v-else>
-      <section v-for="a in state.accounts" :key="a.id" class="panel">
+      <section
+        v-for="a in state.accounts"
+        :key="a.id"
+        class="panel account-card"
+        :class="{ selected: a.id === state.aid }"
+      >
         <div class="pad">
-          <div class="row">
+          <div class="row identity">
             <Face :name="nameOf(a)" :qq="a.qq" :size="48" />
             <div class="flex">
               <h3 class="clamp">{{ nameOf(a) }}</h3>
@@ -165,6 +165,16 @@ onMounted(() => {
               :color="a.online ? 'good' : a.enabled ? 'warn' : 'neutral'"
               :label="a.online ? '在线' : a.enabled ? (a.connected ? 'QQ 离线' : '等待连接') : '已停止'"
             />
+          </div>
+          <div class="between account-scope">
+            <span v-if="a.id === state.aid" class="row">
+              <Check :size="15" />
+              当前使用的账号
+            </span>
+            <button v-else class="text-link" @click="choose(a.id)">
+              切换为当前账号
+              <ChevronRight :size="14" />
+            </button>
           </div>
           <div class="properties">
             <div class="between">
@@ -184,7 +194,7 @@ onMounted(() => {
               <b :class="{ green: a.ai_enabled }">{{ a.ai_enabled ? '已开启' : '已关闭' }}</b>
             </div>
           </div>
-          <div class="actions">
+          <div class="actions access">
             <el-button v-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
             <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
             <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">日志</el-button>
@@ -201,7 +211,11 @@ onMounted(() => {
               <RefreshCw :size="14" />
               重连
             </button>
-            <button class="text-link" @click="control(a, a.enabled ? 'stop' : 'start')">
+            <button
+              class="text-link"
+              :class="{ danger: a.enabled }"
+              @click="control(a, a.enabled ? 'stop' : 'start')"
+            >
               <Power :size="14" />
               {{ a.enabled ? '停止接入' : '启用接入' }}
             </button>
@@ -210,8 +224,7 @@ onMounted(() => {
       </section>
     </div>
     <p class="note">
-      扫码登录和退出 QQ
-      由外部协议端管理。此处的启用、停止与重连仅控制运营系统的连接，未验证身份和在线状态前不会发送消息。
+      QQ 扫码登录和退出在协议端完成。启用、停止与重连只影响财宝的连接，身份与在线状态验证成功后才能发送。
     </p>
   </div>
   <el-drawer
@@ -372,6 +385,70 @@ onMounted(() => {
   </el-drawer>
 </template>
 <style scoped>
+.account-card {
+  position: relative;
+}
+.account-card.selected {
+  border-color: var(--el-color-primary-light-7);
+}
+.account-card .identity p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.account-card .identity {
+  gap: 13px;
+}
+.account-card .pad {
+  background: linear-gradient(165deg, var(--pale), var(--card) 48%);
+}
+.account-card .access .el-button {
+  flex: auto;
+}
+.account-scope {
+  font-size: 12px;
+  margin-top: 14px;
+}
+.account-scope span {
+  color: var(--primary);
+  gap: 5px;
+}
+.properties {
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.bottom button {
+  font-size: 12px;
+}
+.bottom .row {
+  gap: 14px;
+}
+@media (max-width: 540px) {
+  .account-card .bottom {
+    padding: 12px 15px;
+    gap: 10px;
+  }
+  .account-card .bottom .row {
+    gap: 10px;
+  }
+  .access {
+    gap: 6px;
+  }
+  .access .el-button {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .properties .between {
+    line-height: 1.6;
+    min-height: 33px;
+  }
+  .properties b {
+    text-align: right;
+  }
+  .bottom button {
+    min-height: 34px;
+  }
+}
+
 .observation {
   border-bottom: 1px solid var(--line);
   padding: 14px 0;

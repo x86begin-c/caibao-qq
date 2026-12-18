@@ -76,7 +76,8 @@ listen(
         <el-button @click="filter">查询</el-button>
       </div>
     </div>
-    <template v-if="compact && res.items.length">
+    <Empty v-if="!res.items.length" title="暂无匹配的日志" :icon="ScrollText" />
+    <template v-else-if="compact">
       <article class="narrow-row" v-for="r in res.items" :key="r.id">
         <div class="between">
           <div class="inline">
@@ -116,7 +117,6 @@ listen(
           <div class="break">{{ row.body }}</div>
         </template>
       </el-table-column>
-      <template #empty><Empty title="暂无匹配的日志" :icon="ScrollText" /></template>
     </el-table>
     <Pager v-model="page" :total="res.total" />
   </section>

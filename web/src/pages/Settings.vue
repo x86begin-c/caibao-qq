@@ -8,9 +8,23 @@ import {
   UserRoundPlus,
   ShieldCheck,
   SunMoon,
+  Palette,
   Settings2,
 } from 'lucide-vue-next'
-import { api, state, isAdmin, roles, fmt, warn, clearSession, ok, type Row } from '../state'
+import {
+  api,
+  state,
+  compactScreen,
+  palettes,
+  isAdmin,
+  roles,
+  fmt,
+  warn,
+  clearSession,
+  ok,
+  type Row,
+} from '../state'
+const compact = compactScreen()
 const users = ref<Row[]>([]),
   backups = ref<Row[]>([]),
   edit = ref(false),
@@ -60,7 +74,7 @@ async function backup() {
 }
 </script>
 <template>
-  <Heading note="维护控制台成员、登录安全和数据库备份。" />
+  <Heading note="设置界面外观、登录安全和设备访问权限。" />
   <div class="stack">
     <div class="split-grid">
       <section class="panel">
@@ -72,7 +86,7 @@ async function backup() {
           <Badge color="blue" :label="roles[state.user?.role]" />
         </div>
         <div class="pad stack">
-          <div class="row">
+          <div class="row member-line">
             <span class="initial">{{ state.user?.name.slice(0, 1).toUpperCase() }}</span>
             <b>{{ state.user?.name }}</b>
             <small class="muted">加入于 {{ fmt(state.user?.created) }}</small>
@@ -83,6 +97,24 @@ async function backup() {
               深色模式
             </span>
             <el-switch v-model="state.dark" aria-label="深色模式" />
+          </div>
+          <div class="between color-choice">
+            <span class="row">
+              <Palette :size="18" />
+              主题配色
+            </span>
+            <div class="swatches" aria-label="主题配色" role="group">
+              <button
+                v-for="tone in palettes"
+                :key="tone.key"
+                type="button"
+                :aria-pressed="state.palette === tone.key"
+                @click="state.palette = tone.key"
+              >
+                <i :style="{ background: tone.color }" />
+                {{ tone.label }}
+              </button>
+            </div>
           </div>
           <div class="note">
             管理会话 12
@@ -133,7 +165,23 @@ async function backup() {
           </h3>
           <el-button type="primary" :icon="UserRoundPlus" @click="show()">新增成员</el-button>
         </div>
-        <el-table :data="users">
+        <template v-if="compact">
+          <article v-for="row in users" :key="row.id" class="narrow-row member">
+            <div class="between">
+              <b>{{ row.name }}</b>
+              <Badge :color="row.active ? 'good' : 'warn'" :label="row.active ? '启用' : '停用'" />
+            </div>
+            <div class="between">
+              <span>{{ roles[row.role] }}</span>
+              <el-button v-if="row.id !== state.user?.id" type="primary" link @click="show(row)">
+                编辑权限
+              </el-button>
+              <span v-else class="hint">当前用户</span>
+            </div>
+            <small class="muted">创建于 {{ fmt(row.created) }}</small>
+          </article>
+        </template>
+        <el-table v-else :data="users">
           <el-table-column label="用户名" min-width="140" prop="name" />
           <el-table-column label="角色" min-width="120">
             <template #default="{ row }">{{ roles[row.role] }}</template>
@@ -175,7 +223,16 @@ async function backup() {
         <p class="pad hint" v-else>
           当前使用 PostgreSQL，请由部署管理员配置 pg_dump 或数据库托管服务的备份，并另行保管应用主密钥。
         </p>
-        <el-table v-if="backups.length" :data="backups">
+        <template v-if="compact">
+          <article v-for="row in backups" :key="row.name" class="narrow-row member">
+            <b>{{ row.name }}</b>
+            <div class="between hint">
+              <span>{{ fmt(row.created) }}</span>
+              <span>{{ (row.size / 1024).toFixed(1) }} KB</span>
+            </div>
+          </article>
+        </template>
+        <el-table v-else-if="backups.length" :data="backups">
           <el-table-column label="备份文件" min-width="270" prop="name" />
           <el-table-column label="大小" width="135">
             <template #default="{ row }">{{ (row.size / 1024).toFixed(1) }} KB</template>
@@ -216,3 +273,74 @@ async function backup() {
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.member-line {
+  flex-wrap: wrap;
+}
+.member-line b,
+.member b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.member {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.member b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.member small {
+  font-size: 12px;
+}
+.member .between {
+  flex-wrap: wrap;
+}
+
+.color-choice {
+  flex-wrap: wrap;
+}
+.swatches {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--fog);
+}
+.swatches button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--body);
+}
+.swatches button[aria-pressed='true'] {
+  color: var(--primary);
+  background: var(--card);
+  box-shadow: 0 1px 5px #19285717;
+}
+.swatches button:hover {
+  color: var(--primary);
+}
+.swatches i {
+  height: 13px;
+  width: 13px;
+  border-radius: 50%;
+}
+@media (max-width: 720px) {
+  .swatches {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .swatches button {
+    flex: auto;
+    justify-content: center;
+    padding: 10px 6px;
+  }
+}
+</style>

@@ -15,7 +15,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 VERSION = json.loads((WEB / "package.json").read_text("utf-8"))["version"]
-NAME = f"yunqiao-{VERSION}"
+NAME = f"caibao-{VERSION}"
 FILES = (
     "README.md",
     "LICENSE",
@@ -64,13 +64,14 @@ PATTERNS = (
     "web/dist/*.svg",
     "web/dist/assets/*.js",
     "web/dist/assets/*.css",
+    "web/dist/assets/*.woff2",
 )
 
 
 def notices():
     lock = json.loads((WEB / "package-lock.json").read_text("utf-8"))
     items = [
-        "Yunqiao Console " + VERSION + " · frontend third-party notices",
+        "Caibao Console " + VERSION + " · frontend third-party notices",
         "From web/package-lock.json, including production dependencies that may be tree-shaken.",
         "Each entry retains its original license. Python and build-time tools are installed separately.",
     ]

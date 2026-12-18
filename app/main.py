@@ -120,8 +120,8 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="云桥 QQ 运营中心",
-    version="1.0.0",
+    title="财宝 QQ 运营中心",
+    version="1.1.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,

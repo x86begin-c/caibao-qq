@@ -3,6 +3,11 @@ import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 
 export type Row = Record<string, any>
 export type Target = { kind: 'user' | 'group'; qq: string; member?: string }
+export const palettes = [
+  { key: 'bay', label: '海湾蓝', color: '#3664ed' },
+  { key: 'iris', label: '暮紫', color: '#7855ca' },
+  { key: 'pine', label: '松绿', color: '#197966' },
+]
 export const state = reactive({
   user: null as Row | null,
   setup: false,
@@ -10,6 +15,7 @@ export const state = reactive({
   live: false,
   offline: !navigator.onLine,
   dark: localStorage.theme === 'dark',
+  palette: palettes.find((p) => p.key === localStorage.palette)?.key || 'bay',
   accounts: [] as Row[],
   aid: Number(localStorage.aid) || 0,
   pending: 0,
@@ -245,6 +251,7 @@ export async function refreshPending() {
 }
 let ws: WebSocket | undefined
 let lastLive = 0
+let connectingAt = 0
 let timer = 0
 let liveTimer = 0
 const lastAlert = new Map<string, number>()
@@ -259,7 +266,8 @@ function flush() {
   if (topics.includes('tickets')) refreshPending().catch(() => {})
 }
 function connect() {
-  if (!state.user) return
+  if (!state.user || ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return
+  connectingAt = Date.now()
   const socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/live')
   ws = socket
   socket.onopen = () => {
@@ -338,6 +346,8 @@ async function resume() {
       clearSession()
       return
     }
+    // Safari may report both pageshow and online for one resume. Keep the in-flight handshake.
+    if (ws?.readyState === WebSocket.CONNECTING && Date.now() - connectingAt < 10000) return
     if (!ws || ws.readyState !== WebSocket.OPEN || Date.now() - lastLive > 40000) {
       const old = ws
       ws = undefined
@@ -361,6 +371,7 @@ window.addEventListener('offline', () => {
   state.live = false
   state.offline = true
   lastLive = 0
+  connectingAt = 0
 })
 window.addEventListener('online', () => {
   resumedAt = 0

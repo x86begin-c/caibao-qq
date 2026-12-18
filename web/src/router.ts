@@ -87,5 +87,5 @@ export const router = createRouter({
   },
 })
 router.afterEach((r) => {
-  document.title = String(r.meta.title) + ' · 云桥 QQ 运营中心'
+  document.title = String(r.meta.title) + ' · 财宝 QQ 运营中心'
 })
