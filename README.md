@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#一键启动">快速部署</a> · <a href="docs/devices.md">电脑与手机</a> · <a href="docs/guide.md">运营手册</a> · <a href="docs/integrations.md">工作流示例</a> · <a href="LICENSE">MIT 许可</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip"><strong>下载运行包 1.0.0</strong></a> · <a href="#一键启动">快速部署</a> · <a href="docs/devices.md">电脑与手机</a> · <a href="docs/guide.md">运营手册</a> · <a href="docs/integrations.md">工作流示例</a> · <a href="LICENSE">MIT 许可</a>
 </p>
 
 > **AI 会员开通与充值 · [www.aizc.club](https://www.aizc.club/)**<br>
@@ -37,6 +37,10 @@
 手机需要能访问的 HTTPS 地址。电脑本机的 `127.0.0.1` 在手机上会指向手机自己。[查看双端图文操作步骤和私有网络示例](docs/devices.md)
 
 ## 一键启动
+
+**[下载云桥 1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip)**（约 2 MB） · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/241a921d7b3c361f1f81b42981a8218633f6ef5b/v1.0.0/yunqiao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0)
+
+运行包已包含编译好的前端和完整源码。使用 GitHub 的 **Code → Download ZIP** 下载源码时，可用 Docker 构建，或按[开发说明](docs/testing.md)安装 Node.js 并编译前端。
 
 建议使用 Docker Desktop 的 Linux 容器或 Linux Docker Engine，以及支持 `--wait` 的 Compose v2。首次构建需要访问容器镜像、npm 和 Python 包源。
 
