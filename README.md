@@ -6,6 +6,16 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.4.0
+
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.4.0/docs/windows.md)
+
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.4.0/docs/server-qq.md)
+
+Windows 本机版内置财宝所需的 Python 和依赖。支持从本机导入兼容的 Windows Node 组件，自动配对、独立运行 1 至 3 个个人 QQ。两个下载包均不含 QQ 和 NapCat，扫码需获准使用的兼容组件。
+
+[版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.4.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.4.0)
+
 ## 财宝 1.3.0
 
 **[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.3.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.3.0)
