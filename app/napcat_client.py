@@ -52,7 +52,7 @@ def sources():
 
 def reverse_base():
     if hosted.endpoints():
-        return hosted.PRIVATE_REVERSE
+        return hosted.reverse()
     return base_url(
         os.getenv("NAPCAT_REVERSE_URL") or "ws://127.0.0.1:" + os.getenv("PORT", "3000"),
         ("ws", "wss"),
@@ -205,11 +205,11 @@ class WebUI:
         """Keep only QQ's own quick-login preference, never a QQ password."""
         route = "QQLogin/GetQuickLoginQQ"
         old = await self.request(route)
-        require(old in (None, "", qq), "服务器中已有其他账号的恢复设置，请先由部署人员核对。")
+        require(old in (None, "", qq), "此处已有其他账号的恢复设置，请先由部署人员核对。")
         wanted = qq if enable else ""
         if (old or "") != wanted:
             await self.request("QQLogin/SetQuickLoginQQ", {"uin": wanted})
-            require(await self.request(route) == wanted, "未能确认服务器重启后的恢复设置。")
+            require(await self.request(route) == wanted, "未能确认重启后的恢复设置。")
 
     async def personal(self):
         data = object_data(await self.request("QQLogin/GetQQLoginInfo"))

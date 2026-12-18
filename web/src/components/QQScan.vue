@@ -181,11 +181,45 @@ function manual() {
         </el-button>
       </form>
 
+      <section v-else-if="phase === 'localSetup'" class="stage">
+        <div class="status-icon"><Monitor :size="32" /></div>
+        <h3>{{ active?.needs_install ? '准备 Windows 上的个人 QQ' : '本机 QQ 未能启动' }}</h3>
+        <p role="alert">{{ active?.issue }}</p>
+        <ol v-if="active?.needs_install" class="instructions local-instructions">
+          <li>
+            <span>1</span>
+            <div>回到 Windows 电脑，在财宝启动窗口按 Ctrl+C 停止服务。</div>
+          </li>
+          <li>
+            <span>2</span>
+            <div>
+              将已获许可的
+              <strong>NapCat.Shell.Windows.Node.zip</strong>
+              拖到「启动财宝.cmd」上。已有安装时，也可用「导入 QQ 组件.cmd」选择 node.exe。
+            </div>
+          </li>
+          <li>
+            <span>3</span>
+            <div>在电脑上核对来源，完成导入后再打开此页扫码。</div>
+          </li>
+        </ol>
+        <p v-if="active?.needs_install" class="sub">
+          运行包只在这台电脑上处理。请勿上传到网站或发送给他人。
+        </p>
+        <p v-else class="sub">
+          请先在电脑上解决启动窗口提示的问题，再双击「启动财宝.cmd」。已保存的账号数据会保留。
+        </p>
+        <el-button type="primary" @click="close">知道了</el-button>
+      </section>
+
       <section v-else-if="phase === 'failed'" class="stage">
         <div class="status-icon warning"><Unplug :size="32" /></div>
         <h3>连接未完成</h3>
         <p role="alert">{{ error }}</p>
-        <p v-if="active?.server" class="sub">已保存的账号不会被删除。请稍后重试或联系服务器管理员。</p>
+        <p v-if="active?.windows" class="sub">请保持 Windows 电脑开机和财宝运行，重新连接后再试。</p>
+        <p v-else-if="active?.server" class="sub">
+          已保存的账号不会被删除。请稍后重试或联系服务器管理员。
+        </p>
         <p v-else-if="active?.managed" class="sub">请联系部署人员检查此实例的管理授权。</p>
         <el-button type="primary" :icon="RefreshCw" @click="source ? select(source) : open(target)">
           重新连接
@@ -225,7 +259,11 @@ function manual() {
             <p v-if="active?.server">
               在手机上确认登录，财宝将自动连接。
               <br />
-              个人 QQ 运行在服务器，关闭网页后仍可在线。
+              {{
+                active.windows
+                  ? '个人 QQ 运行在本机，请保持电脑和财宝运行。'
+                  : '个人 QQ 运行在服务器，关闭网页后仍可在线。'
+              }}
             </p>
             <p v-else>
               在消息页右上角点「＋」选择「扫一扫」。
@@ -236,7 +274,9 @@ function manual() {
               <RefreshCw :size="14" />
               刷新二维码
             </button>
-            <el-checkbox v-if="active?.server" v-model="resume">服务器重启后尝试恢复登录</el-checkbox>
+            <el-checkbox v-if="active?.server" v-model="resume">
+              {{ active.windows ? '下次启动财宝时尝试恢复登录' : '服务器重启后尝试恢复登录' }}
+            </el-checkbox>
             <p class="phone-tip">请在电脑打开此页，用手机 QQ 扫码。</p>
           </template>
           <template v-else-if="phase === 'expired'">
@@ -256,7 +296,7 @@ function manual() {
             <p>
               {{
                 active?.server
-                  ? '服务器上的 QQ 正在恢复连接。如需重新验证，请按手机 QQ 提示操作。'
+                  ? 'QQ 正在恢复连接。如需重新验证，请按手机 QQ 提示操作。'
                   : '请查看电脑 QQ 和 NapCat 的网络或登录提示。恢复后这里会自动更新。'
               }}
             </p>
@@ -290,13 +330,21 @@ function manual() {
                   personal.existing
                     ? '将沿用这个账号已有的运营规则和历史记录。'
                     : active?.server
-                      ? '服务器上已有登录，请先核对账号是否属于你。'
+                      ? '当前设备已有登录，请先核对账号是否属于你。'
                       : '确认后，财宝会在 NapCat 中添加此账号的消息连接。'
                 }}
               </p>
-              <el-checkbox v-if="active?.server" v-model="resume">服务器重启后尝试恢复登录</el-checkbox>
+              <el-checkbox v-if="active?.server" v-model="resume">
+                {{ active.windows ? '下次启动财宝时尝试恢复登录' : '服务器重启后尝试恢复登录' }}
+              </el-checkbox>
               <el-button size="large" type="primary" :loading="busy" class="wide" @click="bind">
-                {{ personal.migration ? '确认迁移到服务器' : '确认接入' }}
+                {{
+                  personal.migration
+                    ? active?.windows
+                      ? '确认迁移到本机'
+                      : '确认迁移到服务器'
+                    : '确认接入'
+                }}
                 <ArrowRight v-if="!busy" :size="17" />
               </el-button>
             </template>
@@ -325,7 +373,7 @@ function manual() {
           </template>
           <template v-else-if="phase === 'booting'">
             <div class="status-icon"><LoaderCircle class="spin" :size="30" /></div>
-            <h3>正在启动服务器上的 QQ</h3>
+            <h3>{{ active?.windows ? '正在启动 Windows QQ' : '正在启动服务器上的 QQ' }}</h3>
             <p>首次启动可能需要一点时间，准备好后会自动显示登录码。</p>
           </template>
           <template v-else>
@@ -343,7 +391,8 @@ function manual() {
           <span v-if="phase === 'qr'">仅限本人扫码，请勿截图转发</span>
           <span v-else-if="target">仅接入 QQ {{ target.qq }}</span>
           <span v-else>仅接入个人 QQ</span>
-          <small v-if="active?.server">服务器登录</small>
+          <small v-if="active?.windows">Windows 本机登录</small>
+          <small v-else-if="active?.server">服务器登录</small>
           <small v-else-if="version">NapCat {{ version }}</small>
         </div>
       </section>
@@ -599,6 +648,10 @@ strong,
 }
 .stage p {
   max-width: 320px;
+}
+.local-instructions {
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 .stage > .el-button,
 .stage > .actions {

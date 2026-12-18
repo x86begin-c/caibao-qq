@@ -2,6 +2,12 @@
 
 浏览器使用 Vue 3、TypeScript、Vite、Element Plus、Lucide 图标与 Vue Flow 图编辑器。单进程 FastAPI 同源提供构建产物、管理 API、管理端实时事件 WS、OneBot 反向 WS 和签名网站入站。使用成熟的 SQLAlchemy、APScheduler、cryptography、Argon2 和 HTTPX。多账号在同一实例中隔离授权、消息、模型配置与任务。个人 QQ 扫码使用 NapCat WebUI，收发消息走 NapCat.Onebot v11 Universal 反向连接。详见 [调研结果](research.md)。
 
+## Windows 本机运行
+
+Windows 发行包使用带固定哈希的 CPython 嵌入版及预构建依赖，`scripts/windows_desktop.py` 先获取用户目录独占锁与本机端口，再由同一进程提供管理服务。`scripts/windows_runtime.py` 识别并导入用户在本机确认的 Windows Node 组件，校验文件名、大小、隔离能力和程序摘要。`scripts/windows_api.py` 调用 Windows 文件选择与确认对话框，使用 Job Object 管理本次启动的进程。
+
+每个账号有自己的工作目录、QQ 数据目录、端口和密钥。`app/hosted.py` 向服务器和本机模式提供相同的配对逻辑。Windows 只连接预定回环地址。外接已有服务时保持原有授权流程。未导入程序、文件变化、进程异常时保留管理后台并明确显示不可扫码的原因。参见[安装说明](windows.md)。
+
 ## 界面与终端
 
 `web/src/styles/palette.css` 定义海湾蓝、暮紫、松绿及各自的深色变量，`controls.css` 和 `shell.css` 统一控件与导航。登录页与概览使用同一幅可缩放的本地 SVG，字体优先使用系统中文字体，拉丁字符和数字使用随包分发的 Inter。`QuickFind.vue` 根据已有路由和角色过滤搜索结果，接口权限仍由服务端校验。外观偏好仅保存在浏览器本地。

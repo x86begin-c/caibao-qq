@@ -2,6 +2,8 @@
 
 [返回首页](../README.md) · [后台操作](guide.md) · [Windows 与 iPhone](devices.md) · [许可与接口依据](research.md)
 
+直接在 Windows 上运行请见[本机扫码版](windows.md)。下文使用通用版的 Docker 脚本。若在 Windows x64 完整包中使用 Docker，请将 `start-qq.cmd` 换为 `start.cmd qq`，账号数量参数不变。
+
 电脑 QQ 和财宝一起运行在自己的服务器上。Windows 浏览器或 iPhone Safari 只负责打开后台。服务器在线时，关闭浏览器或关闭自己的电脑不会停止服务器上的 QQ。首次登录、设备验证和必要的重新登录都由账号本人在手机 QQ 中确认。
 
 ## 已有服务器的用户

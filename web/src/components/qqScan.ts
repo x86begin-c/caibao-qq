@@ -4,6 +4,7 @@ import { api, choose, confirm, loadAccounts, type Row } from '../state'
 type Phase =
   | 'loading'
   | 'booting'
+  | 'localSetup'
   | 'setup'
   | 'otp'
   | 'preparing'
@@ -23,6 +24,9 @@ type Instance = {
   managed: boolean
   preferred: boolean
   server?: boolean
+  windows?: boolean
+  issue?: string
+  needs_install?: boolean
   bound_qq?: string
 }
 
@@ -111,6 +115,10 @@ export function useQQScan() {
   async function select(id: string) {
     clear()
     source.value = id
+    if (active.value?.windows && active.value.issue) {
+      phase.value = 'localSetup'
+      return
+    }
     phase.value = 'setup'
     if (active.value?.saved || active.value?.managed) await start()
   }
@@ -162,7 +170,11 @@ export function useQQScan() {
       if (data.phase === 'booting') {
         bootStarted ||= Date.now()
         if (Date.now() - bootStarted > 90000)
-          return fail('服务器上的 QQ 尚未就绪，请检查登录服务的运行状态。')
+          return fail(
+            active.value?.windows
+              ? '本机 QQ 尚未就绪。请检查个人 QQ 运行环境和本机端口。'
+              : '服务器上的 QQ 尚未就绪，请检查登录服务的运行状态。',
+          )
         phase.value = 'booting'
         next = window.setTimeout(() => start(), 3500)
         return
@@ -212,7 +224,11 @@ export function useQQScan() {
         try {
           const result = await api('/napcat/retention', 'POST', { scan, enabled: resume.value }, true)
           if (run !== generation) return
-          retention.value = result.enabled ? '服务器重启后将尝试恢复登录' : '已关闭重启后自动恢复'
+          retention.value = result.enabled
+            ? active.value?.windows
+              ? '下次启动财宝时将尝试恢复登录'
+              : '服务器重启后将尝试恢复登录'
+            : '已关闭重启后自动恢复'
         } catch (e: any) {
           if (run !== generation) return
           error.value = 'QQ 已连接，未确认重启后恢复设置。' + e.message

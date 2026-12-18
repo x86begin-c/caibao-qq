@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
+if "%~1"=="" if exist "%~dp0runtime\python.exe" "%~dp0start-windows.cmd"
 if /i "%~1"=="native" goto native
 set "QQ_ARGS="
 if /i "%~1"=="qq" goto hosted

@@ -7,7 +7,6 @@ import os
 import shutil
 import subprocess
 import sys
-import venv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +62,8 @@ def prepare():
     if sys.version_info < (3, 11):  # noqa: UP036
         raise SystemExit("Please install Python 3.11 or newer (3.12 recommended).")
     if not PY.exists():
+        import venv
+
         venv.create(ENV, with_pip=True)
     lock = ROOT / "requirements.txt"
     marker = ENV / ".yunqiao-deps"
@@ -81,13 +82,24 @@ def prepare():
 
 def main():
     os.chdir(ROOT)
-    if "--serve" not in sys.argv:
+    portable = Path(sys.executable).resolve() == (ROOT / "runtime/python.exe").resolve()
+    if "--serve" not in sys.argv and not portable:
         prepare()
-        command = [str(PY), str(Path(__file__).resolve()), "--serve"]
+        command = [str(PY), str(Path(__file__).resolve()), "--serve", *sys.argv[1:]]
         if os.name == "nt":
             return subprocess.call(command)
         os.execv(str(PY), command)
     sys.path.insert(0, str(ROOT))
+    if "--windows" in sys.argv:
+        from scripts.windows_desktop import kit, run
+
+        try:
+            return run(sys.argv[sys.argv.index("--windows") + 1 :])
+        except kit.RuntimeIssue as exc:
+            raise SystemExit(str(exc)) from None
+        except OSError as exc:
+            raise SystemExit(f"启动未完成，{exc}") from None
+
     import uvicorn
 
     from app.auth import initialize, setup_file

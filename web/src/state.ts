@@ -206,7 +206,11 @@ export async function confirm(text: string, title = '确认操作') {
     .then(() => true)
     .catch(() => false)
 }
+// A response from before a network change does not establish that the new link works.
+let networkGeneration = 0
+let networkPaused = false
 export async function api<T = any>(path: string, method = 'GET', data?: any, quiet = false): Promise<T> {
+  const generation = networkGeneration
   try {
     const file = data instanceof Blob
     const res = await fetch('/api' + path, {
@@ -216,7 +220,7 @@ export async function api<T = any>(path: string, method = 'GET', data?: any, qui
       credentials: 'same-origin',
     })
     if (res.status === 401 && path != '/login') clearSession()
-    state.offline = false
+    if (!networkPaused && generation === networkGeneration) state.offline = false
     const json = await res.json().catch(() => {
       if (res.ok) throw new Error('未收到有效的后台响应，请先核对登录和操作记录')
       return null
@@ -266,6 +270,7 @@ function flush() {
   if (topics.includes('tickets')) refreshPending().catch(() => {})
 }
 function connect() {
+  if (networkPaused) return
   if (!state.user || ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING) return
   connectingAt = Date.now()
   const socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/live')
@@ -336,12 +341,13 @@ function connect() {
 // iOS may suspend timers and sockets while the operator switches to QQ.
 let resumedAt = 0
 async function resume() {
-  if (document.hidden || !state.user || Date.now() - resumedAt < 600) return
+  if (document.hidden || networkPaused || !state.user || Date.now() - resumedAt < 600) return
   resumedAt = Date.now()
   const id = state.user.id
+  const generation = networkGeneration
   try {
     const current = await api('/session', 'GET', undefined, true)
-    if (state.user?.id !== id) return
+    if (state.user?.id !== id || generation !== networkGeneration) return
     if (!current.user || current.user.id !== id || current.user.role !== state.user.role) {
       clearSession()
       return
@@ -363,22 +369,46 @@ async function resume() {
       flush()
     }
   } catch {
+    if (generation !== networkGeneration || state.user?.id !== id) return
     state.live = false
+    if (!ws) {
+      clearTimeout(timer)
+      timer = window.setTimeout(connect, 3500)
+    }
   }
 }
-document.addEventListener('visibilitychange', resume)
+function foreground() {
+  // iOS can skip the online event while the page is suspended in the background.
+  if (!document.hidden && navigator.onLine && networkPaused) {
+    networkPaused = false
+    resumedAt = 0
+  }
+  resume()
+}
+document.addEventListener('visibilitychange', foreground)
 window.addEventListener('offline', () => {
+  networkGeneration++
+  networkPaused = true
   state.live = false
   state.offline = true
+  state.disconnected = true
   lastLive = 0
   connectingAt = 0
+  clearTimeout(timer)
+  clearTimeout(liveTimer)
+  liveTimer = 0
+  pendingTopics.clear()
+  const previous = ws
+  ws = undefined
+  previous?.close()
 })
 window.addEventListener('online', () => {
+  networkPaused = false
   resumedAt = 0
   resume()
 })
 window.addEventListener('pageshow', (e) => {
-  if (e.persisted) resume()
+  if (e.persisted) foreground()
 })
 export function clearSession() {
   clearTimeout(confirmationTimer)

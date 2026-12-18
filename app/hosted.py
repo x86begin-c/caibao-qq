@@ -3,15 +3,37 @@
 import os
 import re
 import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path("/run/caibao")
 MAX_SLOTS = 3
 PRIVATE_REVERSE = "ws://console:3000"
 ADDRESSES = tuple(f"http://qq{i}:6099" for i in range(1, MAX_SLOTS + 1))
+WINDOWS_PORTS = (16609, 16610, 16611)
+WINDOWS_ADDRESSES = tuple(f"http://127.0.0.1:{port}" for port in WINDOWS_PORTS)
+
+
+@dataclass(frozen=True)
+class Windows:
+    """Only set by the native Windows launcher. Never accepts a URL from the browser."""
+
+    root: Path
+    count: int
+    port: int
+    issue: Callable[[int], str]
+    needs_install: bool = False
+
+
+desktop: Windows | None = None
 
 
 def endpoints() -> tuple[str, ...]:
+    if desktop:
+        if not 1 <= desktop.count <= MAX_SLOTS:
+            raise RuntimeError("Windows 模式支持 1 至 3 个 QQ 账号")
+        return WINDOWS_ADDRESSES[: desktop.count]
     count = os.getenv("CAIBAO_QQ_COUNT", "0")
     if count not in {str(i) for i in range(MAX_SLOTS + 1)}:
         raise RuntimeError("CAIBAO_QQ_COUNT 应为 0 至 3 的整数")
@@ -19,7 +41,13 @@ def endpoints() -> tuple[str, ...]:
 
 
 def _path(slot):
-    return ROOT / f"qq{slot}" / "webui-key"
+    return (desktop.root if desktop else ROOT) / f"qq{slot}" / "webui-key"
+
+
+def reverse():
+    if desktop:
+        return f"ws://127.0.0.1:{desktop.port}"
+    return PRIVATE_REVERSE
 
 
 def access(slot):
@@ -37,6 +65,8 @@ def initialize():
     """Generate independent keys once. Each QQ container sees just its own read-only volume."""
     for slot, _ in enumerate(endpoints(), 1):
         key = _path(slot)
+        if desktop:
+            key.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not key.parent.is_dir():
             raise RuntimeError("未挂载服务器 QQ 配对卷，请使用配套的 compose.qq.yaml 启动")
         if not key.exists():
@@ -49,7 +79,11 @@ def initialize():
                     fp.flush()
                     os.fsync(fp.fileno())
                 try:
-                    os.link(tmp, key)
+                    if desktop and os.name == "nt":
+                        # NT rename fails if the destination exists, including on exFAT.
+                        tmp.rename(key)
+                    else:
+                        os.link(tmp, key)
                 except FileExistsError:
                     pass
             finally:

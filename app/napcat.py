@@ -137,7 +137,12 @@ async def instances(account: int | None = None):
                     {
                         "id": key,
                         "server": True,
-                        "address": f"服务器账号 {i + 1}",
+                        "address": f"Windows 本机 {i + 1}"
+                        if hosted.desktop
+                        else f"服务器账号 {i + 1}",
+                        "windows": bool(hosted.desktop),
+                        "needs_install": bool(hosted.desktop and hosted.desktop.needs_install),
+                        "issue": hosted.desktop.issue(i + 1) if hosted.desktop else "",
                         "managed": True,
                         "saved": False,
                         "preferred": key == preferred,
@@ -161,7 +166,7 @@ async def instances(account: int | None = None):
 @router.post("/forget")
 async def forget(data: Instance, req: Request):
     base, _ = resolve(data.source)
-    require(base not in hosted.endpoints(), "服务器配对由部署程序维护。")
+    require(base not in hosted.endpoints(), "配对由本机启动程序维护。")
     async with hub.lock("webui", data.source):
         with DB.begin() as db:
             saved = db.get(NapCatAccess, data.source)
@@ -176,6 +181,9 @@ async def forget(data: Instance, req: Request):
 @router.post("/start")
 async def start(data: Start, req: Request):
     base, env_token = resolve(data.source)
+    if hosted.desktop:
+        issue = hosted.desktop.issue(hosted.endpoints().index(base) + 1)
+        require(not issue, issue, 409)
     async with hub.lock("webui", data.source):
         for scan, flow in list(scans.items()):
             if flow.key != data.source:
@@ -204,7 +212,7 @@ async def start(data: Start, req: Request):
                 )
                 require(
                     not bound or not expected or bound == expected,
-                    "此服务器实例已绑定其他 QQ，请选择对应实例。",
+                    "此位置已绑定其他 QQ，请选择对应位置。",
                     409,
                 )
                 expected = expected or bound or ""
@@ -327,8 +335,8 @@ async def retention(data: Retention, req: Request, user=Depends(admin)):
     flow = check_flow(data.scan, req)
     async with hub.lock("webui", flow.key):
         check_flow(data.scan, req)
-        require(flow.hosted and flow.bound, "仅限已配对的服务器 QQ。", 409)
-        require(connection_status(flow)["phase"] == "connected", "请等待服务器 QQ 上线。", 409)
+        require(flow.hosted and flow.bound, "仅限已配对的个人 QQ。", 409)
+        require(connection_status(flow)["phase"] == "connected", "请等待 QQ 上线。", 409)
         await same_qq(flow)
         check_flow(data.scan, req)
         require(connection_status(flow)["phase"] == "connected", "连接已断开，请重新确认。", 409)
@@ -389,9 +397,10 @@ async def same_qq(flow):
 def migration_needed(binding, flow):
     if not flow.hosted or (binding and binding.endpoint == flow.key):
         return False
+    addresses = hosted.WINDOWS_ADDRESSES if hosted.desktop else hosted.ADDRESSES
     require(
-        not binding or binding.endpoint not in {digest(url) for url in hosted.ADDRESSES},
-        "此 QQ 已在另一个服务器位置登录，请从原账号的登录管理进入。",
+        not binding or binding.endpoint not in {digest(url) for url in addresses},
+        "此 QQ 已绑定其他登录位置，请从原账号的登录管理进入。",
         409,
     )
     return True
@@ -405,7 +414,7 @@ def reserve(flow, person, config, base, migrate):
             bound = db.scalar(
                 select(Account.qq).join(NapCatBinding).filter(NapCatBinding.endpoint == flow.key)
             )
-            require(not bound or bound == flow.seen, "该实例已有其他 QQ，请核对服务器账号。", 409)
+            require(not bound or bound == flow.seen, "该位置已绑定其他 QQ，请核对账号。", 409)
         a = db.scalar(select(Account).filter_by(qq=flow.seen))
         existing = a is not None
         if a is None:
@@ -476,7 +485,7 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
         require(active and active.role == "admin", "管理员登录已失效", 403)
         aid, wanted, exists = reserve(flow, person, config, base, data.migrate)
         if data.migrate:
-            log("connection", "已迁移至服务器 QQ，原设备的消息连接令牌已失效", aid, actor=user.name)
+            log("connection", "已迁移 QQ，原设备的消息连接令牌已失效", aid, actor=user.name)
         if not exists:
             # The WebUI only has a whole-document setter. Refuse concurrent edits.
             require(

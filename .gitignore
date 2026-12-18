@@ -40,3 +40,8 @@ library-files/
 shared/
 .DS_Store
 Thumbs.db
+/runtime/
+/NapCat/
+/NapCat.Shell.Windows.Node/
+webui.json
+onebot11_*.json

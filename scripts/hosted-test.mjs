@@ -6,6 +6,8 @@ import { resolve } from 'node:path'
 
 process.env.UI_TEST_QR = '1'
 process.env.UI_TEST_HOSTED = '1'
+const windows = process.argv.includes('--windows')
+process.env.UI_TEST_WINDOWS = windows ? '1' : '0'
 const { ready, results, shutdown } = await import('./test-server.mjs')
 let desktop, mobile, pc, phone
 const errors = []
@@ -36,7 +38,7 @@ try {
     })
     assert.ok(fits, name + ' width')
     await page.screenshot({
-      path: resolve(results, 'hosted-' + name + '.png'),
+      path: resolve(results, (windows ? 'windows-' : 'hosted-') + name + '.png'),
       scale: 'css',
       animations: 'disabled',
     })
@@ -90,7 +92,8 @@ try {
     await button(page, '扫码登录 QQ').click()
     await dialog(page).locator('.qr svg').waitFor()
     const body = await dialog(page).innerText()
-    assert.ok(body.includes('个人 QQ 运行在服务器'))
+    assert.ok(body.includes(windows ? '个人 QQ 运行在本机' : '个人 QQ 运行在服务器'))
+    if (windows) assert.doesNotMatch(body, /服务器登录/)
     assert.doesNotMatch(body, /NapCat|OneBot|WebUI|管理授权|令牌|密码/)
     assert.equal(await dialog(page).locator('input:not([type=checkbox])').count(), 0)
     await snap(page, page === phone ? 'iphone' : 'desktop')
@@ -111,7 +114,9 @@ try {
   assert.ok((await pc.request.post(login + '/simulate-phone-confirmation')).ok())
   await dialog(pc).getByText('已扫码，等待 QQ 确认').waitFor()
   assert.equal(await dialog(pc).locator('.qr svg').count(), 0)
-  await dialog(pc).getByText('服务器重启后将尝试恢复登录').waitFor()
+  await dialog(pc)
+    .getByText(windows ? '下次启动财宝时将尝试恢复登录' : '服务器重启后将尝试恢复登录')
+    .waitFor()
   await snap(pc, 'connected')
   assert.deepEqual(await state(), { auto: '12345678', connections: 1 })
   await button(pc, '完成').click()
@@ -144,7 +149,8 @@ try {
   assert.equal((await api(phone, 'messages')).total, 0)
   assert.deepEqual(errors, [])
   console.log(
-    '服务器模式通过桌面、iPhone WebKit、扫码免填表、自动连接、关闭网页后仍在线、原账号确认、恢复开关测试',
+    (windows ? 'Windows 本机' : '服务器') +
+      '模式通过桌面、iPhone WebKit、扫码免填表、自动连接、关闭网页后仍在线、原账号确认、恢复开关测试',
   )
 } catch (e) {
   for (const page of [pc, phone]) {

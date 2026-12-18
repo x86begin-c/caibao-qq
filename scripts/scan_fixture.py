@@ -37,6 +37,8 @@ class LocalNapCat:
             (hosted.ROOT / "qq1").mkdir(parents=True)
             hosted.endpoints = lambda: (self.url,)
             hosted.PRIVATE_REVERSE = self.target
+            if os.getenv("UI_TEST_WINDOWS") == "1":
+                hosted.desktop = hosted.Windows(hosted.ROOT, 1, port, lambda _: "")
         self.web = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
         @self.web.api_route("/api/{path:path}", methods=["GET", "POST"])

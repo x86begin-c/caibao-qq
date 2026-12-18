@@ -15,13 +15,16 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip"><strong>下载运行包 1.3.0</strong></a> · <a href="docs/server-qq.md">服务器扫码版</a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="docs/windows.md">Windows 扫码</a> · <a href="docs/server-qq.md">服务器扫码</a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
+
+**1.4.0**　Windows 版内置财宝运行环境，解压后双击 **启动财宝.cmd**。个人 QQ 扫码需另有获许可的兼容组件。可复用本机已有安装，也可首次导入 `NapCat.Shell.Windows.Node.zip`。两个下载包都不含 QQ 和 NapCat。
 
 ## 功能清单
 
 ### 01　个人 QQ 扫码登录与多账号管理
 
+- **Windows 本机扫码**　自动查找兼容安装，首次在电脑上确认来源。独立管理 1 至 3 个账号的进程、端口、密钥和登录目录。关闭浏览器后保持连接，关闭电脑则离线。
 - **服务器扫码登录**　手机 QQ 扫码并确认，首次自动接入。登录窗口无需填写 QQ 号、令牌或连接地址。支持刷新二维码、识别已登录账号和设备验证。
 - **服务器在线与恢复**　关闭浏览器后 QQ 可继续在线。支持独立保存登录状态、重启后尝试恢复、原设备账号迁移。设备验证由 QQ 决定。
 - 自动生成独立通信令牌、配置反向连接、回读设置并核验在线状态。仅支持个人 QQ，无官方机器人登录入口。
@@ -127,18 +130,23 @@
 |项目|支持范围|
 |---|---|
 |操作端|Windows Edge、Chrome，iPhone Safari、主屏幕入口|
-|服务端|Windows、Linux、Docker Compose，Python 3.11+|
+|服务端|Windows 10 / 11 x64 运行包内置 Python。通用版支持 Windows、Linux、Docker Compose，原生部署需 Python 3.11+|
 |前后端|Vue 3、TypeScript、Element Plus、FastAPI、WebSocket、APScheduler|
 |数据库|SQLite，支持 PostgreSQL|
-|QQ 协议|服务器扫码版需由部署人员提供获许可的本地 NapCat-Docker 镜像。外接版支持现有的 NapCatQQ 与电脑 QQ。扫码需兼容 WebUI，消息连接仅接受 NapCat.Onebot v11。第三方许可限制见[接口核实](docs/research.md)|
+|QQ 协议|Windows 本机扫码支持获许可的 NapCat Windows Node 包。服务器扫码版需由部署人员提供获许可的本地 NapCat-Docker 镜像。外接版支持现有的 NapCatQQ 与电脑 QQ。扫码需兼容 WebUI，消息连接仅接受 NapCat.Onebot v11。第三方许可限制见[接口核实](docs/research.md)|
 |联系权限|人工消息、定时通知、工作流回复、欢迎语和 AI 回复分别授权。群内定向 @ 同时校验群和成员权限|
 |项目许可|[MIT](LICENSE) · [第三方依赖声明](docs/THIRD-PARTY-NOTICES.txt)|
 
 ## 下载与文档
 
-[运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.3.0)
+|财宝 1.4.0|下载|文件校验|说明|
+|---|---|---|---|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip.sha256)|[服务器扫码与升级](docs/server-qq.md)|
 
-[服务器扫码版](docs/server-qq.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
+[版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.4.0)
+
+[Windows 本机版](docs/windows.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 
 [架构与数据结构](docs/architecture.md) · [开发与测试](docs/testing.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md)
 

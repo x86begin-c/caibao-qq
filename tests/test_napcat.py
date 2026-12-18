@@ -48,7 +48,11 @@ class LocalWebUI:
         }
 
     def handle(self, req):
-        assert req.url.host in ("127.0.0.1", "qq1", "qq2", "qq3") and req.url.port in (6099, 6100)
+        assert req.url.host in ("127.0.0.1", "qq1", "qq2", "qq3") and req.url.port in (
+            6099,
+            6100,
+            16609,
+        )
         assert not req.url.query and req.url.path.startswith("/api/")
         route = req.url.path[5:]
         self.calls.append(route)

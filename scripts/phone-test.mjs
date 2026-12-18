@@ -227,10 +227,30 @@ try {
   await phone.locator('.session-line').first().waitFor()
   await phone.getByRole('button', { name: '立即备份' }).waitFor()
   await phone.waitForLoadState('networkidle')
+  // A real session reply can arrive after iOS has already announced a lost connection.
+  await phone.route(
+    '**/api/session',
+    async (route) => {
+      const response = await route.fetch()
+      await phone.evaluate(() => window.dispatchEvent(new Event('offline')))
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await Promise.all([
+    phone.waitForResponse((r) => r.url().endsWith('/api/session') && r.status() === 200),
+    phone.evaluate(() => window.dispatchEvent(new Event('online'))),
+  ])
+  await wait(350)
+  assert.ok(
+    await phone.locator('.offline-banner').isVisible(),
+    'Stale replies must not clear offline status',
+  )
   await phone.context().setOffline(true)
   await phone.evaluate(() => window.dispatchEvent(new Event('offline')))
   await phone.locator('.offline-banner').waitFor()
   await wait(300)
+  assert.ok(await phone.locator('.offline-banner').isVisible())
   let reconnects = 0
   const onReconnect = (socket) => {
     if (socket.url().endsWith('/api/live')) reconnects++
