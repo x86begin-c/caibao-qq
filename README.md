@@ -6,6 +6,14 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.3.0
+
+**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.3.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.3.0)
+
+服务器个人 QQ 扫码登录、自动配对、消息连接核验、独立状态保存、重启后尝试恢复登录和旧账号迁移。
+
+服务器扫码版需要预先提供获许可的兼容 NapCat-Docker 本地镜像。财宝不附带第三方登录软件。Windows 用 `start-qq.cmd`，Linux 用 `sh start.sh qq`。已部署的服务器可在浏览器直接扫码。[服务器扫码版部署说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.3.0/docs/server-qq.md)
+
 ## 财宝 1.2.0
 
 **[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.2.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.2.0)
