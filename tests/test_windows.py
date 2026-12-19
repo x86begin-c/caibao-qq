@@ -489,3 +489,51 @@ def test_windows_setup_retains_progress_on_failure(tmp_path, monkeypatch, admin)
     finally:
         proceed.set()
         console.close()
+
+
+def test_managed_group_host_is_private_and_preserves_vendor_files(tmp_path, monkeypatch):
+    from scripts import windows_sources as sources
+
+    program = tmp_path / ("program-" + sources.WHALE.program)
+    program.mkdir()
+    (program / "index.js").write_text("unchanged", encoding="utf-8")
+    launches = []
+
+    class Group:
+        def attach(self, child):
+            pass
+
+        def close(self):
+            pass
+
+    def start(args, **kwargs):
+        launches.append((args, kwargs))
+        return SimpleNamespace(poll=lambda: None, wait=lambda timeout: None)
+
+    class Pipe:
+        def __init__(self, process):
+            self.process = process
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(desk.win, "ProcessGroup", Group)
+    monkeypatch.setattr(desk, "GroupPipe", Pipe)
+    monkeypatch.setattr(desk, "local_socket", lambda n: desk.contextlib.nullcontext())
+    monkeypatch.setattr(desk.subprocess, "CREATE_NO_WINDOW", 1, raising=False)
+    monkeypatch.setattr(desk.subprocess, "Popen", start)
+    console = desk.Desktop(tmp_path, 1, 3200, edition=sources.WHALE)
+    monkeypatch.setattr(hosted, "desktop", console.mode)
+    hosted.initialize()
+    console.start(program)
+    args, opts = launches[0]
+    assert args == [str(program / "node.exe"), str(desk.ROOT / "scripts/windows-groups.mjs")]
+    assert opts["stdin"] == opts["stdout"] == desk.subprocess.PIPE
+    assert opts["stderr"] == desk.subprocess.DEVNULL and opts["cwd"] == program
+    assert hosted.access(1) not in str(args) + str(opts["env"])
+    assert (program / "index.js").read_text("utf-8") == "unchanged"
+    assert not (console.mode.root / "qq1/work/plugins").exists()
+    channel = console.mode.groups[1]
+    assert channel.process == console.processes[1]
+    console.close()
+    assert channel.closed and not console.mode.groups

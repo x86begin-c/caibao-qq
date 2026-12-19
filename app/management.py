@@ -46,6 +46,11 @@ async def accounts(u=Depends(current)):
                 "connected": a.id in onebot.links,
                 "paired": binding is not None or local is not None,
                 "protocol": "icalingua" if local else "napcat",
+                "group_applications": "icalingua"
+                if local
+                else "napcat"
+                if binding and binding.configured
+                else "manual",
                 "qq_version": binding.qq_version if binding else "",
                 "personal_verified": bool(
                     (local or (binding and binding.configured))

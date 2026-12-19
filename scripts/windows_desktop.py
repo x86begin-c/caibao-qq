@@ -21,6 +21,7 @@ from scripts import windows_api as win
 from scripts import windows_qq as qq
 from scripts import windows_runtime as kit
 from scripts import windows_sources as sources
+from scripts.windows_groups import GroupPipe
 
 MISSING = "这台电脑还没有导入 QQ 运行环境。"
 ROOT = Path(__file__).resolve().parents[1]
@@ -239,6 +240,7 @@ class Desktop:
         self.home = home
         self.issues = {}
         self.processes = {}
+        self.channels = {}
         self.group = None
         self.setup_state = "available" if needs_install else "ready"
         self.setup_progress = None
@@ -254,6 +256,7 @@ class Desktop:
             username=edition.username if edition else "",
             component=f"QQ {edition.client} · {edition.label}" if edition else "",
             setup=self if needs_install else None,
+            groups=self.channels,
         )
 
     def request_setup(self):
@@ -379,18 +382,24 @@ class Desktop:
             try:
                 profile.mkdir(parents=True, exist_ok=True)
                 write_settings(work, port, hosted.access(slot), self.mode.username)
+                # Only use the Node host with our pinned, verified Windows bundles.
+                # An independently imported application keeps its own entry point.
+                managed = sources.identify(program) is not None
+                entry = ROOT / "scripts/windows-groups.mjs" if managed else program / "index.js"
                 child = subprocess.Popen(
-                    [str(program / "node.exe"), str(program / "index.js")],
+                    [str(program / "node.exe"), str(entry)],
                     cwd=program,
                     env=process_env(work, profile, port, program),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
+                    stdin=subprocess.PIPE if managed else subprocess.DEVNULL,
+                    stdout=subprocess.PIPE if managed else subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     close_fds=True,
                 )
                 try:
                     self.group.attach(child)
+                    if managed:
+                        self.channels[slot] = GroupPipe(child)
                 except BaseException:
                     child.terminate()
                     child.wait(timeout=5)
@@ -406,6 +415,9 @@ class Desktop:
         for process in self.processes.values():
             with contextlib.suppress(subprocess.TimeoutExpired, OSError):
                 process.wait(timeout=4)
+        for channel in self.channels.values():
+            channel.close()
+        self.channels.clear()
 
 
 def check_bridge():

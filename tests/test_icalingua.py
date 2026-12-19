@@ -614,3 +614,30 @@ def test_password_login_stages_new_profile_and_preserves_old_binding_on_error(de
     ok(c.post(f"/api/accounts/{aid}/connection/start"))
     eventually(lambda: ok(c.get("/api/accounts"))[0]["online"])
     assert not transport["local"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "phase", "outcomes"),
+    [
+        ("connected", "done", ["submitted", "submitted"]),
+        ("reject", "stopped", ["failed", "skipped"]),
+        ("disconnect", "stopped", ["uncertain", "skipped"]),
+    ],
+)
+def test_background_group_queue_with_local_sdk(admin, transport, mode, phase, outcomes):
+    transport["mode"] = mode
+    aid = login(admin)
+    ids = prepare(admin, aid)
+    path = f"/api/accounts/{aid}/requests/group-batch"
+    batch = ok(admin.post(path + "/check", json={"ids": ids}))
+    eventually(lambda: ok(admin.get(path))["phase"] == "ready")
+    current = ok(admin.get(path))
+    assert current["protocol"] == "icalingua"
+    assert all(not r.get("option") for r in current["items"])
+    assert not [n for n, p in transport["calls"] if n == "add_group"]
+    data = {"confirmed": True, "batch": batch["batch"], "items": [{"id": i} for i in ids]}
+    ok(admin.post(path + "/send", json=data))
+    eventually(lambda: ok(admin.get(path))["phase"] == phase)
+    assert [r["state"] for r in ok(admin.get(path))["items"]] == outcomes
+    assert admin.post(path + "/send", json=data).status_code == 409
+    assert [n for n, p in transport["calls"]].count("add_group") == (2 if phase == "done" else 1)

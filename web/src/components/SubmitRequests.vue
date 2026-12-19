@@ -1,26 +1,40 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { Send, ShieldCheck } from 'lucide-vue-next'
 import { api, base, canWrite, selected, state, UnconfirmedOperation, warn, type Row } from '../state'
 import BatchProgress from './BatchProgress.vue'
+import GroupDispatch from './GroupDispatch.vue'
+const nativeGroups = ref<InstanceType<typeof GroupDispatch>>()
 const emit = defineEmits<{ finished: [] }>()
 const progress = ref<InstanceType<typeof BatchProgress>>()
 const visible = ref(false),
   accepted = ref(false),
   working = ref(false)
 const rows = ref<Row[]>([])
-const friends = computed(() => rows.value[0]?.kind === 'add_friend')
-const label = (row: Row) =>
-  friends.value ? (row.name ? row.name + ' · ' : '') + 'QQ ' + row.qq : '群 ' + row.group
+const label = (row: Row) => (row.name ? row.name + ' · QQ ' + row.qq : 'QQ ' + row.qq)
 let aid = 0
 function open(items: Row[]) {
-  if (!items.length || working.value || selected.value?.protocol !== 'icalingua') return
+  if (
+    ['napcat', 'icalingua'].includes(selected.value?.group_applications) &&
+    items.length &&
+    items.every((t) => t.kind === 'join_group')
+  ) {
+    nativeGroups.value?.open(items)
+    return
+  }
+  if (
+    !items.length ||
+    !items.every((t) => t.kind === 'add_friend') ||
+    working.value ||
+    selected.value?.protocol !== 'icalingua'
+  )
+    return
   aid = state.aid
   rows.value = items.map((t) => ({ ...t }))
   accepted.value = false
   visible.value = true
 }
-defineExpose({ open })
+defineExpose({ open, resumeGroups: () => nativeGroups.value?.open() })
 async function send() {
   if (!accepted.value || working.value || aid !== state.aid || !canWrite.value) return
   if (selected.value?.protocol !== 'icalingua' || !selected.value?.online)
@@ -29,7 +43,7 @@ async function send() {
   working.value = true
   try {
     await progress.value?.run(
-      friends.value ? '提交好友申请' : '提交入群申请',
+      '提交好友申请',
       rows.value,
       label,
       async (t) => {
@@ -60,7 +74,7 @@ async function send() {
     width="490px"
     destroy-on-close
     :close-on-click-modal="false"
-    :title="friends ? '确认提交好友申请' : '确认提交入群申请'"
+    title="确认提交好友申请"
   >
     <div class="stack">
       <div class="between">
@@ -71,7 +85,7 @@ async function send() {
         <div v-for="r in rows" :key="r.id">
           <div class="between">
             <b class="clamp">{{ label(r) }}</b>
-            <small v-if="friends" class="muted">来自群 {{ r.group }}</small>
+            <small class="muted">来自群 {{ r.group }}</small>
           </div>
           <p class="break">{{ r.body || '未填写验证消息' }}</p>
         </div>
@@ -84,13 +98,7 @@ async function send() {
           条。遇到拒绝、限额或回执不明将停止后续提交。发出后无法从财宝撤回。
         </span>
       </div>
-      <el-checkbox v-model="accepted" class="consent">
-        {{
-          friends
-            ? '已核对名单，所选群友同意接收好友申请'
-            : '已核对群号和入群要求，确认本人申请加入这些群'
-        }}
-      </el-checkbox>
+      <el-checkbox v-model="accepted" class="consent">已核对名单，所选群友同意接收好友申请</el-checkbox>
       <p v-if="!selected?.online" class="note amber">账号离线，请先在账号管理中重新连接。</p>
     </div>
     <template #footer>
@@ -108,6 +116,7 @@ async function send() {
     </template>
   </el-dialog>
   <BatchProgress ref="progress" />
+  <GroupDispatch ref="nativeGroups" @finished="emit('finished')" />
 </template>
 <style scoped>
 .review-list {

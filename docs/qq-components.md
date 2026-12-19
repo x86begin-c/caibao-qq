@@ -4,7 +4,7 @@
 
 [财宝 Windows 版](windows.md) · [本机安装器](../scripts/windows_sources.py) · [扫码接口](research.md)
 
-财宝 1.8.3 的公开 Windows ZIP 包含管理后台、Python、Node.js、Icalingua++ 协议库和本机安装器。QQ 与 NapCat 由电脑上的用户确认后安装，也可选择已有的获许可安装。**离线指安装不需要联网，扫码和保持在线仍需访问 QQ 服务。** 这些程序可以读取本次 QQ 会话，请只在可信电脑上使用。不要把含第三方程序的整合包、登录文件或密钥发到公开仓库。
+财宝 1.8.4 的公开 Windows ZIP 包含管理后台、Python、Node.js、Icalingua++ 协议库和本机安装器。QQ 与 NapCat 由电脑上的用户确认后安装，也可选择已有的获许可安装。**离线指安装不需要联网，扫码和保持在线仍需访问 QQ 服务。** 这些程序可以读取本次 QQ 会话，请只在可信电脑上使用。不要把含第三方程序的整合包、登录文件或密钥发到公开仓库。
 
 ## 版本选择
 
@@ -20,6 +20,12 @@
 [另一份带 QQ 9.9.38-55539 的 4.18.43 适配包](https://github.com/myxxcd/NapCat/releases/tag/NapCat)声明内部核心仍为 4.18.42，需由 AstriaX 导入，同版本只支持一个实例，且关闭了 packetBackend。其入口依赖根目录下独立的 `napcat.mjs`。财宝按标准 Windows Node 结构导入，不会自动选用该包。仅有 Shell、Docker 文件或缺少独立 QQ 数据目录能力的旧版也不能单独导入。
 
 [WhaleLife QQ v0.31.0](https://github.com/iinukami/whalelife-plugin-qq/releases/tag/v0.31.0) 发行时间更晚，但[锁定文件](https://github.com/iinukami/whalelife-plugin-qq/blob/v0.31.0/engine.lock.json)仍指向 4.18.41，其桌面模式另需安装和登录 QQ。插件版本与协议核心版本分开计数。
+
+## 入群组件与兼容性
+
+Windows 1.8.4 增加 [财宝本机 QQ 启动入口](../scripts/windows-groups.mjs) 和 [私有管道](../scripts/windows_groups.py)。已核验的 Windows Node 程序仍用原始 `index.js` 启动扫码与 OneBot。启动器采用上游支持的单进程模式，每个 QQ 独立运行。群查询和提交通过同一 QQ 实例的客户端接口处理。不会复制登录态、修改原程序、改变插件准入规则或新增开放端口。
+
+默认 4.18.42 与所核对的 4.20.0、NapCat-M 4.18.45 都限制加载第三方插件，因此 Windows 端不依赖自定义 NapCat 插件。独立导入的未知运行环境继续保留原启动入口。已登录前不能确认群服务可用性，收到明确回执才记录为已受理。客户端接口属于非公开稳定契约，版本升级可能影响兼容性。详见[接口与验证记录](research.md#好友与群申请)。
 
 ## 下载核验
 

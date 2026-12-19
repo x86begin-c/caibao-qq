@@ -58,11 +58,15 @@ try {
     page.setDefaultTimeout(16000)
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('request', (r) => {
-      // The existing account card requests the public profile photo after pairing.
+      // Account and group rows use public profile photo URLs after pairing.
       // The isolated browser blocks the image below. Any other destination fails the test.
       if (
         !r.url().startsWith(local + '/') &&
-        !(r.resourceType() === 'image' && r.url() === 'https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100')
+        !(
+          r.resourceType() === 'image' &&
+          (r.url() === 'https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100' ||
+            /^https:\/\/p\.qlogo\.cn\/gh\/(2233445[5-8])\/\1\/100\/$/.test(r.url()))
+        )
       )
         errors.push('unexpected ' + r.resourceType() + ' origin: ' + new URL(r.url()).origin)
     })
@@ -190,6 +194,87 @@ try {
   await button(dialog(phone), '取消').click()
   await dialog(phone).waitFor({ state: 'hidden' })
   assert.equal((await api(phone, 'messages')).total, 0)
+  assert.equal(rows[0].group_applications, 'napcat')
+  const writes = async () => (await phone.request.get(login + '/test-applications')).json()
+  const groupPage = local + '/#/requests?tab=groups'
+  await phone.goto(groupPage)
+  const modal = phone.locator('.el-dialog.application-modal:visible')
+  const review = phone.getByRole('dialog', { name: '批量提交入群申请' })
+  await button(phone, '批量申请加群').tap()
+  await modal.getByLabel('批量群号').fill('22334455\n22334456\n22334457\n22334458\n22334455')
+  await button(modal, '预检名单').tap()
+  await button(modal, '检查入群要求（4）').tap()
+  await review.getByText('核对入群要求', { exact: true }).waitFor()
+  await review.getByText('该群人数已满', { exact: true }).waitFor()
+  assert.ok(await button(review, '确认提交（3）').isDisabled())
+  assert.deepEqual(await writes(), [])
+  await review.getByLabel('群 22334456 的入群答案').fill('小王子')
+  await review
+    .getByText('同城摄影交流', { exact: true })
+    .locator('xpath=ancestor::section')
+    .locator('label.el-checkbox')
+    .tap()
+  const send = button(review, '确认提交（2）')
+  assert.ok(await send.isEnabled())
+  assert.equal(await review.getByText('已在 QQ 提交').count(), 0)
+  assert.ok(
+    await review.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  )
+  await review.locator('.targets').evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await phone.screenshot({
+    path: resolve(results, (windows ? 'windows' : 'hosted') + '-group-review.png'),
+    scale: 'css',
+    animations: 'disabled',
+  })
+  await send.tap()
+  await button(review, '后台继续').tap()
+  await review.waitFor({ state: 'hidden' })
+  await phone.goto('about:blank')
+  for (let i = 0; i < 70 && (await writes()).length < 2; i++) await phone.waitForTimeout(150)
+  assert.deepEqual(await writes(), [
+    { group: '22334455', message: '' },
+    { group: '22334456', message: '小王子' },
+  ])
+  await phone.goto(groupPage)
+  await button(phone, '最近批次').tap()
+  await review.getByText('已受理 2 个', { exact: true }).waitFor()
+  await phone.screenshot({
+    path: resolve(results, (windows ? 'windows' : 'hosted') + '-group-result.png'),
+    scale: 'css',
+    animations: 'disabled',
+  })
+  await button(review, '完成').tap()
+  await review.waitFor({ state: 'hidden' })
+  const records = async () =>
+    (await api(phone, 'accounts/' + rows[0].id + '/requests?section=groups&status=pending')).items
+  const pending = await records()
+  assert.equal(pending.filter((t) => t.subtype === 'prepared').length, 2)
+  assert.equal(pending.filter((t) => t.subtype === 'submitted').length, 2)
+  // Simulate an operator returning to a saved list after upgrading.
+  await phone
+    .locator('.application-list, .request-list, main')
+    .first()
+    .getByText('本页可提交', { exact: true })
+    .first()
+    .tap()
+  await button(phone, '提交所选').tap()
+  await button(review, '确认提交（1）').waitFor()
+  assert.deepEqual(
+    (await writes()).map((w) => w.group),
+    ['22334455', '22334456'],
+  )
+  await button(review, '确认提交（1）').tap()
+  await review.getByText('已受理 1 个', { exact: true }).waitFor()
+  assert.deepEqual(
+    (await writes()).map((w) => w.group),
+    ['22334455', '22334456', '22334458'],
+  )
+  console.log('手机批量入群检查、逐群答案、跳过满群、关闭页面后后台执行、旧名单续提、回执分级通过')
   assert.deepEqual(errors, [])
   console.log(
     (windows ? 'Windows 本机' : '服务器') +

@@ -73,10 +73,20 @@ class Scan:
 
 
 scans: dict[str, Scan] = {}
+last_logout: dict[str, float] = {}
+
+
+async def wait_for_new_credential(base):
+    # NapCat 4.18 signs identical credentials within one second. Logout of a
+    # scan or previous check would otherwise also revoke a rapid next login.
+    delay = last_logout.get(base, 0) + 1.05 - asyncio.get_running_loop().time()
+    if delay > 0:
+        await asyncio.sleep(delay)
 
 
 async def revoke(client):
     # This endpoint revokes only the short-lived WebUI credential, never the QQ login.
+    last_logout[client.base] = asyncio.get_running_loop().time()
     with suppress(Problem, HTTPException, TimeoutError):
         async with asyncio.timeout(2):
             await client.request("auth/logout")

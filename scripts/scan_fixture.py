@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import socket
+import subprocess
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -12,6 +13,7 @@ from fastapi import FastAPI, Request
 
 from app import hosted
 from app.db import DATA, DB, NapCatBinding
+from scripts.windows_groups import GroupPipe
 
 QR = "https://txz.qq.com/p?k=INVALID-QR-ISOLATED-UI-TEST"
 SECRET = "browser-test-WebUI"
@@ -23,6 +25,10 @@ class LocalNapCat:
         self.target = f"ws://127.0.0.1:{port}"
         self.network = {"websocketClients": []}
         self.checks = None
+        self.writes = []
+        self.operations = set()
+        self.pipe = None
+        self.write_log = DATA / "browser-submissions.jsonl"
         self.server_mode = os.getenv("UI_TEST_HOSTED") == "1"
         self.automatic = ""
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -42,7 +48,15 @@ class LocalNapCat:
                 self.setup_progress = None
                 self.setup_download = None
                 self.requests = 0
-                self.ready = hosted.Windows(hosted.ROOT, 1, port, lambda _: "")
+                process = subprocess.Popen(
+                    ["node", "tests/napcat-group-peer.cjs", "--native", str(self.write_log)],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                )
+                self.pipe = GroupPipe(process)
+                self.ready = hosted.Windows(
+                    hosted.ROOT, 1, port, lambda _: "", groups={1: self.pipe}
+                )
                 hosted.desktop = hosted.Windows(
                     hosted.ROOT, 1, port, lambda _: "待确认", True, setup=self
                 )
@@ -80,6 +94,12 @@ class LocalNapCat:
                 self.checks = 0
                 return {"ok": True}
 
+            @self.web.get("/test-applications")
+            async def applications():
+                if self.pipe and self.write_log.exists():
+                    return [json.loads(s) for s in self.write_log.read_text("utf-8").splitlines()]
+                return self.writes
+
             @self.web.get("/test-result")
             async def result():
                 return {
@@ -103,6 +123,28 @@ class LocalNapCat:
             assert body.get("totpCode") == "084261"
             return {"Credential": CREDENTIAL}
         assert request.headers["authorization"] == "Bearer " + CREDENTIAL
+        if self.server_mode and path.startswith("Plugin/ext/napcat-plugin-caibao-groups/"):
+            assert not self.pipe, "The managed Windows flow must use the private client pipe"
+            route = path.rsplit("/", 1)[-1]
+            payload = await request.json()
+            assert route in ("inspect", "apply")
+            if route == "apply":
+                assert payload["confirmed"] is True and payload["operation"] not in self.operations
+                self.operations.add(payload["operation"])
+                await asyncio.sleep(0.85)
+            process = await asyncio.create_subprocess_exec(
+                "node",
+                "tests/napcat-group-peer.cjs",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+            )
+            stdout, _ = await process.communicate(
+                json.dumps({"route": route, "body": payload}).encode()
+            )
+            assert process.returncode == 0
+            output = json.loads(stdout)
+            self.writes.extend(output["writes"])
+            return output["data"]
         if path == "QQLogin/SetQuickLoginQQ":
             self.automatic = (await request.json())["uin"]
             return None
@@ -158,3 +200,6 @@ async def login_service(port):
     finally:
         server.should_exit = True
         await task
+        if service.pipe:
+            service.pipe.close()
+            service.pipe.process.wait(timeout=5)

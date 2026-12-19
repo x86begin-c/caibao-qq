@@ -192,7 +192,7 @@ try {
   assert.equal((await summary()).group_request, 1)
   assert.equal((await summary()).friend_request, 0)
   console.log('批量审批、网关超时防重、停止后续处理和排除入群邀请通过')
-  await button('批量申请加群').click()
+  await button('批量登记群号').click()
   await modal()
     .locator('input[type=file]')
     .setInputFiles({

@@ -150,11 +150,13 @@ defineExpose({ open })
         :direct="direct"
         :password="method === 'password'"
       />
-      <p class="switch-note" v-if="offerPassword">改用 NapCat 时，加好友和申请入群需在 QQ 内提交。</p>
+      <p class="switch-note" v-if="offerPassword">
+        改用 NapCat 后可批量申请入群，主动加好友仍需在 QQ 内提交。
+      </p>
       <div v-else-if="canSwitch" class="alternative">
         <h4>使用 NapCat 登录个人 QQ</h4>
         <p v-if="windowsSetup">财宝会在本机准备组件并自动配对。首次使用请在 Windows 窗口确认来源。</p>
-        <p>主动加好友和申请入群需在 QQ 内提交。已有账号切换前会再次确认。</p>
+        <p>可在财宝批量申请入群，主动加好友仍需在 QQ 内提交。已有账号切换前会再次确认。</p>
       </div>
     </section>
     <div v-else class="ica-center" aria-live="polite">

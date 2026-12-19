@@ -16,6 +16,10 @@ WINDOWS_PORTS = (16609, 16610, 16611)
 WINDOWS_ADDRESSES = tuple(f"http://127.0.0.1:{port}" for port in WINDOWS_PORTS)
 
 
+class GroupConnection(Protocol):
+    async def request(self, action, packet, verify, timeout) -> dict: ...
+
+
 class NativeSetup(Protocol):
     setup_state: str
     setup_progress: int | None
@@ -36,6 +40,7 @@ class Windows:
     username: str = ""
     component: str = ""
     setup: NativeSetup | None = None
+    groups: dict[int, GroupConnection] | None = None
 
 
 desktop: Windows | None = None

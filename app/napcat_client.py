@@ -110,9 +110,9 @@ def object_data(value):
     return value
 
 
-def connection():
+def connection(timeout=5):
     # Don't inherit workstation proxy settings or follow redirects with WebUI credentials.
-    return httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=5)
+    return httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout)
 
 
 @dataclass
@@ -120,12 +120,13 @@ class WebUI:
     base: str
     credential: str = ""
 
-    async def request(self, route, body=None, *, read=False):
+    async def request(self, route, body=None, *, read=False, timeout=None):
         headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
         if self.credential:
             headers["Authorization"] = "Bearer " + self.credential
         try:
-            async with asyncio.timeout(9), connection() as client:
+            transport = connection(timeout) if timeout else connection()
+            async with asyncio.timeout(timeout or 9), transport as client:
                 async with client.stream(
                     "GET" if read else "POST",
                     self.base + "/api/" + route,
@@ -217,7 +218,7 @@ class WebUI:
             await self.request("QQLogin/SetQuickLoginQQ", {"uin": wanted})
             require(await self.request(route) == wanted, "未能确认重启后的恢复设置。")
 
-    async def personal(self):
+    async def identity(self):
         data = object_data(await self.request("QQLogin/GetQQLoginInfo"))
         qq = str(data.get("uin", ""))
         require(
@@ -226,6 +227,10 @@ class WebUI:
             and not {"app_id", "appid", "openid", "open_id", "user_openid"}.intersection(data),
             "没有获得在线的个人 QQ 号，已停止接入。请在电脑 QQ 客户端确认登录。",
         )
+        return qq, data
+
+    async def personal(self):
+        qq, data = await self.identity()
         version = await self.request("base/QQVersion", read=True)
         require(
             isinstance(version, str)

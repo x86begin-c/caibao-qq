@@ -250,7 +250,11 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
   >
     <template v-if="current">
       <p v-if="['invite', 'favorite'].includes(current.kind)" class="note amber">
-        OneBot 11 未提供主动加群或邀请接口。请先在 QQ 客户端确认对方授权并操作，再登记实际结果。
+        {{
+          current.kind === 'favorite'
+            ? '此处只登记收藏结果。需要申请入群，请前往申请中心批量提交。'
+            : '邀请他人入群请先确认对方授权，在 QQ 操作后登记实际结果。'
+        }}
       </p>
       <p v-else-if="['friend_request', 'group_request'].includes(current.kind)" class="note">
         将向 QQ 协议端提交{{ current.approve ? '同意' : '拒绝' }}请求。申请通过后仍需单独登记联系授权。

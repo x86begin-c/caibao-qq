@@ -367,7 +367,7 @@ def batch_rows(db, a, data, members, actor):
             row["reason"] = "当前群成员名单内未找到"
         elif len(text) > 100:
             row["reason"] = "替换后的验证消息超过 100 字"
-        elif direct and len(text.encode()) > 255:
+        elif (direct or not friends) and len(text.encode()) > 255:
             row["reason"] = "验证消息超过 255 个 UTF-8 字节，请缩短"
         elif not data.preview:
             if friends and not c:

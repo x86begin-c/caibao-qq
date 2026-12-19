@@ -28,7 +28,9 @@ class Submit(Form):
 def eligible(db, aid, tid):
     a = one(db, Account, aid)
     require(
-        db.get(IcalinguaBinding, aid), "此操作仅支持 Icalingua++ 账号，NapCat 请在 QQ 内提交。", 409
+        db.get(IcalinguaBinding, aid),
+        "此接口仅支持 Icalingua++ 账号。NapCat 入群请在申请中心核对群要求，添加好友需在 QQ 提交。",
+        409,
     )
     t = db.get(Ticket, tid)
     require(
@@ -72,9 +74,7 @@ def eligible(db, aid, tid):
     return a, t, peer
 
 
-def claim(db, a, t, actor):
-    target = t.qq if t.kind == "add_friend" else t.group
-    policy = Policy(**a.policy)
+def capacity(db, a, policy):
     attempts = select(func.count(RequestAttempt.ticket)).filter_by(account=a.id)
     cutoff = now()
     require(
@@ -82,19 +82,37 @@ def claim(db, a, t, actor):
         "已达到账号每日申请限额。",
         429,
     )
+    first = db.scalar(
+        select(RequestAttempt.created)
+        .filter_by(account=a.id)
+        .where(RequestAttempt.created > cutoff - 60)
+        .order_by(RequestAttempt.created.desc())
+        .offset(policy.per_minute - 1)
+        .limit(1)
+    )
+    return max(0, first + 60 - cutoff) if first is not None else 0
+
+
+def claim(db, a, t, actor, *, queue=False):
+    target = t.qq if t.kind == "add_friend" else t.group
+    policy = Policy(**a.policy)
+    delay = capacity(db, a, policy)
+    if delay and queue:
+        return delay
     require(
-        db.scalar(attempts.where(RequestAttempt.created > cutoff - 60)) < policy.per_minute,
+        not delay,
         "已达到账号每分钟申请限额。未提交项保留在待提交列表。",
         429,
     )
     duplicate = db.scalar(
-        attempts.filter_by(kind=t.kind, target=target).where(
-            RequestAttempt.created > cutoff - policy.dedup_seconds
-        )
+        select(RequestAttempt.ticket)
+        .filter_by(account=a.id, kind=t.kind, target=target)
+        .where(RequestAttempt.created > now() - policy.dedup_seconds)
     )
-    require(not duplicate, "近期已有相同申请，请先核实上一条结果。", 409)
+    require(duplicate is None, "近期已有相同申请，请先核实上一条结果。", 409)
     db.add(RequestAttempt(ticket=t.id, account=a.id, kind=t.kind, target=target, actor=actor))
     t.actor, t.subtype, t.result = actor, "sending", "已确认申请范围，正在等待 QQ 回执"
+    return 0
 
 
 def finish(aid, tid, state, reason, actor):
@@ -134,7 +152,7 @@ async def submit_one(aid, tid, actor):
         if t.kind == "add_friend":
             params["user_id"] = int(t.qq)
         try:
-            # The active actions are available only on the local SDK transport.
+            # This route handles the local SDK. NapCat has a separate, checked group flow.
             await peer.rpc("add_friend" if t.kind == "add_friend" else "add_group", **params)
         except asyncio.CancelledError:
             finish(aid, tid, "uncertain", UNCERTAIN, actor)

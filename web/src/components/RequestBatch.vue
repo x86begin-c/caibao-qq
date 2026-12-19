@@ -16,7 +16,8 @@ import {
 import SubmitRequests from './SubmitRequests.vue'
 import { api, base, fileText, ok, state, selected, warn, type Row } from '../state'
 const router = useRouter()
-const direct = computed(() => selected.value?.protocol === 'icalingua')
+const nativeGroups = computed(() => !friends.value && selected.value?.group_applications === 'napcat')
+const direct = computed(() => selected.value?.protocol === 'icalingua' || nativeGroups.value)
 const submit = ref<InstanceType<typeof SubmitRequests>>()
 function openSubmit() {
   const entries = (result.value?.items || [])
@@ -154,7 +155,7 @@ function visit() {
     v-model="visible"
     width="580px"
     class="application-modal"
-    :title="friends ? '批量添加群好友' : '批量申请加群'"
+    :title="friends ? '批量添加群好友' : direct ? '批量申请加群' : '批量登记群号'"
     append-to-body
     destroy-on-close
     :show-close="!busy"
@@ -231,7 +232,7 @@ function visit() {
             v-model="verification"
             :rows="2"
             type="textarea"
-            placeholder="填写身份和申请原因，提交时可单独复制"
+            :placeholder="direct ? '填写身份和申请原因' : '填写身份和申请原因，提交时可单独复制'"
             maxlength="100"
             show-word-limit
             :disabled="busy"
@@ -281,8 +282,15 @@ function visit() {
       <div v-if="direct" class="handoff">
         <Users :size="17" />
         <div>
-          <b>Icalingua++ · QQ {{ selected?.qq }}</b>
-          <p>
+          <b>{{ nativeGroups ? '个人 QQ' : 'Icalingua++ · QQ' }} {{ selected?.qq }}</b>
+          <p v-if="nativeGroups">
+            {{
+              selected?.online
+                ? '财宝会读取每个群的入群要求。核对并确认后，由当前 QQ 逐条提交。'
+                : '账号离线，可以先保存群号，上线后在申请中心提交。'
+            }}
+          </p>
+          <p v-else>
             预检和保存不会发送申请。确认后逐条提交，以{{ friends ? '好友' : '群组' }}名单核验结果。{{
               selected?.online ? '' : '账号离线，可先保存名单。'
             }}
@@ -292,11 +300,11 @@ function visit() {
       <div v-else class="handoff">
         <Users :size="17" />
         <div>
-          <b>需在 QQ 客户端提交</b>
-          <p>
-            当前协议无法主动发送申请。{{
-              friends ? '请打开来源群的成员名片，逐人提交。' : '请在 QQ 搜索群号，逐群提交。'
-            }}收到{{ friends ? '好友' : '本人入群' }}通知或同步名单后，财宝会自动核验结果。
+          <b v-if="!friends">当前连接仅支持登记群号</b>
+          <p v-if="!friends">请用财宝的「扫码登录个人 QQ」完成配对。已有名单可在申请中心勾选后提交。</p>
+          <b v-if="friends">需在 QQ 客户端提交</b>
+          <p v-if="friends">
+            请在来源群的成员名片提交好友申请。收到好友通知或同步名单后，财宝会自动核验结果。
           </p>
         </div>
       </div>
@@ -337,7 +345,7 @@ function visit() {
           :disabled="!result?.count || !selected?.online || busy"
           @click="step === 1 ? check(false, true) : openSubmit()"
         >
-          继续提交（{{ result?.count }}）
+          {{ nativeGroups ? '检查入群要求' : '继续提交' }}（{{ result?.count }}）
         </el-button>
       </div>
     </template>

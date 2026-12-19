@@ -51,6 +51,7 @@ services:
     networks: [qq1_private]
     volumes:
       - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - ./scripts/napcat-groups.mjs:/run/caibao-groups.mjs:ro
       - qq1_pair:/run/caibao-slot:ro
       - qq1_session:/app/.config/QQ
       - qq1_config:/app/napcat/config
@@ -61,6 +62,7 @@ services:
     networks: [qq2_private]
     volumes:
       - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - ./scripts/napcat-groups.mjs:/run/caibao-groups.mjs:ro
       - qq2_pair:/run/caibao-slot:ro
       - qq2_session:/app/.config/QQ
       - qq2_config:/app/napcat/config
@@ -71,6 +73,7 @@ services:
     networks: [qq3_private]
     volumes:
       - ./scripts/qq-entrypoint.sh:/run/caibao-entrypoint.sh:ro
+      - ./scripts/napcat-groups.mjs:/run/caibao-groups.mjs:ro
       - qq3_pair:/run/caibao-slot:ro
       - qq3_session:/app/.config/QQ
       - qq3_config:/app/napcat/config

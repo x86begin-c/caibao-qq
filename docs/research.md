@@ -46,10 +46,17 @@
 * OneBot 端启用反向 Universal WebSocket、JSON 数组消息、独立 Bearer Token，绑定预期 QQ。通过 get_login_info 核验身份、get_status 确认在线、get_version_info 记录实际报告版本。未知状态不算在线。通过 get_friend_list、get_group_list 拉取名单。get_group_member_list 只按需读取。get_group_member_info 核实群管理员角色或目标群成员身份。
 * request 事件携带 flag，用 set_friend_add_request(flag, approve) 及 set_group_add_request(flag, sub_type, approve) 处理。好友申请按管理员设置的关键词、完整匹配或全部通过策略处理，可配置排除词和每日上限。群 add 仅在有管理权、已授权且明确开启、关键词匹配时自动同意。invite 表示邀请登录号入群，必须人工处理。friend_add、group_increase 通知触发欢迎逻辑。
 * send_private_msg(user_id,message)、send_group_msg(group_id,message) 仅发送数组段 text、image 或 at，图片使用 base64://。链接、活动和商品是文本内容。群友定向使用群内 @，对方和群均须授权。私信不会因群成员身份自动开放。成功要求实际 message_id 回执。拒绝、超时、权限不足按实际结果记录，不伪造送达或已读。
-* OneBot 11 没有标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。扫码由上述独立的 NapCat WebUI 提供。QQ 登录凭证由 QQ 客户端管理，相关二次验证需本人完成。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示名称首字或号码末两位。
+* OneBot 11 没有标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。扫码由上述独立的 NapCat WebUI 提供。QQ 登录凭证由 QQ 客户端管理，相关二次验证需本人完成。邀请他人入群由人工工单跟踪。本人申请入群使用下文的客户端通道，普通 OneBot 连接只登记和核验。头像来自腾讯公开 CDN，网络不可达时显示名称首字或号码末两位。
 * 没有 aizc.club 的接口合同，不向猜测的路径发请求。只有管理员明确配置的适配器地址才能调用。Claude、Gemini 等需服务商或网关支持 OpenAI Chat Completions。实际可用模型、平台权限和协议端兼容性需在相应环境验证。
 
 ### 好友与群申请
+
+**1.8.4 增加后台入群批次。** 2026-12-19 核对[Windows 组件与摘要](qq-components.md#下载核验)，检查 QQ 9.9.31-49738 提供的 `getGroupService`、`getSearchService`、`getGroupList`、`searchGroup`、监听器注册方法及 `reqToJoinGroup`。4.18.42 的插件加载器会拒绝未列入名单的插件，4.20.0、NapCat-M 4.18.45 的代码也有此限制。Windows 托管进程通过独立的财宝入口运行原有 QQ 启动脚本，直接调用客户端的群服务。没有改写发行包、替换插件身份或虚构 OneBot 动作。
+
+- 查询依据包括 [QQ 搜索回调结构](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/listeners/NodeIKernelSearchListener.ts) 及 4.18.42 发行包的 `GroupApi`。外层和 `searchGroupInfo` 均可能带群号，需要同时核对，问题和入群条件在内层。验证授权字段、上游原始错误、参考答案不传给网页。
+- [客户端类型声明](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelGroupService.d.ts#L2811-L2822) 与 [另一份声明](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/services/NodeIKernelGroupService.ts#L264) 的参数数量存在差异。对照[公开调用示例一](https://github.com/dengyie/web-qq/blob/e4ef409bbbd20b0b16112f8a2d986942d76ef48f/napcat/plugins/napcat-plugin-joiner/index.mjs#L556-L629)和[示例二](https://github.com/gl813788-byte/codex-qq-bot/blob/a9cd7d17d61d2d2fe0d9cb7b9b49c3eddb91dd1d/modules/napcat-social-bridge/index.mjs#L596-L625)核对数据契约。只有明确的同步参数数量错误才允许改变调用签名，超时、异步失败或不明确回执不重试。返回 1 可能表示待审批，也可能是一般失败，缺少明确的待审信息时保留为待核实。
+- [后台队列](../app/group_batches.py)绑定已认证的登录会话、在线 QQ、配对位置及连接，逐条核对群号、入群问题和原验证消息。Windows 通道在发出前通过已认证的 `QQLogin/GetQQLoginInfo` 再验当前 QQ。财宝的提交记录先落库，进程中断不会重放。每个群单独输入的答案仅用于当次调用，不写入数据库或日志。
+- 在隔离环境使用随包 Windows Python 与 Node 启动原始 NapCat 4.18.42，完成本机 WebUI 认证、登录状态读取、身份拒绝及注销测试。浏览器、队列、申请回执和群通知采用隔离测试端验证。未使用真实登录凭据或向外部群提交，真实账号风控、客户端版本和群审批以实机回执为准。
 
 **1.8.2 增加 Icalingua++ Windows 本机密码登录。** 核对 [1.26.34 登录入口](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L391-L410) 和[登录路径选择](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/wtlogin/login-password.js#L90-L108)，传入 SDK 接受的密码摘要后可以单独走 NT 密码登录。未提供密码且没有有效会话时才取码。`ICA-NO-IMAGE` 源自[上游的取码失败分支](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/wtlogin/login-qrcode.js#L125-L157)，该分支无法区分服务端状态非零或响应缺少图片，不能据此推断具体账号被限制。设备验证处理范围见 [Windows 登录](icalingua.md#windows-本机密码登录)。没有使用真实账号登录，不能保证服务端接受。
 
@@ -64,7 +71,7 @@
 |收到好友申请|在 `request.friend` 事件取得的 `flag` 上调用 `set_friend_add_request`。规则与名单都通过才允许自动同意|
 |收到群申请|用 `get_group_member_info` 实时核验管理角色，再使用申请原始 `flag` 和 `sub_type=add` 调用 `set_group_add_request`。`invite` 只接受单独人工操作|
 |群内选择好友|用 `get_group_member_list` 获取有权查看的名单，选人后预检并在登记时再次核实。由本人在 QQ 群名片提交，`friend_add` 或 `get_friend_list` 核验|
-|申请加群|批量导入、预检和跟进在管理端完成。本人在 QQ 搜索群号并提交。仅本人 `group_increase` 通知或 `get_group_list` 返回的真实成员关系可核验|
+|申请加群|Windows 托管 QQ 在财宝确认后由后台申请。兼容扩展走认证路由。普通 OneBot 无主动申请方法。仅本人 `group_increase` 通知或 `get_group_list` 返回的真实成员关系可核验|
 |处理超时|未确认的审批进入待核实状态，人工核实只保存结果，不重发旧凭据|
 
 ### 群成员添加好友与群发

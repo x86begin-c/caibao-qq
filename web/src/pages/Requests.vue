@@ -110,7 +110,13 @@ const filterHint = computed(() =>
     .filter(Boolean)
     .join(' · '),
 )
-const direct = computed(() => !review.value && selected.value?.protocol === 'icalingua')
+const nativeGroups = computed(
+  () => tab.value === 'groups' && ['napcat', 'icalingua'].includes(selected.value?.group_applications),
+)
+const activeBatch = ref('')
+const direct = computed(
+  () => !review.value && (selected.value?.protocol === 'icalingua' || nativeGroups.value),
+)
 const limit = computed(() => (direct.value ? 100 : 50))
 const bulk = computed(
   () =>
@@ -167,7 +173,7 @@ async function load() {
   const id = ++sequence
   loading.value = true
   try {
-    const [d, s] = await Promise.all([
+    const [d, s, batchState] = await Promise.all([
       tab.value === 'rules'
         ? Promise.resolve({ total: 0, items: [] })
         : api(
@@ -181,10 +187,14 @@ async function load() {
               }),
           ),
       api('/requests/summary' + query({ aid })),
+      nativeGroups.value && canWrite.value
+        ? api(endpoint + '/group-batch', 'GET', undefined, true).catch(() => null)
+        : null,
     ])
     if (id !== sequence || !valid()) return
     failed.value = false
     summary.value = s
+    activeBatch.value = batchState?.phase || ''
     if (page.value > 1 && !d.items.length) {
       page.value = Math.max(1, Math.ceil(d.total / 20))
       return
@@ -410,6 +420,14 @@ async function reconcile() {
     load()
   }
 }
+function startGroups() {
+  if (nativeGroups.value && ['checking', 'sending'].includes(activeBatch.value)) {
+    submit.value?.resumeGroups()
+    return
+  }
+  if (tab.value !== 'groups' || status.value !== 'pending') navigate('groups')
+  batch.value?.show()
+}
 function startBulk() {
   if (route.query.start === 'groups') batch.value?.show()
   if (route.query.start === 'friends') members.value?.show(undefined, true)
@@ -437,7 +455,9 @@ function viewRules() {
     :note="'当前账号 · ' + nameOf(selected) + '  ' + (selected?.qq || '')"
   >
     <template v-if="canWrite">
-      <el-button :icon="UsersRound" :disabled="busy" @click="batch?.show()">批量申请加群</el-button>
+      <el-button :icon="UsersRound" :disabled="busy" @click="startGroups">
+        {{ selected?.group_applications === 'manual' ? '批量登记群号' : '批量申请加群' }}
+      </el-button>
       <el-button
         type="primary"
         :icon="UserRoundPlus"
@@ -470,9 +490,18 @@ function viewRules() {
     <div class="inbox-strip" v-if="!review">
       <span class="strip-icon"><ListChecks :size="22" /></span>
       <div class="flex">
-        <b v-if="direct">Icalingua++ · {{ friends ? '添加群友' : '申请入群' }}</b>
-        <b v-else>在 QQ {{ friends ? '群成员名片中添加好友' : '中搜索群号并提交申请' }}</b>
-        <p>
+        <b v-if="nativeGroups">
+          {{ selected?.protocol === 'icalingua' ? 'Icalingua++' : '个人 QQ' }} · 批量申请入群
+        </b>
+        <b v-else-if="direct">Icalingua++ · {{ friends ? '添加群友' : '申请入群' }}</b>
+        <b v-else>{{ friends ? '在 QQ 群成员名片中添加好友' : '仅连接了 OneBot，当前可登记群号' }}</b>
+        <p v-if="nativeGroups">
+          勾选群号并确认后，财宝会在后台逐条提交。收到入群通知或同步群名单后自动核验。
+        </p>
+        <p v-else-if="!direct && !friends">
+          用财宝扫码配对个人 QQ 后，可勾选已有群号并直接提交。无需重新录入。
+        </p>
+        <p v-else>
           {{ direct ? '勾选待提交记录，确认后逐条发送。等待' : '登记后等待'
           }}{{ friends ? '新增好友' : '本人入群' }}通知，也可主动同步核验。{{
             friends ? '好友通过后仍需单独确认私聊许可。' : ''
@@ -480,6 +509,22 @@ function viewRules() {
         </p>
       </div>
       <div class="actions" v-if="canWrite">
+        <el-button
+          v-if="!direct && !friends && isAdmin"
+          type="primary"
+          @click="router.push('/accounts?new=1')"
+        >
+          扫码配对
+        </el-button>
+        <el-button v-if="nativeGroups && activeBatch" :icon="ListChecks" @click="submit?.resumeGroups()">
+          {{
+            ['checking', 'sending'].includes(activeBatch)
+              ? '查看进度'
+              : activeBatch === 'ready'
+                ? '继续核对'
+                : '最近批次'
+          }}
+        </el-button>
         <el-button :icon="RefreshCw" :loading="busy" @click="sync">同步核验</el-button>
         <el-button
           v-if="prepared.length && !direct"

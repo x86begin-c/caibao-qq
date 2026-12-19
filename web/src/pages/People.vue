@@ -535,8 +535,8 @@ function chat(c: Row) {
     <Pager v-model="page" :total="data.total" />
   </section>
   <div class="note" style="margin-top: 16px" v-if="group">
-    已授权为群白名单，拒绝联系为黑名单。群内自动发送还需开启自动化。邀请他人需在 QQ 内操作。Icalingua++
-    可在申请中心提交入群申请，NapCat 需在 QQ 内提交。
+    已授权为群白名单，拒绝联系为黑名单。群内自动发送还需开启自动化。邀请他人需在 QQ
+    内操作。用财宝扫码登录后，可在申请中心勾选群号，核对入群要求并提交。
     <button class="text-link" @click="tickets('invite')">查看邀请记录</button>
   </div>
   <div class="note" style="margin-top: 16px" v-else>

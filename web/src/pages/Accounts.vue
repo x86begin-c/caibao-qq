@@ -382,7 +382,7 @@ function openLogin() {
     <p class="note account-tips">
       <Info :size="16" />
       <span>
-        扫码登录默认使用 NapCat。需要从财宝提交群友或入群申请，可选择 Icalingua++
+        扫码登录默认使用 NapCat，配对后可在申请中心批量申请入群。要提交群友添加申请，可选择 Icalingua++
         登录。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
       </span>
     </p>
