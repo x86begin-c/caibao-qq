@@ -418,6 +418,13 @@ function startBulk() {
 onMounted(() => {
   if (canWrite.value) startBulk()
 })
+watch(
+  () => route.query.start,
+  () => {
+    if (route.path === '/requests' && canWrite.value) startBulk()
+  },
+  { flush: 'post' },
+)
 function viewRules() {
   navigate('rules')
 }

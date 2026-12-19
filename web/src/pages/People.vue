@@ -3,9 +3,11 @@ import { ref, watch, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   RefreshCw,
+  Ellipsis,
   Plus,
   Search,
   ClipboardList,
+  Tags,
   Download,
   Upload,
   CalendarPlus,
@@ -42,6 +44,8 @@ import {
   confirm,
   type Row,
 } from '../state'
+import DirectorySegments from '../components/DirectorySegments.vue'
+import OrganizeContacts from '../components/OrganizeContacts.vue'
 import GroupFriends from '../components/GroupFriends.vue'
 const groupFriends = ref<InstanceType<typeof GroupFriends>>()
 const compact = compactScreen()
@@ -56,22 +60,41 @@ const note = group
   : crm
     ? '管理客户来源、跟进进度、联系授权与成交状态。'
     : '同步当前账号的 QQ 好友，管理分类和联系授权。'
-const q = ref(''),
+const q = ref(typeof route.query.q === 'string' ? route.query.q.slice(0, 100) : ''),
   consent = ref(''),
   category = ref(''),
   stage = ref(''),
   page = ref(1),
   data = ref<Row>({ items: [], total: 0 })
 const expanded = ref(false)
+const selecting = ref(false),
+  selection = ref<Row[]>([])
+const segment = computed({
+  get: () => (crm ? stage.value : consent.value),
+  set: (value: string) => {
+    if (crm) stage.value = value
+    else consent.value = value
+  },
+})
+function checked(c: Row) {
+  return selection.value.some((v) => v.id === c.id)
+}
+function toggle(c: Row) {
+  if (checked(c)) selection.value = selection.value.filter((v) => v.id !== c.id)
+  else if (selection.value.length < 200) selection.value.push(c)
+  else warn('单次最多选择 200 条')
+}
 const filterCount = computed(
   () => [consent.value, stage.value, category.value.trim()].filter(Boolean).length,
 )
-onMounted(() => {
-  if (group && canWrite.value && route.query.members === '1') {
+watch(() => route.query.members, openMembers, { flush: 'post' })
+onMounted(openMembers)
+function openMembers() {
+  if (group && route.path === '/groups' && canWrite.value && route.query.members === '1') {
     groupFriends.value?.show()
     router.replace('/groups')
   }
-})
+}
 function reset() {
   q.value = category.value = consent.value = stage.value = ''
   filter()
@@ -90,23 +113,38 @@ const form = ref<Row>({}),
 const records = ref<Row>({ items: [], total: 0 }),
   historyPage = ref(1),
   act = ref<Row>({})
+const loading = ref(true),
+  failed = ref(false)
 let sequence = 0
 async function load() {
   const seq = ++sequence
-  const result = await api(
-    base() +
-      '/contacts' +
-      query({
-        kind,
-        listed: !crm,
-        q: q.value,
-        category: category.value,
-        stage: stage.value,
-        consent: consent.value,
-        page: page.value,
-      }),
-  )
-  if (seq === sequence) data.value = result
+  loading.value = true
+  try {
+    const result = await api(
+      base() +
+        '/contacts' +
+        query({
+          kind,
+          listed: !crm,
+          q: q.value,
+          category: category.value,
+          stage: stage.value,
+          consent: consent.value,
+          page: page.value,
+        }),
+    )
+    if (seq !== sequence) return
+    if (page.value > 1 && !result.items.length) {
+      page.value = Math.max(1, Math.ceil(result.total / 20))
+      return
+    }
+    data.value = result
+    failed.value = false
+  } catch {
+    if (seq === sequence) failed.value = true
+  } finally {
+    if (seq === sequence) loading.value = false
+  }
 }
 listen(['contacts'], load)
 watch(page, load)
@@ -220,7 +258,7 @@ async function importCsv(e: Event) {
   load()
 }
 function chat(c: Row) {
-  router.push({ path: '/messages', query: { kind, target: c.qq } })
+  router.push({ path: '/messages', query: { talk: kind + '/' + c.qq, aid: state.aid } })
 }
 </script>
 <template>
@@ -251,6 +289,7 @@ function chat(c: Row) {
       </el-button>
     </template>
   </Heading>
+  <DirectorySegments v-model="segment" :crm="crm" :kind="kind" :label="label" />
   <section class="panel directory">
     <div class="toolbar">
       <div class="actions finder">
@@ -278,6 +317,20 @@ function chat(c: Row) {
         </el-button>
       </div>
       <div class="shortcuts">
+        <button
+          v-if="canWrite"
+          class="organize-toggle"
+          :aria-pressed="selecting"
+          @click="
+            () => {
+              selecting = !selecting
+              selection = []
+            }
+          "
+        >
+          <Tags />
+          批量整理
+        </button>
         <template v-if="!crm">
           <button
             @click="
@@ -290,10 +343,6 @@ function chat(c: Row) {
             <UserCheck />
             {{ group ? '入群审核' : '好友申请' }}
           </button>
-          <button @click="tickets('add_friend')">
-            <History />
-            群好友添加记录
-          </button>
           <button v-if="group && canWrite" @click="router.push('/requests?tab=groups&start=groups')">
             <UsersRound />
             批量加群
@@ -302,18 +351,34 @@ function chat(c: Row) {
             <UserRoundPlus />
             批量添加好友
           </button>
-          <button v-if="isAdmin" @click="router.push('/requests?tab=rules')">
-            <SlidersHorizontal />
-            自动规则
-          </button>
-          <button v-if="group && canWrite" @click="action('favorite')">
-            <Star />
-            收藏群号
-          </button>
-          <button v-if="group" @click="tickets('favorite')">
-            <Bookmark />
-            收藏与加群
-          </button>
+
+          <el-dropdown trigger="click" placement="bottom-end">
+            <button class="more">
+              <Ellipsis />
+              更多
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item :icon="History" @click="tickets('add_friend')">
+                  群好友添加记录
+                </el-dropdown-item>
+                <el-dropdown-item v-if="group && canWrite" :icon="Star" @click="action('favorite')">
+                  收藏群号
+                </el-dropdown-item>
+                <el-dropdown-item v-if="group" :icon="Bookmark" @click="tickets('favorite')">
+                  收藏与加群
+                </el-dropdown-item>
+                <el-dropdown-item
+                  v-if="isAdmin"
+                  divided
+                  :icon="SlidersHorizontal"
+                  @click="router.push('/requests?tab=rules')"
+                >
+                  自动规则
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
         <button v-else @click="tickets('follow')">
           <ClipboardList />
@@ -340,8 +405,24 @@ function chat(c: Row) {
         <el-button :icon="X" @click="reset">重置</el-button>
       </div>
     </el-collapse-transition>
+    <OrganizeContacts
+      v-if="canWrite && selecting"
+      v-model="selection"
+      v-model:enabled="selecting"
+      :label="label"
+      :rows="data.items"
+      :kind="kind"
+      :crm="crm"
+      @done="load"
+    />
+    <div class="pad" v-if="loading && !data.items.length" role="status" aria-label="正在加载名单">
+      <el-skeleton animated :rows="4" />
+    </div>
+    <Empty v-else-if="failed" title="名单加载失败" note="检查服务连接后重试，已选记录会保留。">
+      <el-button :icon="RefreshCw" @click="load">重新加载</el-button>
+    </Empty>
     <Empty
-      v-if="!data.items.length"
+      v-else-if="!data.items.length"
       :icon="filterCount || q ? Search : UserRoundPlus"
       :title="filterCount || q ? '没有匹配的' + label : '暂无' + label"
       :note="
@@ -358,13 +439,19 @@ function chat(c: Row) {
       <article class="narrow-row" v-for="c in data.items" :key="c.id">
         <div class="between">
           <div class="cell-person">
+            <el-checkbox
+              v-if="selecting"
+              :model-value="checked(c)"
+              :aria-label="'选择 ' + c.qq"
+              @change="toggle(c)"
+            />
             <Face :qq="c.qq" :group="group" :name="nameOf(c)" />
             <div class="flex">
               <b class="clamp">{{ nameOf(c) }}</b>
               <p>{{ c.qq }}</p>
             </div>
           </div>
-          <Badge :value="c.consent" />
+          <Badge :value="c.consent" :label="consents[c.consent]" />
         </div>
         <div class="about inline">
           <span>{{ c.category || '未分组' }}</span>
@@ -388,6 +475,15 @@ function chat(c: Row) {
       </article>
     </template>
     <el-table v-else :data="data.items" row-key="id">
+      <el-table-column v-if="selecting" width="46" fixed="left">
+        <template #default="{ row }">
+          <el-checkbox
+            :model-value="checked(row)"
+            :aria-label="'选择 ' + row.qq"
+            @change="toggle(row)"
+          />
+        </template>
+      </el-table-column>
       <el-table-column :label="label + '信息'" min-width="192">
         <template #default="{ row: c }">
           <div class="cell-person">
@@ -413,7 +509,9 @@ function chat(c: Row) {
         <template #default="{ row: c }"><Badge :value="c.stage" /></template>
       </el-table-column>
       <el-table-column label="联系状态" width="111">
-        <template #default="{ row: c }"><Badge :value="c.consent" /></template>
+        <template #default="{ row: c }">
+          <Badge :value="c.consent" :label="consents[c.consent]" />
+        </template>
       </el-table-column>
       <el-table-column v-if="group" label="自动化" width="89">
         <template #default="{ row: c }">{{ c.policy.automation ? '开启' : '关闭' }}</template>
@@ -679,6 +777,7 @@ function chat(c: Row) {
 }
 .shortcuts {
   gap: 4px;
+  margin-left: auto;
 }
 .shortcuts button {
   gap: 6px;
@@ -688,11 +787,20 @@ function chat(c: Row) {
   font-size: 13px;
   font-weight: 500;
 }
+.shortcuts .more {
+  background: var(--fog);
+  border: 1px solid var(--line);
+}
+.shortcuts .more[aria-expanded='true'] {
+  background: var(--soft);
+  color: var(--primary);
+}
 .shortcuts svg {
   color: var(--muted);
   height: 16px;
   width: 16px;
 }
+.organize-toggle[aria-pressed='true'],
 .shortcuts button:hover {
   color: var(--primary);
   background: var(--pale);
@@ -758,18 +866,19 @@ function chat(c: Row) {
   }
   .shortcuts {
     margin: 0 -4px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: space-between;
     width: calc(100% + 8px);
     gap: 2px;
   }
   .shortcuts button {
     white-space: nowrap;
     flex-wrap: nowrap;
+    flex: auto;
+    justify-content: center;
     padding-inline: 5px;
-    min-height: 37px;
-    font-size: 12px;
-    gap: 7px;
+    min-height: 39px;
+    font-size: 13px;
+    gap: 4px;
   }
   .shortcuts svg {
     color: var(--primary);
@@ -802,6 +911,37 @@ function chat(c: Row) {
   }
   .people-heading.crm :deep(.el-button:only-child) {
     grid-column: 1/-1;
+  }
+}
+@media (max-width: 460px) {
+  .shortcuts:has(.more) button:not(.more) svg {
+    display: none;
+  }
+  .shortcuts:has(.more) button:not(.more) {
+    padding-inline: 3px;
+  }
+  .shortcuts .more {
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .shortcuts:has(.more) > button + button {
+    position: relative;
+  }
+  .shortcuts:has(.more) > button + button:before {
+    position: absolute;
+    left: 0;
+    width: 1px;
+    height: 12px;
+    background: var(--line);
+    content: '';
+  }
+}
+@media (max-width: 360px) {
+  .shortcuts:has(.more) button {
+    font-size: 12px;
+  }
+  .shortcuts .more svg {
+    display: none;
   }
 }
 @media (max-width: 380px) {

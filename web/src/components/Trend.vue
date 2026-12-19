@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { ChartNoAxesCombined } from 'lucide-vue-next'
-import { type Row } from '../state'
-const props = defineProps<{ series: Row[]; lines: string[]; names: string[] }>()
+import { type Day, type Field, total } from '../reports'
+const props = defineProps<{ series: Day[]; lines: Field[]; names: string[] }>()
 const id = useId()
 const hover = ref(-1)
 const hidden = ref<number[]>([])
-const colors = ['var(--primary)', 'var(--chart-second)', 'var(--chart-gold)']
+const colors = ['var(--line-accent)', 'var(--chart-second)', 'var(--chart-gold)']
 const points = computed(() => props.lines.map((key) => props.series.map((row) => row[key] || 0)))
 const visible = computed(() => props.lines.map((_, i) => i).filter((i) => !hidden.value.includes(i)))
 const max = computed(() => Math.max(0, ...visible.value.flatMap((i) => points.value[i])))
@@ -18,16 +18,27 @@ const scale = computed(() => {
 const last = computed(() => props.series.length - 1)
 const x = (i: number) => (last.value > 0 ? (i * 100) / last.value : 50)
 const y = (v: number) => 100 - (100 * v) / scale.value
-// Cubic segments have horizontal tangents at observations and never overshoot either endpoint.
+// The monotone cubic keeps local extrema at their measured value and smooths
+// through a run of rising or falling days. A flat interval always stays flat.
 function path(arr: number[]) {
-  return arr
-    .map((v, i) => {
-      const end = x(i) * 6 + ' ' + y(v) * 2
-      if (!i) return 'M' + end
-      const mid = (x(i - 1) + x(i)) * 3
-      return 'C' + mid + ' ' + y(arr[i - 1]) * 2 + ' ' + mid + ' ' + y(v) * 2 + ' ' + end
-    })
-    .join(' ')
+  const values = arr.map((n) => y(n) * 2)
+  const width = 600 / Math.max(1, last.value)
+  const slope = values.slice(1).map((n, i) => n - values[i])
+  function tangent(i: number) {
+    const a = slope[i - 1],
+      b = slope[i]
+    if (i === 0) return b
+    if (i === last.value) return a
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b)
+  }
+  if (!last.value) return `M0 ${values[0]} H600`
+  let line = `M0 ${values[0]}`
+  for (let i = 1; i < values.length; i++) {
+    const left = (i - 1) * width,
+      right = i * width
+    line += `C${left + width / 3} ${values[i - 1] + tangent(i - 1) / 3} ${right - width / 3} ${values[i] - tangent(i) / 3} ${right} ${values[i]}`
+  }
+  return line
 }
 const labels = computed(() =>
   Array.from({ length: Math.min(props.series.length, 7) }, (_, i) =>
@@ -96,7 +107,8 @@ function axis(v: number) {
         @click="toggle(i)"
       >
         <i :style="{ background: colors[i] }" />
-        {{ name }}
+        <span>{{ name }}{{ lines[i] === 'consult' ? '（人次）' : '' }}</span>
+        <b class="number">{{ total(series, lines[i]).toLocaleString() }}</b>
       </button>
     </div>
     <div
@@ -125,7 +137,8 @@ function axis(v: number) {
       <svg v-if="max" preserveAspectRatio="none" viewBox="0 0 600 200" aria-hidden="true">
         <defs>
           <linearGradient v-for="i in visible" :key="i" :id="id + '-area-' + i" x2="0" y2="1">
-            <stop :stop-color="colors[i]" stop-opacity=".21" />
+            <stop :stop-color="colors[i]" stop-opacity=".24" />
+            <stop offset=".68" :stop-color="colors[i]" stop-opacity=".055" />
             <stop offset="1" :stop-color="colors[i]" stop-opacity=".008" />
           </linearGradient>
         </defs>
@@ -142,6 +155,17 @@ function axis(v: number) {
           />
         </g>
       </svg>
+      <template v-if="max && last <= 6 && hover < 0">
+        <template v-for="i in visible" :key="i">
+          <i
+            v-for="(_, j) in series"
+            v-show="points[i][j] > 0"
+            :key="j"
+            class="sample"
+            :style="{ left: x(j) + '%', top: y(points[i][j]) + '%', background: colors[i] }"
+          />
+        </template>
+      </template>
       <div v-if="!max && hover < 0" class="no-series">
         <div class="art"><ChartNoAxesCombined :size="25" /></div>
         <span>{{ hidden.length ? '所选指标暂无数据' : '这段时间还没有记录' }}</span>
@@ -168,24 +192,43 @@ function axis(v: number) {
 </template>
 <style scoped>
 .graph {
-  --chart-gold: #f29243;
-  padding: 0 27px 44px;
+  --line-accent: var(--accent);
+  --chart-gold: #ff9b43;
+  padding: 0 30px 45px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
 .dark .graph {
   --chart-gold: #ffb573;
+  --line-accent: var(--primary);
 }
 .legend {
   font-size: 12px;
   color: var(--body);
-  margin: 0 0 15px;
-  gap: 22px;
+  margin: 0 0 22px;
+  gap: 8px 26px;
+  flex-wrap: wrap;
 }
 .legend button {
-  height: 34px;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
   align-items: center;
-  gap: 7px;
+  gap: 2px 7px;
   transition: opacity 0.2s;
+}
+.legend b {
+  font-weight: 650;
+  grid-column: 1/3;
+  font-size: 20px;
+  line-height: 1.45;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+.legend button[aria-pressed='false'] b {
+  text-decoration: line-through;
 }
 .legend button[aria-pressed='false'] {
   opacity: 0.55;
@@ -198,17 +241,26 @@ function axis(v: number) {
 }
 .graph i {
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 .plot {
   position: relative;
-  height: 195px;
+  min-height: 155px;
+  flex: 1;
   margin: 0 8px 0 37px;
   cursor: crosshair;
   touch-action: pan-y;
   outline-offset: 7px;
+}
+.plot .sample {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--card);
+  width: 6px;
+  height: 6px;
+  pointer-events: none;
 }
 .plot:focus-visible {
   outline: 2px solid var(--primary);
@@ -216,7 +268,7 @@ function axis(v: number) {
 .gridline {
   position: absolute;
   inset-inline: 0;
-  border-top: 1px dashed var(--line);
+  border-top: 1px dashed var(--stroke);
 }
 .gridline:first-child {
   border-top-style: solid;
@@ -324,18 +376,22 @@ function axis(v: number) {
     padding: 0 20px 40px;
   }
   .plot {
-    height: 165px;
+    min-height: 150px;
     margin-left: 29px;
   }
   .x-labels span:nth-child(even) {
     display: none;
   }
   .legend {
-    gap: 14px;
-    margin-bottom: 13px;
+    gap: 10px 18px;
+    margin-bottom: 17px;
+    font-size: 11px;
   }
   .legend button {
-    gap: 5px;
+    gap: 2px 5px;
+  }
+  .legend b {
+    font-size: 17px;
   }
   .tip {
     min-width: 108px;

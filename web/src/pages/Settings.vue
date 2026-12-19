@@ -8,6 +8,8 @@ import {
   UserRoundPlus,
   ShieldCheck,
   SunMoon,
+  Rows3,
+  MonitorCog,
   Palette,
   Settings2,
 } from 'lucide-vue-next'
@@ -96,7 +98,21 @@ async function backup() {
               <SunMoon :size="18" />
               深色模式
             </span>
-            <el-switch v-model="state.dark" aria-label="深色模式" />
+            <el-switch v-model="state.dark" aria-label="深色模式" @change="state.autoTheme = false" />
+          </div>
+          <div class="between">
+            <span class="row">
+              <MonitorCog :size="18" />
+              跟随系统深浅色
+            </span>
+            <el-switch v-model="state.autoTheme" aria-label="跟随系统深浅色" />
+          </div>
+          <div class="between">
+            <span class="row">
+              <Rows3 :size="18" />
+              紧凑列表
+            </span>
+            <el-switch v-model="state.compact" aria-label="紧凑列表" />
           </div>
           <div class="between color-choice">
             <span class="row">

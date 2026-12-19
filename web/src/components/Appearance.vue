@@ -10,7 +10,12 @@ import { state } from '../state'
     type="button"
     role="switch"
     :aria-checked="state.dark"
-    @click="state.dark = !state.dark"
+    @click="
+      () => {
+        state.autoTheme = false
+        state.dark = !state.dark
+      }
+    "
   >
     <Sun :size="16" aria-hidden="true" />
     <Moon :size="15" aria-hidden="true" />

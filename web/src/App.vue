@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronDown,
   PanelLeft,
+  Search,
   X,
   PanelLeftOpen,
   Bell,
@@ -23,25 +24,16 @@ import {
   WifiOff,
 } from 'lucide-vue-next'
 import { sections } from './router'
-import {
-  api,
-  boot,
-  clearSession,
-  state,
-  selected,
-  choose,
-  isAdmin,
-  roles,
-  tickets,
-  nameOf,
-} from './state'
+import { api, boot, clearSession, state, isAdmin, roles, tickets } from './state'
 import Login from './Login.vue'
 import ConnectionGuide from './components/ConnectionGuide.vue'
 import Brand from './components/Brand.vue'
 import Appearance from './components/Appearance.vue'
+import AccountPicker from './components/AccountPicker.vue'
 import QuickFind from './components/QuickFind.vue'
 import Tickets from './components/Tickets.vue'
 import PromoFloat from './components/PromoFloat.vue'
+const quickFind = ref<InstanceType<typeof QuickFind>>()
 const promo = ref<InstanceType<typeof PromoFloat>>()
 const route = useRoute(),
   router = useRouter()
@@ -109,6 +101,28 @@ watch(
   },
   { immediate: true },
 )
+const theme = matchMedia('(prefers-color-scheme: dark)')
+function syncTheme() {
+  if (state.autoTheme) state.dark = theme.matches
+}
+onMounted(() => theme.addEventListener('change', syncTheme))
+onUnmounted(() => theme.removeEventListener('change', syncTheme))
+watch(
+  () => state.autoTheme,
+  (v) => {
+    localStorage.themeMode = v ? 'system' : 'manual'
+    syncTheme()
+  },
+)
+watch(
+  () => state.compact,
+  (v) => {
+    const mode = v ? 'compact' : 'comfortable'
+    document.documentElement.dataset.spacing = mode
+    localStorage.spacing = mode
+  },
+  { immediate: true },
+)
 watch(slim, (v) => (localStorage.sidebar = v ? 'slim' : 'full'))
 watch(
   () => route.fullPath,
@@ -150,6 +164,18 @@ onMounted(start)
           <X />
         </button>
       </div>
+      <button
+        class="mobile-search"
+        @click="
+          () => {
+            mobile = false
+            nextTick(() => quickFind?.show())
+          }
+        "
+      >
+        <Search :size="17" />
+        搜索功能或页面
+      </button>
       <nav aria-label="主导航">
         <div class="section" v-for="section in sections" :key="section.title">
           <div class="section-title">{{ section.title }}</div>
@@ -203,28 +229,8 @@ onMounted(start)
           <b>{{ route.meta.title }}</b>
         </div>
         <div class="row top-actions">
-          <QuickFind />
-          <el-dropdown
-            trigger="click"
-            @command="(v: number | 'create') => (v === 'create' ? router.push('/accounts') : choose(v))"
-          >
-            <button class="account-picker" aria-label="选择 QQ 账号">
-              <i :class="{ on: selected?.online }" />
-              <span>{{ selected ? nameOf(selected) : '未接入账号' }}</span>
-              <small v-if="selected">{{ selected.online ? '在线' : '离线' }}</small>
-              <ChevronDown :size="14" />
-            </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item v-for="a in state.accounts" :key="a.id" :command="a.id">
-                  <span>{{ nameOf(a) }} · {{ a.qq }} {{ a.online ? '在线' : '离线' }}</span>
-                </el-dropdown-item>
-                <el-dropdown-item command="create" :divided="!!state.accounts.length">
-                  管理 QQ 账号
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <QuickFind ref="quickFind" />
+          <AccountPicker />
           <Appearance />
           <button
             class="icon-btn"
@@ -242,7 +248,10 @@ onMounted(start)
           >
             <button class="profile" aria-label="个人菜单">
               <span class="initial">{{ state.user.name.slice(0, 1).toUpperCase() }}</span>
-              <span class="desktop">{{ state.user.name }}</span>
+              <span class="desktop profile-name">
+                {{ state.user.name }}
+                <small>{{ roles[state.user.role] }}</small>
+              </span>
               <ChevronDown class="desktop" :size="14" />
             </button>
             <template #dropdown>

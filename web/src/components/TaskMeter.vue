@@ -1,162 +1,187 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
-const props = defineProps<{ days: number; success: number; failed: number }>()
-defineEmits<{ tasks: [] }>()
+import { percent } from '../reports'
+const props = defineProps<{ success: number; failed: number; days: number; fixed?: boolean }>()
+defineEmits<{ records: [state: string] }>()
 const total = computed(() => props.success + props.failed)
-const rate = computed(() => (total.value ? props.success / total.value : 0))
-function asPercent(n: number) {
-  return total.value ? (Math.round(n * 1000) / 10).toLocaleString() + '%' : '—'
-}
+const share = computed(() => (total.value ? (100 * props.success) / total.value : 0))
+const id = useId()
 </script>
 <template>
   <section class="panel results">
     <div class="panel-title">
       <h3>任务执行情况</h3>
-      <small>近 {{ days }} 天</small>
+      <small>{{ fixed ? '所选 ' + days + ' 天' : '近 ' + days + ' 天' }}</small>
     </div>
-    <div class="meter">
-      <svg viewBox="0 0 236 143" aria-hidden="true">
-        <defs>
-          <linearGradient id="success" x1="0" x2=".8" y1=".1" y2=".7">
-            <stop stop-color="var(--meter-start)" />
-            <stop offset="1" stop-color="var(--meter-end)" />
-          </linearGradient>
-        </defs>
-        <g fill="none" stroke-linecap="round">
-          <path d="M22 118a96 96 0 1 1 192 0" stroke="var(--line)" stroke-width="15" />
-          <path
-            v-if="rate"
-            d="M22 118a96 96 0 1 1 192 0"
-            stroke="url(#success)"
-            stroke-width="15"
-            pathLength="100"
-            :stroke-dasharray="rate * 100 + ' 101'"
-          />
-          <path
-            v-if="failed"
-            d="M214 118a96 96 0 1 0-192 0"
-            stroke="#f29c75"
-            stroke-width="15"
-            pathLength="100"
-            :stroke-dasharray="(1 - rate) * 100 + ' 101'"
-          />
-          <path
-            v-for="i in 33"
-            :key="i"
-            stroke="var(--faint)"
-            stroke-width="1.4"
-            opacity=".54"
-            :d="'M38 118h' + (i % 4 === 1 ? 6 : 3)"
-            :transform="'rotate(' + ((i - 1) * 180) / 32 + ' 118 118)'"
-          />
-        </g>
-      </svg>
-      <div class="readout">
-        <strong class="number">{{ asPercent(rate) }}</strong>
-        <small>{{ total ? '任务成功率' : '暂无执行记录' }}</small>
+    <div class="performance">
+      <div class="meter">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <defs>
+            <linearGradient :id="id + 'rate'" x2=".75" y2=".9">
+              <stop stop-color="var(--meter-start)" />
+              <stop offset="1" stop-color="var(--meter-end)" />
+            </linearGradient>
+          </defs>
+          <g fill="none" stroke-width="11.5" transform="rotate(-90 64 64)">
+            <circle cx="64" cy="64" r="55" :stroke="failed ? 'var(--failure)' : 'var(--line)'" />
+            <circle
+              v-if="share"
+              cx="64"
+              cy="64"
+              r="55"
+              pathLength="100"
+              :stroke-dasharray="share + ' 100'"
+              :stroke="'url(#' + id + 'rate)'"
+            />
+            <circle
+              v-if="success && failed && share > 1 && share < 99"
+              cx="64"
+              cy="64"
+              r="55"
+              pathLength="100"
+              :stroke-dasharray="'.6 ' + (share - 0.6) + ' .6 100'"
+              stroke-dashoffset=".3"
+              stroke-width="12.5"
+              stroke="var(--card)"
+            />
+          </g>
+        </svg>
+        <div class="readout">
+          <b>{{ percent(success, total) }}</b>
+          <small>{{ total ? '成功率' : '暂无记录' }}</small>
+        </div>
       </div>
-    </div>
-    <div class="result-grid">
-      <div>
-        <span>
+      <div class="outcomes">
+        <button @click="$emit('records', 'success')">
           <i />
           执行成功
-        </span>
-        <b>{{ success.toLocaleString() }}</b>
-      </div>
-      <div>
-        <span>
-          <i class="fail" />
+          <b>{{ success.toLocaleString() }}</b>
+        </button>
+        <button @click="$emit('records', 'failed')">
+          <i />
           执行失败
-        </span>
-        <b>{{ failed.toLocaleString() }}</b>
-      </div>
-      <div>
-        <span>失败率</span>
-        <b>{{ asPercent(1 - rate) }}</b>
+          <b>{{ failed.toLocaleString() }}</b>
+        </button>
+        <div>
+          失败率
+          <b>{{ percent(failed, total) }}</b>
+        </div>
       </div>
     </div>
-    <button class="task-link" @click="$emit('tasks')">
-      <span>定时任务</span>
+    <button class="history-link" @click="$emit('records', '')">
+      查看执行记录
       <ChevronRight :size="15" />
     </button>
   </section>
 </template>
 <style scoped>
 .results {
+  --failure: #ff9376;
   display: flex;
   flex-direction: column;
 }
+.results .panel-title {
+  padding-bottom: 12px;
+}
+.performance {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  flex: 1;
+  gap: 8%;
+  padding: 5px 8% 20px;
+}
 .meter {
-  width: 215px;
-  max-width: 90%;
+  width: min(43%, 148px);
   position: relative;
-  margin: auto;
+  display: grid;
   flex-shrink: 0;
 }
 .meter svg {
   width: 100%;
-  display: block;
 }
 .readout {
   position: absolute;
-  inset: 43% 0 0;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 2px;
 }
-.readout strong {
-  font-size: 29px;
-  letter-spacing: -0.04em;
+.readout b {
+  font-size: clamp(18px, 1.56vw, 27px);
+  letter-spacing: -0.035em;
 }
-.readout small,
-.result-grid span {
-  font-size: 12px;
+.readout small {
   color: var(--muted);
 }
-.result-grid {
+.outcomes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  text-align: center;
-  padding-inline: 10px;
-  margin: 12px 0 16px;
+  flex: 1;
+  gap: 4px;
+  max-width: 185px;
 }
-.result-grid > div + div {
-  border-left: 1px solid var(--line);
+.outcomes > * {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--body);
+  font-size: 13px;
 }
-.result-grid i {
-  width: 7px;
-  height: 7px;
-  display: inline-block;
-  border-radius: 50%;
-  background: var(--accent);
-  margin-right: 6px;
-  vertical-align: 1px;
+.outcomes button:hover {
+  color: var(--primary);
 }
-.result-grid .fail {
-  background: #f29c75;
-}
-.result-grid b {
-  display: block;
-  font-size: 19px;
-  margin-top: 3px;
+.outcomes b {
+  margin-left: auto;
+  font-size: 15px;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.task-link {
-  display: flex;
-  color: var(--primary);
-  align-items: center;
-  gap: 4px;
-  justify-content: center;
-  border-top: 1px solid var(--line);
-  padding: 11px 0;
-  font-size: 13px;
-  font-weight: 550;
+.outcomes i {
+  width: 8px;
+  height: 8px;
+  background: var(--meter-start);
+  border-radius: 50%;
 }
-.task-link:hover {
+.outcomes button:nth-child(2) i {
+  background: var(--failure);
+}
+.outcomes div {
+  border-top: 1px dashed var(--stroke);
+  margin-top: 2px;
+  padding-top: 6px;
+}
+.history-link {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 45px;
+  font-size: 13px;
+  color: var(--primary);
+  gap: 4px;
+}
+.history-link:hover {
   background: var(--pale);
+}
+@media (max-width: 1220px) {
+  .performance {
+    padding-inline: 6%;
+    gap: 6%;
+  }
+  .outcomes b {
+    font-size: 14px;
+  }
+}
+@media (max-width: 900px) {
+  .performance {
+    padding: 12px 7% 16px;
+  }
+  .outcomes > * {
+    min-height: 40px;
+  }
 }
 </style>

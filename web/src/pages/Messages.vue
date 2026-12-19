@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   api,
@@ -27,6 +27,7 @@ import {
   Pause,
   Play,
   MessageSquare,
+  MessagesSquare,
   ArrowDownLeft,
   ArrowUpRight,
   ChevronLeft,
@@ -35,12 +36,14 @@ import {
   CirclePause,
   WifiOff,
 } from 'lucide-vue-next'
+import ConversationInbox from '../components/ConversationInbox.vue'
+import { sendManual } from '../manualMessage'
 import Targets from '../components/Targets.vue'
 import Composer from '../components/Composer.vue'
 const router = useRouter(),
   route = useRoute()
 const q = ref(''),
-  status = ref(''),
+  status = ref(route.query.status === 'unknown' ? 'unknown' : ''),
   source = ref(''),
   page = ref(1),
   data = ref<Row>({ items: [], total: 0 }),
@@ -51,13 +54,20 @@ const compose = ref(false),
   body = ref(''),
   image = ref('')
 const aid = state.aid
+let active = true
+onUnmounted(() => {
+  active = false
+})
+const conversations = computed(
+  () => !onlyUnread.value && !route.query.target && route.query.feed !== '1',
+)
 const onlyUnread = computed(() => route.query.unread === '1')
 const marking = ref(false)
 function view(unread: boolean) {
   status.value = ''
   source.value = ''
   q.value = ''
-  router.replace({ path: '/messages', query: unread ? { unread: '1' } : {} })
+  router.replace({ path: '/messages', query: unread ? { unread: '1' } : { feed: '1' } })
 }
 async function mark() {
   const snapshot = state.unread
@@ -87,6 +97,7 @@ async function mark() {
 let seq = 0
 async function load() {
   const s = ++seq
+  if (conversations.value) return
   const d = await api(
     '/messages' +
       query({
@@ -131,31 +142,29 @@ function start(m?: Row) {
   compose.value = true
 }
 async function send() {
+  if (busy.value) return
   const t = targets.value[0]
-  if (!t || (!body.value.trim() && !image.value)) return warn('请选定接收对象并填写内容')
-  if (
-    !(await confirm(
-      '将通过 QQ ' +
-        selected.value?.qq +
-        ' 发送给 ' +
-        (t.kind === 'group' ? '群 ' : '好友 ') +
-        t.qq +
-        (t.member ? ' @' + t.member : '') +
-        '。请确认已获得授权。',
-      '确认立即发送',
-    ))
-  )
-    return
+  if (!t) return warn('请选定接收对象')
+  const text = body.value,
+    photo = image.value
   busy.value = true
   try {
-    const result = await api(base() + '/send', 'POST', {
-      target: t,
-      body: body.value,
-      image: image.value,
-    })
-    ok('收到发送回执 · ' + result.message_id)
-    compose.value = false
-    load()
+    if (
+      await sendManual(
+        t,
+        text,
+        photo,
+        () =>
+          active &&
+          compose.value &&
+          targets.value[0] === t &&
+          body.value === text &&
+          image.value === photo,
+      )
+    ) {
+      compose.value = false
+      if (active) load()
+    }
   } finally {
     busy.value = false
   }
@@ -173,152 +182,204 @@ function clearFilters() {
 }
 </script>
 <template>
-  <Heading note="监控消息收发、查看协议回执和处理人工咨询。">
-    <el-button :icon="Headset" @click="tickets('human')">人工客服</el-button>
-    <el-button :icon="Send" v-if="canWrite" type="primary" @click="start()">立即发送</el-button>
-  </Heading>
-  <section class="panel">
-    <div v-if="route.query.target" class="between conversation">
-      <button class="text-link" @click="router.push('/messages')">
-        <ChevronLeft :size="16" />
-        全部消息
-      </button>
-      <h4>{{ route.query.kind === 'group' ? '群聊' : '好友' }} {{ route.query.target }}</h4>
-    </div>
-    <div v-if="!route.query.target" class="message-tabs">
-      <button :aria-pressed="!onlyUnread" @click="view(false)">全部消息</button>
-      <button :aria-pressed="onlyUnread" @click="view(true)">
-        仅看未读
-        <span v-if="state.unread">{{ state.unread.count }}</span>
-      </button>
-      <button
-        v-if="state.unread?.count"
-        class="text-link mark"
-        :disabled="marking || paused || state.offline"
-        @click="mark"
-      >
-        <CheckCheck :size="16" />
-        全部标为已读
-      </button>
-    </div>
-    <div class="toolbar">
-      <div class="actions">
-        <el-input
-          v-model="q"
-          placeholder="搜索消息内容、名称或号码"
-          :prefix-icon="Search"
-          clearable
-          @keyup.enter="filter"
-          @clear="filter"
-        />
-        <el-select v-if="!onlyUnread" v-model="source" placeholder="全部来源" clearable>
-          <el-option v-for="(v, k) in sources" :key="k" :label="v" :value="k" />
-        </el-select>
-        <el-select v-if="!onlyUnread" v-model="status" placeholder="全部状态" clearable>
-          <el-option label="已接收" value="received" />
-          <el-option label="已发送" value="sent" />
-          <el-option label="发送失败" value="failed" />
-          <el-option label="待核实" value="unknown" />
-        </el-select>
-        <el-button @click="filter">查询</el-button>
-      </div>
-    </div>
-    <div class="feed-info">
-      <div class="connection" role="status">
-        <span :class="paused || !state.live ? 'warn' : 'good'">
-          <component :is="paused ? CirclePause : state.live ? Radio : WifiOff" :size="16" />
-          {{ paused ? '已暂停刷新' : state.live ? '实时刷新中' : '正在重连' }}
-        </span>
-        <span>{{ selected?.qq }} {{ selected?.online ? '在线' : '离线' }}</span>
-        <span class="extra">{{ paused ? '仅暂停页面刷新' : '最新消息在前' }}</span>
-      </div>
-      <button class="text-link" @click="togglePause">
-        <component :is="paused ? Play : Pause" :size="14" />
-        {{ paused ? '继续刷新' : '暂停刷新' }}
-      </button>
-    </div>
-    <Empty
-      v-if="!data.total"
-      :title="q || status || source ? '没有匹配的消息' : onlyUnread ? '暂无未读消息' : '暂无消息'"
-      :icon="MessageSquare"
-      :note="
-        q || status || source
-          ? '更改关键词或清除来源和状态筛选。'
-          : onlyUnread
-            ? '新收到的好友消息和群消息会显示在这里。'
-            : '这个账号的收发记录和协议回执会显示在这里。'
-      "
-    >
-      <el-button v-if="q || status || source" @click="clearFilters">清除筛选</el-button>
-    </Empty>
-    <article v-for="m in data.items" :key="m.id" :class="{ outgoing: m.direction === 'out' }">
-      <Face
-        :qq="m.direction === 'in' ? m.sender || m.target : selected?.qq || ''"
-        :name="m.direction === 'in' ? m.name : '我'"
-        :size="39"
-      />
-      <div class="flex stack">
-        <div class="between">
-          <div class="inline who">
-            <i
-              class="new-dot"
-              v-if="state.unread && m.direction === 'in' && m.id > state.unread.last"
-              aria-label="未读"
-              title="未读"
-            ></i>
-            <b class="clamp">{{ m.direction === 'in' ? m.name || m.sender : '我' }}</b>
-            <span v-if="m.direction === 'in'">{{ m.sender }}</span>
-            <component
-              :is="m.direction === 'in' ? ArrowDownLeft : ArrowUpRight"
-              :size="16"
-              :class="m.direction === 'in' ? 'green' : 'blue'"
-            />
-            <button
-              class="text-link"
-              @click="router.push({ path: '/messages', query: { kind: m.kind, target: m.target } })"
-            >
-              {{ m.kind === 'group' ? '群' : '私聊' }} {{ m.target }}
-              {{ m.member ? '@' + m.member : '' }}
-            </button>
-          </div>
-          <small class="number">{{ fmt(m.created) }}</small>
-        </div>
-        <div class="break msg">
-          {{ (m.image ? '[图片] ' : '') + (m.body || (!m.image ? '[非文本消息]' : '')) }}
-        </div>
-        <div class="inline">
-          <Badge :value="m.status" />
-          <small>{{ sources[m.source] }} {{ m.remote_id ? '· ID ' + m.remote_id : '' }}</small>
-          <span class="danger">{{ m.detail }}</span>
-          <el-button v-if="canWrite" link type="primary" :icon="Reply" @click="start(m)">回复</el-button>
-        </div>
-      </div>
-    </article>
-    <Pager v-model="page" :total="data.total" />
-  </section>
-  <el-drawer
-    v-model="compose"
-    destroy-on-close
-    size="550px"
-    title="发送消息"
-    :close-on-click-modal="false"
+  <div
+    :class="{ 'room-open': conversations && route.query.talk && Number(route.query.aid) === aid }"
+    class="message-page"
   >
-    <el-form label-position="top">
-      <el-form-item label="接收对象" required>
-        <Targets v-model="targets" single scope="manual" />
-      </el-form-item>
-      <Composer v-model:body="body" v-model:image="image" />
-      <div class="note">
-        发送前再次核验授权、名单、限额及重复内容。回执表示协议端已接受消息，不代表对方已读。
+    <Heading note="按会话处理咨询，或在全部消息中筛选发送记录与协议回执。">
+      <el-button :icon="Headset" @click="tickets('human')">人工客服</el-button>
+      <el-button :icon="Send" v-if="canWrite" type="primary" @click="start()">立即发送</el-button>
+    </Heading>
+    <section class="panel">
+      <div v-if="route.query.target" class="between conversation">
+        <button class="text-link" @click="router.push('/messages')">
+          <ChevronLeft :size="16" />
+          全部消息
+        </button>
+        <h4>{{ route.query.kind === 'group' ? '群聊' : '好友' }} {{ route.query.target }}</h4>
       </div>
-    </el-form>
-    <template #footer>
-      <el-button @click="compose = false">取消</el-button>
-      <el-button :icon="Send" type="primary" :loading="busy" @click="send">立即发送</el-button>
-    </template>
-  </el-drawer>
+      <div v-if="!route.query.target" :class="{ 'inbox-controls': conversations }">
+        <div class="message-tabs">
+          <button class="rooms-tab" :aria-pressed="conversations" @click="router.replace('/messages')">
+            <MessagesSquare :size="16" />
+            会话
+          </button>
+          <button :aria-pressed="!onlyUnread && !conversations" @click="view(false)">全部消息</button>
+          <button :aria-pressed="onlyUnread" @click="view(true)">
+            仅看未读
+            <span v-if="state.unread">{{ state.unread.count }}</span>
+          </button>
+          <button
+            v-if="state.unread?.count"
+            class="text-link mark"
+            :disabled="marking || paused || state.offline"
+            @click="mark"
+          >
+            <CheckCheck :size="16" />
+            全部标为已读
+          </button>
+        </div>
+        <div v-if="conversations" class="feed-info compact-live">
+          <div class="connection">
+            <span :class="paused || !state.live ? 'warn' : 'good'">
+              <component :is="paused ? CirclePause : state.live ? Radio : WifiOff" :size="15" />
+              {{ paused ? '已暂停刷新' : state.live ? '实时刷新中' : '正在重连' }}
+            </span>
+            <span>{{ selected?.qq }} {{ selected?.online ? '在线' : '离线' }}</span>
+          </div>
+          <button class="text-link" @click="togglePause">
+            <component :is="paused ? Play : Pause" :size="14" />
+            {{ paused ? '继续刷新' : '暂停刷新' }}
+          </button>
+        </div>
+      </div>
+      <ConversationInbox v-if="conversations" :paused="paused" @resume="togglePause" />
+      <template v-else>
+        <div class="toolbar">
+          <div class="actions">
+            <el-input
+              v-model="q"
+              placeholder="搜索消息内容、名称或号码"
+              :prefix-icon="Search"
+              clearable
+              @keyup.enter="filter"
+              @clear="filter"
+            />
+            <el-select v-if="!onlyUnread" v-model="source" placeholder="全部来源" clearable>
+              <el-option v-for="(v, k) in sources" :key="k" :label="v" :value="k" />
+            </el-select>
+            <el-select v-if="!onlyUnread" v-model="status" placeholder="全部状态" clearable>
+              <el-option label="已接收" value="received" />
+              <el-option label="已发送" value="sent" />
+              <el-option label="发送失败" value="failed" />
+              <el-option label="待核实" value="unknown" />
+            </el-select>
+            <el-button @click="filter">查询</el-button>
+          </div>
+        </div>
+        <div class="feed-info">
+          <div class="connection" role="status">
+            <span :class="paused || !state.live ? 'warn' : 'good'">
+              <component :is="paused ? CirclePause : state.live ? Radio : WifiOff" :size="16" />
+              {{ paused ? '已暂停刷新' : state.live ? '实时刷新中' : '正在重连' }}
+            </span>
+            <span>{{ selected?.qq }} {{ selected?.online ? '在线' : '离线' }}</span>
+            <span class="extra">{{ paused ? '仅暂停页面刷新' : '最新消息在前' }}</span>
+          </div>
+          <button class="text-link" @click="togglePause">
+            <component :is="paused ? Play : Pause" :size="14" />
+            {{ paused ? '继续刷新' : '暂停刷新' }}
+          </button>
+        </div>
+        <Empty
+          v-if="!data.total"
+          :title="q || status || source ? '没有匹配的消息' : onlyUnread ? '暂无未读消息' : '暂无消息'"
+          :icon="MessageSquare"
+          :note="
+            q || status || source
+              ? '更改关键词或清除来源和状态筛选。'
+              : onlyUnread
+                ? '新收到的好友消息和群消息会显示在这里。'
+                : '这个账号的收发记录和协议回执会显示在这里。'
+          "
+        >
+          <el-button v-if="q || status || source" @click="clearFilters">清除筛选</el-button>
+        </Empty>
+        <article v-for="m in data.items" :key="m.id" :class="{ outgoing: m.direction === 'out' }">
+          <Face
+            :qq="m.direction === 'in' ? m.sender || m.target : selected?.qq || ''"
+            :name="m.direction === 'in' ? m.name : '我'"
+            :size="39"
+          />
+          <div class="flex stack">
+            <div class="between">
+              <div class="inline who">
+                <i class="new-dot" v-if="m.unread" aria-label="未读" title="未读"></i>
+                <b class="clamp">{{ m.direction === 'in' ? m.name || m.sender : '我' }}</b>
+                <span v-if="m.direction === 'in'">{{ m.sender }}</span>
+                <component
+                  :is="m.direction === 'in' ? ArrowDownLeft : ArrowUpRight"
+                  :size="16"
+                  :class="m.direction === 'in' ? 'green' : 'blue'"
+                />
+                <button
+                  class="text-link"
+                  @click="router.push({ path: '/messages', query: { kind: m.kind, target: m.target } })"
+                >
+                  {{ m.kind === 'group' ? '群' : '私聊' }} {{ m.target }}
+                  {{ m.member ? '@' + m.member : '' }}
+                </button>
+              </div>
+              <small class="number">{{ fmt(m.created) }}</small>
+            </div>
+            <div class="break msg">
+              {{ (m.image ? '[图片] ' : '') + (m.body || (!m.image ? '[非文本消息]' : '')) }}
+            </div>
+            <div class="inline">
+              <Badge :value="m.status" />
+              <small>{{ sources[m.source] }} {{ m.remote_id ? '· ID ' + m.remote_id : '' }}</small>
+              <span class="danger">{{ m.detail }}</span>
+              <el-button v-if="canWrite" link type="primary" :icon="Reply" @click="start(m)">
+                回复
+              </el-button>
+            </div>
+          </div>
+        </article>
+        <Pager v-model="page" :total="data.total" />
+      </template>
+    </section>
+    <el-drawer
+      v-model="compose"
+      destroy-on-close
+      size="550px"
+      title="发送消息"
+      :close-on-click-modal="false"
+    >
+      <el-form label-position="top">
+        <el-form-item label="接收对象" required>
+          <Targets v-model="targets" single scope="manual" />
+        </el-form-item>
+        <Composer v-model:body="body" v-model:image="image" />
+        <div class="note">
+          发送前再次核验授权、名单、限额及重复内容。回执表示协议端已接受消息，不代表对方已读。
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="compose = false">取消</el-button>
+        <el-button :icon="Send" type="primary" :loading="busy" @click="send">立即发送</el-button>
+      </template>
+    </el-drawer>
+  </div>
 </template>
 <style scoped>
+.rooms-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.room-open :deep(.heading) {
+  transition: none;
+}
+@media (max-width: 800px) {
+  .room-open :deep(.heading),
+  .room-open .message-tabs,
+  .room-open .feed-info.compact-live {
+    display: none;
+  }
+  .room-open {
+    margin-bottom: -22px;
+  }
+}
+@media (max-width: 435px) {
+  .rooms-tab svg {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  .message-tabs .mark {
+    margin-left: 0;
+  }
+}
 .message-tabs {
   display: flex;
   gap: 22px;
@@ -536,6 +597,47 @@ article .el-button {
   }
   article .el-button {
     min-height: 34px;
+  }
+}
+@media (min-width: 801px) {
+  .inbox-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .inbox-controls .message-tabs {
+    border-bottom: 0;
+    flex: 1;
+  }
+  .inbox-controls .mark {
+    border-left: 1px solid var(--line);
+    border-radius: 0;
+    padding-left: 18px;
+    min-height: 20px;
+    order: 2;
+  }
+  .inbox-controls .compact-live {
+    gap: 15px;
+    background: none;
+    border: 0;
+    padding: 0 22px;
+    order: 1;
+  }
+  .inbox-controls .compact-live button {
+    font-size: 13px;
+  }
+}
+@media (min-width: 801px) and (max-width: 1200px) {
+  .inbox-controls .compact-live .connection span + span {
+    display: none;
+  }
+  .inbox-controls .message-tabs {
+    gap: 15px;
+    padding-right: 8px;
+  }
+  .inbox-controls .compact-live {
+    padding-left: 8px;
   }
 }
 </style>

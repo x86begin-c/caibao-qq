@@ -163,6 +163,15 @@ class Query(Form):
     q: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
+class TrialTurn(Form):
+    role: Literal["user", "assistant"]
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+class AITrial(Query):
+    history: list[TrialTurn] = Field(default_factory=list, max_length=32)
+
+
 class ContactPolicy(Form):
     scopes: list[Literal["manual", "job", "ai", "flow", "welcome"]] = Field(
         default_factory=lambda: ["manual"], max_length=5
@@ -172,6 +181,28 @@ class ContactPolicy(Form):
     auto_approve: bool = False
     automation: bool = False
     friend_trigger: Small = ""
+
+
+class ContactOrganization(Form):
+    kind: Kind
+    ids: list[Annotated[int, Field(strict=True, gt=0, le=2**31 - 1)]] = Field(
+        min_length=1, max_length=200
+    )
+    listed: bool = True
+    # None leaves the category untouched. Only an explicit empty string removes it.
+    category: Small | None = None
+    add: list[Name] = Field(default_factory=list, max_length=32)
+    remove: list[Name] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def operations(self):
+        if self.category is None and not self.add and not self.remove:
+            raise ValueError("请选择整理方式")
+        if set(self.add) & set(self.remove):
+            raise ValueError("同一标签不能同时添加和移除")
+        if len(self.ids) != len(set(self.ids)):
+            raise ValueError("存在重复的记录")
+        return self
 
 
 class ContactIn(Form):

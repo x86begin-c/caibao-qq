@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "build": "npm run check && vite build",
     "test:ui": "node ../scripts/browser-test.mjs",
     "test:phone": "node ../scripts/phone-test.mjs",
+    "test:workbench": "node ../scripts/workbench-test.mjs",
     "test:appearance": "node ../scripts/appearance-test.mjs",
     "test:icalingua": "node ../scripts/icalingua-test.mjs",
     "test:requests": "node ../scripts/requests-test.mjs",

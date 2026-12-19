@@ -4,8 +4,8 @@ import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 export type Row = Record<string, any>
 export type Target = { kind: 'user' | 'group'; qq: string; member?: string }
 export const palettes = [
+  { key: 'bay', label: '海湾蓝', color: '#3364ee' },
   { key: 'tide', label: '深海青', color: '#08776f' },
-  { key: 'bay', label: '海湾蓝', color: '#3664ed' },
   { key: 'iris', label: '暮紫', color: '#7855ca' },
   { key: 'pine', label: '松绿', color: '#197966' },
 ]
@@ -15,8 +15,13 @@ export const state = reactive({
   ready: false,
   live: false,
   offline: !navigator.onLine,
-  dark: localStorage.theme === 'dark',
-  palette: palettes.find((p) => p.key === localStorage.palette)?.key || 'tide',
+  dark:
+    localStorage.themeMode === 'system'
+      ? matchMedia('(prefers-color-scheme: dark)').matches
+      : localStorage.theme === 'dark',
+  autoTheme: localStorage.themeMode === 'system',
+  compact: localStorage.spacing === 'compact',
+  palette: palettes.find((p) => p.key === localStorage.palette)?.key || 'bay',
   accounts: [] as Row[],
   aid: Number(localStorage.aid) || 0,
   pending: 0,

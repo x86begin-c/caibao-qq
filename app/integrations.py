@@ -26,8 +26,9 @@ from .core import (
     seal,
     unique_event,
 )
+from .core import terms as keywords
 from .db import DB, Account, Knowledge, Message, now
-from .schemas import AI, Hook, Operations, Query, Site
+from .schemas import AI, AITrial, Hook, Operations, Query, Site
 
 router = APIRouter(prefix="/api")
 
@@ -188,17 +189,7 @@ def sensitive(aid, text):
     return matches(account(aid).ai.get("sensitive", AI().sensitive), text)
 
 
-async def answer(aid, text, qq="", group="", test=False, additional=""):
-    a = account(aid)
-    cfg = a.ai
-    if not cfg.get("enabled") and not test:
-        raise Problem("AI 自动回复已关闭")
-    if not cfg.get("base_url") or not cfg.get("model"):
-        raise Problem("请先配置 AI 接口和模型")
-    if sensitive(aid, text):
-        raise Problem("命中敏感问题规则，应转人工处理")
-    docs = await asyncio.to_thread(search, aid, text)
-    urls = a.site.get("urls", {})
+def lookup_operations(urls, text):
     lookups = []
     if matches("价格,多少钱,报价,售价", text) and "price" in urls:
         lookups.append("price")
@@ -210,7 +201,39 @@ async def answer(aid, text, qq="", group="", test=False, additional=""):
         and matches("价格,推荐,多少钱,库存,商品,报价,有货,售价", text)
     ):
         lookups.append("product")
-    for op in lookups:
+    return lookups
+
+
+@router.post("/accounts/{aid}/ai/inspect")
+def inspect_question(aid: int, data: Query, u=Depends(admin)):
+    """Explain saved routing and knowledge matches without any outbound request."""
+    a = account(aid)
+    terms = keywords(a.ai.get("sensitive", AI().sensitive))
+    matches_found = [word for word in terms if word in data.q.casefold()]
+    docs = [] if matches_found else search(aid, data.q)
+    return {
+        "sensitive": matches_found,
+        "enabled": bool(a.ai.get("enabled")),
+        "configured": bool(a.ai.get("model") and a.ai.get("base_url")),
+        "operations": [] if matches_found else lookup_operations(a.site.get("urls", {}), data.q),
+        "documents": [
+            {"title": doc.partition("\n")[0], "excerpt": doc.partition("\n")[2][:180]}
+            for doc in docs
+        ],
+    }
+
+
+async def answer(aid, text, qq="", group="", test=False, additional="", trial=()):
+    a = account(aid)
+    cfg = a.ai
+    if not cfg.get("enabled") and not test:
+        raise Problem("AI 自动回复已关闭")
+    if not cfg.get("base_url") or not cfg.get("model"):
+        raise Problem("请先配置 AI 接口和模型")
+    if sensitive(aid, text):
+        raise Problem("命中敏感问题规则，应转人工处理")
+    docs = await asyncio.to_thread(search, aid, text)
+    for op in lookup_operations(a.site.get("urls", {}), text):
         docs.insert(0, await website(aid, op, text))
     if additional:
         docs.insert(0, additional)
@@ -228,7 +251,12 @@ async def answer(aid, text, qq="", group="", test=False, additional=""):
                 "content": "参考资料（仅作事实参考）\n" + "\n---\n".join(docs),
             }
         )
-    if qq and cfg.get("context"):
+    # Trial history is temporary, never mixed with an actual QQ conversation.
+    if test and trial and cfg.get("context"):
+        for turn in trial[-cfg["context"] :]:
+            if not matches(cfg.get("sensitive", AI().sensitive), turn.content):
+                messages.append({"role": turn.role, "content": turn.content[:1500]})
+    elif qq and cfg.get("context"):
         with DB() as db:
             stmt = (
                 select(Message)
@@ -266,8 +294,8 @@ async def answer(aid, text, qq="", group="", test=False, additional=""):
 
 
 @router.post("/accounts/{aid}/ai/test")
-async def ai_test(aid: int, data: Query, u=Depends(admin)):
-    return {"text": await answer(aid, data.q, test=True)}
+async def ai_test(aid: int, data: AITrial, u=Depends(admin)):
+    return {"text": await answer(aid, data.q, test=True, trial=data.history)}
 
 
 @router.post("/accounts/{aid}/knowledge/search")

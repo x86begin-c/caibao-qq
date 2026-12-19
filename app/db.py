@@ -155,7 +155,7 @@ class Contact(Row):
     name = Column(Text, default="")
     alias = Column(Text, default="")
     listed = Column(Boolean, default=False)
-    joined = Column(BigInteger)
+    joined = Column(BigInteger, index=True)
     members = Column(Integer, default=0)
     category = Column(Text, default="")
     tags = Column(JSON, default=list)
@@ -178,11 +178,23 @@ class MessageRead(Base):
     last_id = Column(Integer, nullable=False)
 
 
+class ConversationRead(Base):
+    """A per-operator, per-peer cursor in addition to the existing account cursor."""
+
+    __tablename__ = "conversation_reads"
+    user_id = Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    account = Column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    kind = Column(String(16), primary_key=True)
+    target = Column(String(20), primary_key=True)
+    last_id = Column(Integer, nullable=False)
+
+
 class Message(Row):
     __tablename__ = "messages"
     __table_args__ = (
         Index("ix_chat", "account", "kind", "target", "created"),
         Index("ix_messages_unread", "account", "direction", "id"),
+        Index("ix_conversation_id", "account", "kind", "target", "id"),
     )
     account = Column(ForeignKey("accounts.id"), nullable=False)
     kind = Column(String(16), nullable=False)
@@ -286,9 +298,10 @@ def initialize_schema():
     )
     with engine.begin() as conn:
         # create_all skips additional indexes on pre-existing tables.
-        for index in Message.__table__.indexes:
-            if index.name == "ix_messages_unread":
-                index.create(conn, checkfirst=True)
+        for model in (Message, Contact):
+            for index in model.__table__.indexes:
+                if index.name in {"ix_messages_unread", "ix_conversation_id", "ix_contacts_joined"}:
+                    index.create(conn, checkfirst=True)
         inspector = inspect(conn)
         for table, column, datatype in additions:
             if column not in {c["name"] for c in inspector.get_columns(table)}:

@@ -499,3 +499,33 @@
     -webkit-backdrop-filter: none;
   }
 }
+
+/* Keep toolbars aligned with their inputs. Compact mode only reduces passive spacing. */
+:is(.heading, .toolbar, .el-dialog__footer, .el-drawer__footer, .filters)
+  .el-button:not(.el-button--small, .is-link, .is-text, .is-circle) {
+  min-height: var(--el-component-size);
+}
+:root[data-spacing='compact'] .el-table td.el-table__cell {
+  padding-block: 7px;
+}
+:root[data-spacing='compact'] .el-table th.el-table__cell {
+  padding-block: 7px;
+}
+:root[data-spacing='compact'] .panel :is(.toolbar, .pager) {
+  padding-block: 11px;
+}
+:root[data-spacing='compact'] .panel .narrow-row {
+  padding-block: 8px;
+}
+:root[data-spacing='compact'] .narrow-row .about {
+  margin-block: 3px;
+}
+:root[data-spacing='compact'] .thread {
+  padding-block: 7px;
+}
+@media (max-width: 720px) {
+  .el-dropdown-menu .el-dropdown-menu__item,
+  .el-select-dropdown__item {
+    min-height: 43px;
+  }
+}

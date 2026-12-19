@@ -123,6 +123,10 @@ async def run(sock, port, webui=None):
                 }.get(op)
                 if test_requests and op == "get_group_list" and not announced:
                     announced = True
+                    if os.getenv("UI_TEST_REPORTS") == "1":
+                        from ui_records import history
+
+                        value = await asyncio.to_thread(history)
                     if os.getenv("UI_TEST_MESSAGES") == "1":
                         await ws.send(
                             json.dumps(
@@ -132,7 +136,11 @@ async def run(sock, port, webui=None):
                                     message_type="private",
                                     user_id=23456789,
                                     message_id=93,
-                                    sender={"nickname": "测试联系人"},
+                                    sender={
+                                        "nickname": "林小夏"
+                                        if os.getenv("UI_TEST_REPORTS") == "1"
+                                        else "测试联系人"
+                                    },
                                     message=[
                                         {"type": "text", "data": {"text": "活动的报名时间是哪天？"}}
                                     ],

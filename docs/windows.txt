@@ -1,4 +1,4 @@
-财宝 QQ 机器人 1.7.0　｜　Windows 10 / 11 x64
+财宝 QQ 机器人 1.8.0　｜　Windows 10 / 11 x64
 
 先把整个 ZIP 解压到本机可写的短路径，例如 D:\Caibao。不要在压缩包里直接运行。
 普通用户即可，无需自行安装 Python、Node.js、Docker 或填写协议令牌。

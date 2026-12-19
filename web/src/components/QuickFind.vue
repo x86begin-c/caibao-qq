@@ -1,18 +1,34 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowDown, ArrowUp, CornerDownLeft, Search, X } from 'lucide-vue-next'
+import {
+  ArrowDown,
+  ArrowUp,
+  CornerDownLeft,
+  Search,
+  X,
+  QrCode,
+  Send,
+  CalendarPlus,
+  UsersRound,
+  UserRoundPlus,
+  SlidersHorizontal,
+  ClipboardCheck,
+  MessagesSquare,
+  Workflow,
+  Headset,
+} from 'lucide-vue-next'
 import { routes } from '../router'
-import { isAdmin } from '../state'
+import { canWrite, isAdmin, state, tickets } from '../state'
 
 const keywords: Record<string, string> = {
   '/': '首页 仪表盘 工作台',
-  '/accounts': '个人 QQ 账号 接入 扫码登录 二维码 NapCat 令牌 连接 登录',
-  '/friends': '群发 好友申请 联系授权 退订',
-  '/groups': '群友 群成员 加群 添加好友 添加群好友 群发 入群审核',
+  '/accounts': '个人 QQ 账号 接入 扫码登录 二维码 NapCat Icalingua++ 令牌 连接 登录',
+  '/friends': '群发 好友申请 批量整理 分组 标签 联系授权 退订',
+  '/groups': '群友 群成员 批量整理 分组 标签 加群 添加好友 添加群好友 群发 入群审核',
   '/requests':
     '自动好友 加好友 批量申请加群 进群审核 批量选择好友 自动审批 自动规则 群好友口令 群申请 验证消息',
-  '/messages': '私聊 会话 消息 发送 回执',
+  '/messages': '私聊 会话 消息 发送 回执 收件箱 未读',
   '/templates': '图文 素材',
   '/tasks': '计划 群发 日程 发送',
   '/workflows': '流程 编排 触发 条件',
@@ -20,9 +36,9 @@ const keywords: Record<string, string> = {
   '/crm': 'CRM 跟进 转化 标签 客户',
   '/knowledge': '问答 文档 检索',
   '/site': '网站 API Webhook',
-  '/stats': '报表 趋势 分析 图表',
+  '/stats': '报表 趋势 分析 图表 日期 对比 导出 CSV 明细',
   '/logs': '审计 记录',
-  '/settings': '设备 安全 用户 权限 备份 外观 主题配色 深色模式 深海青 海湾蓝 暮紫 松绿',
+  '/settings': '设备 安全 用户 权限 备份 外观 密度 紧凑 主题配色 深色模式 深海青 海湾蓝 暮紫 松绿',
 }
 const router = useRouter()
 const open = ref(false),
@@ -31,19 +47,93 @@ const open = ref(false),
   input = ref<HTMLInputElement>(),
   list = ref<HTMLElement>()
 const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+const actions = computed(() => {
+  const available = [
+    { label: '待办中心', path: 'tickets', icon: ClipboardCheck, words: '待处理 审核 审批' },
+  ]
+  if (isAdmin.value)
+    available.push(
+      {
+        label: '扫码登录 · NapCat',
+        path: '/accounts?new=1',
+        icon: QrCode,
+        words: '个人 QQ 扫码登录 二维码',
+      },
+      {
+        label: '扫码登录 · Icalingua++',
+        path: '/accounts?new=icalingua',
+        icon: QrCode,
+        words: '个人 QQ 扫码登录 二维码',
+      },
+    )
+  if (state.aid) {
+    available.push(
+      { label: '查看未读消息', path: '/messages?unread=1', icon: MessagesSquare, words: '收件箱 会话' },
+      { label: '人工客服待办', path: 'human', icon: Headset, words: '转人工 咨询' },
+    )
+    if (canWrite.value)
+      available.push(
+        {
+          label: '批量添加群好友',
+          path: '/requests?tab=friends&start=friends',
+          icon: UserRoundPlus,
+          words: '加好友 群成员 群友 好友申请',
+        },
+        {
+          label: '批量申请加群',
+          path: '/requests?tab=groups&start=groups',
+          icon: UsersRound,
+          words: '批量加群 进群 入群',
+        },
+        {
+          label: '向好友群发',
+          path: '/tasks?bulk=user',
+          icon: Send,
+          words: '好友群发 发起群发 发送消息',
+        },
+        {
+          label: '向群聊群发',
+          path: '/tasks?bulk=group',
+          icon: Send,
+          words: '群发通知 群组群发 发起群发 发送消息',
+        },
+        { label: '新建定时任务', path: '/tasks?new=1', icon: CalendarPlus, words: '新建任务 定时发送' },
+      )
+    if (isAdmin.value)
+      available.push(
+        { label: '新建工作流', path: '/workflows?new=1', icon: Workflow, words: '自动化 创建流程' },
+        {
+          label: '管理自动规则',
+          path: '/requests?tab=rules',
+          icon: SlidersHorizontal,
+          words: '自动好友 审批 好友规则',
+        },
+      )
+  }
+  return available
+})
+function show() {
+  open.value = true
+}
+defineExpose({ show })
 const matches = computed(() => {
-  const q = term.value.trim().toLowerCase()
-  return routes.filter(
+  const q = term.value.trim().toLowerCase().split(/\s+/)
+  const match = (text: string) => q.every((k) => text.toLowerCase().includes(k))
+  const pages = routes.filter(
     (r) =>
-      (!r.meta.admin || isAdmin.value) &&
-      [r.label, r.path.slice(1), keywords[r.path]].some((k) => k?.toLowerCase().includes(q)),
+      (!r.meta.admin || isAdmin.value) && match([r.label, r.path.slice(1), keywords[r.path]].join(' ')),
   )
+  const quick = actions.value
+    .filter((a) => match(a.label + ' ' + a.words))
+    .map((a) => ({ ...a, meta: { section: '快捷操作' } }))
+  return q[0] ? [...quick, ...pages] : [...pages, ...quick]
 })
 function toItem(i: number) {
   const item = matches.value[i]
   if (!item) return
   open.value = false
-  router.push(item.path)
+  if (item.path === 'tickets' || item.path === 'human') tickets(item.path === 'human' ? 'human' : '')
+  else router.push(item.path)
 }
 function move(delta: number) {
   const len = matches.value.length
@@ -132,6 +222,7 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
         role="option"
         tabindex="-1"
         :aria-selected="index === i"
+        :class="{ jump: item.meta.section === '快捷操作' }"
         @click="toItem(i)"
         @mousemove="index = i"
       >
@@ -148,6 +239,7 @@ onUnmounted(() => document.removeEventListener('keydown', shortcut))
       note="换个词试试，例如「群发」或「备份」"
     />
     <template #footer>
+      <small class="count">{{ matches.length }} 项结果</small>
       <small class="row muted">
         <ArrowUp :size="14" />
         <ArrowDown :size="14" />
@@ -205,6 +297,7 @@ input {
   font-size: 16px;
   color: var(--ink);
   flex: 1;
+  min-width: 0;
 }
 .matches {
   max-height: min(422px, 52vh);
@@ -220,6 +313,19 @@ input {
   padding: 0 14px;
   border-radius: 10px;
   color: var(--body);
+}
+.count {
+  margin-right: auto;
+  color: var(--muted);
+}
+.matches .jump svg:first-child {
+  color: var(--primary);
+}
+.matches .jump small {
+  color: var(--primary);
+  background: var(--soft);
+  border-radius: 6px;
+  padding: 2px 7px;
 }
 .matches button small {
   margin-left: auto;
@@ -260,6 +366,19 @@ input {
   }
 }
 @media (max-width: 720px) {
+  .matches button {
+    gap: 8px;
+    font-size: 14px;
+    padding: 0 8px;
+    height: 48px;
+  }
+  .matches small {
+    font-size: 11px;
+  }
+  .matches button svg:last-child,
+  .count {
+    display: none;
+  }
   .find {
     display: none;
   }

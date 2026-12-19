@@ -1,5 +1,6 @@
 .shell {
-  --nav: 223px;
+  --nav: 226px;
+  --grid-gap: clamp(15px, 1.3vw, 22px);
   --bar: 68px;
   --gutter: clamp(20px, 2.15vw, 40px);
   --promo-bottom: calc(22px + var(--safe-b));
@@ -415,6 +416,7 @@ body.menu-open {
   .shell.slim,
   .shell:not(.slim) {
     --gutter: 14px;
+    --grid-gap: 12px;
     --promo-bottom: calc(78px + var(--safe-b));
   }
   .topbar {
@@ -464,7 +466,7 @@ body.menu-open {
     position: fixed;
     inset: auto 0 0;
     padding: 5px var(--safe-r) calc(6px + var(--safe-b)) var(--safe-l);
-    background: var(--glass);
+    background: color-mix(in srgb, var(--card) 72%, var(--glass));
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
@@ -607,5 +609,76 @@ body.menu-open {
     margin-top: 6px;
     border-top: 1px solid var(--line);
     padding-top: 6px;
+  }
+}
+
+.nav-link.router-link-active {
+  position: relative;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--primary) 13%, var(--card)), var(--pale));
+}
+.nav-link.router-link-active:before {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 49%;
+  left: 0;
+  border-radius: 2px;
+  background: var(--primary);
+}
+.nav-link.router-link-active svg {
+  stroke-width: 2.1;
+}
+.section-title {
+  font-weight: 560;
+  letter-spacing: 0.04em;
+}
+.breadcrumb b {
+  font-weight: 600;
+}
+.profile .initial {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 64%, #fff),
+    var(--accent) 65%,
+    color-mix(in srgb, var(--accent) 80%, #121834)
+  );
+  color: #fff;
+  border: 1px solid var(--accent-shadow);
+  box-shadow: 0 2px 5px -2px var(--accent-shadow);
+}
+.profile .profile-name {
+  text-align: left;
+  line-height: 1.4;
+}
+.profile-name small {
+  margin-top: 2px;
+  display: block;
+  font-size: 11px;
+  font-weight: 460;
+  color: var(--muted);
+}
+.mobile-search {
+  display: none;
+}
+@media (min-width: 981px) {
+  .slim .nav-link.router-link-active:before {
+    display: none;
+  }
+  .slim .nav-link.router-link-active {
+    background: var(--soft);
+  }
+}
+@media (max-width: 720px) {
+  .mobile-search {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 6px 15px 10px;
+    background: var(--fog);
+    border: 1px solid var(--line);
+    padding: 11px;
+    border-radius: 11px;
+    color: var(--muted);
+    font-size: 14px;
   }
 }

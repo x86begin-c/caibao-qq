@@ -12,7 +12,7 @@ Windows 发行包使用带固定哈希的 CPython 嵌入版及预构建依赖，
 
 ## 界面与终端
 
-`web/src/styles/palette.css` 定义深海青、海湾蓝、暮紫、松绿及各自的深色变量，`controls.css` 和 `shell.css` 统一控件与导航。登录页与概览使用同一幅可缩放的本地 SVG，字体优先使用系统中文字体，拉丁字符和数字使用随包分发的 Inter。`QuickFind.vue` 根据已有路由和角色过滤搜索结果，接口权限仍由服务端校验。外观偏好仅保存在浏览器本地。Vite 使用 `unplugin-vue-components` 的 Element Plus 解析器，按路由引入用到的控件。样式在控制台覆盖规则前统一加载。
+`web/src/styles/palette.css` 定义海湾蓝、深海青、暮紫、松绿及各自的深色变量，`controls.css` 和 `shell.css` 统一控件与导航。登录页与概览使用同一幅可缩放的本地 SVG，字体优先使用系统中文字体，拉丁字符和数字使用随包分发的 Inter。`QuickFind.vue` 根据已有路由和角色过滤搜索结果，接口权限仍由服务端校验。外观偏好仅保存在浏览器本地。Vite 使用 `unplugin-vue-components` 的 Element Plus 解析器，按路由引入用到的控件。样式在控制台覆盖规则前统一加载。
 
 ## 运行路径
 
@@ -43,6 +43,7 @@ Windows 发行包使用带固定哈希的 CPython 嵌入版及预构建依赖，
 |contacts|账号 + 类型 + QQ 或群号。记录当前名单、分类、标签、授权凭据说明、黑名单、群管理规则、客户来源、意向阶段和成交时间|
 |messages|收发方向、会话、发件人、内容、时间、来源、去重键、结果与回执。群内自动答复按 thread_qq 记录对应提问者。支持查询历史及限额|
 |message_reads|后台用户和 QQ 账号组成联合主键，保存已读的接收消息 ID。只允许阅读进度向前移动|
+|conversation_reads|后台用户、QQ 账号、私聊或群聊类型、目标号码的联合主键，记录单会话已读上界。与整账号进度取较大值|
 |tickets|好友或群申请、待加群友、加群登记、群收藏、邀请、人工客服、通知、跟进、工作流审核。按账号记录处理状态和结论|
 |templates / knowledge|消息内容及图片、全局或账号独立的问答资料|
 |jobs / runs|发送计划、工作流图、调度时间、状态、连续失败、执行快照、逐步日志和审批游标|
@@ -61,3 +62,26 @@ Windows 发行包使用带固定哈希的 CPython 嵌入版及预构建依赖，
 - 收到的申请由 `pending` 经 `processing` 到达 `approved` 或 `rejected`。审批回执丢失、处理被中断或服务在处理时重启，工单转为 `unknown`，停止后续批量提交。人工在 QQ 核对后填写结果，核实接口不再次调用协议动作。
 - 主动申请用 `add_friend` 和 `join_group` 记录。待提交和待验证分别对应 `prepared` 和 `submitted`，都属于 `pending`。只有对应 QQ 收到真实的关系通知或在同步名单中找到目标，才确认完成。停止跟进只关闭本地工单。
 - `GET /api/accounts/{aid}/unread` 返回当前后台用户的未读数与消息上界。`POST /api/accounts/{aid}/read` 校验 `through` 确实属于当前 QQ 的接收消息后，原子更新个人阅读进度。`GET /api/messages?aid=1&unread=1` 仅查询该账号的未读消息。WebSocket 只通知客户端重新读取自己的进度，不广播个人阅读记录。
+
+## 工作台数据接口
+
+管理 API 复用会话认证与写请求来源校验。所有 `aid` 指财宝内部账号 ID，`target` 为目标 QQ 号或群号。数据范围由登录角色与实例决定。`aid` 筛选并不创建独立租户。
+
+|接口|最低权限|行为|
+|---|---|---|
+|`GET /api/account-usage`|只读|按账号聚合名单、运行计划及共享发送额度，使用发送模块相同的占额状态集合|
+|`GET /api/accounts/{aid}/contact-summary`|只读|按 `kind` 和 `listed` 返回通讯录或客户分类数量|
+|`POST /api/accounts/{aid}/contacts/organize`|运营|一次事务校验账号、类型和整批记录，修改分组与标签。SQLite 使用即时写事务，PostgreSQL 锁定相关行|
+|`GET /api/accounts/{aid}/conversations`|只读|按会话聚合最后一条消息与未读数。`before` 为上一页末项消息 ID，使用聚合后的最大 ID 翻页|
+|`GET /api/accounts/{aid}/conversations/{kind}/{target}`|只读|取历史消息，`before` 向前翻页。返回接收消息上界、个人已读位置和人工发送限制|
+|`POST /api/accounts/{aid}/conversations/{kind}/{target}/read`|本人|仅接受属于此账号及会话的入站消息 ID。使用带条件的冲突更新，避免过期终端回退阅读进度|
+|`GET /api/stats`|只读|`aid` 可选。`days` 取 1 至 90，`end` 为北京日期且不晚于今天。`compare=true` 同时读取等长前期。目录和在线指标为当前值|
+|`GET /api/runs`|只读|按账号、任务、类型、状态和时间区间过滤。支持从日期明细回查|
+|`GET /api/schedule/week`|只读|`aid`、`kind=send/flow`、`week=0..4`。每个日期取每条计划首个可执行时刻，复用调度器时间计算，不持有任务执行权|
+|`POST /api/schedule/preview`|运营|排期预览保留原下次执行字段，补充未来最多五次执行时间|
+|`GET /api/flows/presets/{preset}`|管理员|依固定名单加载打包在 `examples` 目录中的三份模板，校验后作为草稿返回|
+|`POST /api/flows/validate`|管理员|校验工作流定义，不发布、不执行节点|
+|`POST /api/accounts/{aid}/ai/inspect`|管理员|对已保存配置执行本地敏感词、知识和网站操作匹配|
+|`POST /api/accounts/{aid}/ai/test`|管理员|真实模型试答，仅使用本次请求附带的受限试答历史，不写入实际消息表|
+
+`initialize_schema()` 为旧库补建 `ix_conversation_id` 与 `ix_contacts_joined`。会话按账号、类型、目标和消息 ID 建索引。`app/conversations.py` 只返回消息中的公开业务字段，发送仍通过 `app/delivery.py` 复核授权与限额。前端收到实时变化后重新查询，已读进度和草稿不随 WebSocket 广播。

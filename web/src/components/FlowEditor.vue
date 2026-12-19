@@ -16,6 +16,10 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import {
   ArrowLeft,
+  Undo2,
+  Redo2,
+  Network,
+  ListChecks,
   Zap,
   Split,
   MessageSquareText,
@@ -34,7 +38,8 @@ import {
   Settings2,
   MousePointer2,
 } from 'lucide-vue-next'
-import { triggers, ops, warn, clone, randomKey, type Row, type Target } from '../state'
+import { useFlowHistory, arrangeGraph } from '../flowHistory'
+import { api, ok, triggers, ops, warn, clone, randomKey, type Row, type Target } from '../state'
 import Timing from './Timing.vue'
 import Targets from './Targets.vue'
 import ImageInput from './ImageInput.vue'
@@ -158,11 +163,14 @@ function remove() {
   edges.value = edges.value.filter((e) => e.source !== active.value && e.target !== active.value)
   select(start.value!.id)
 }
-function save() {
-  if (!data.value.name?.trim()) return warn('请输入工作流名称')
-  const payload = {
+function snapshot() {
+  return {
+    name: data.value.name,
+    trigger: data.value.trigger,
+    schedule: { ...data.value.schedule },
+    targets: targets.value.map((t) => ({ ...t })),
+    active: active.value,
     keyword: data.value.payload.keyword || '',
-    target: ['schedule', 'webhook'].includes(data.value.trigger) ? targets.value[0] || null : null,
     nodes: nodes.value.map((n) => ({
       id: n.id,
       x: Math.round(n.position.x),
@@ -175,7 +183,49 @@ function save() {
       port: e.sourceHandle || 'next',
     })),
   }
-  emit('save', { ...data.value, payload })
+}
+
+const { undo, redo, travel, drag } = useFlowHistory(
+  snapshot,
+  (s) => {
+    data.value.name = s.name
+    data.value.trigger = s.trigger
+    data.value.schedule = { ...s.schedule }
+    data.value.payload.keyword = s.keyword
+    targets.value = s.targets.map((t) => ({ ...t }))
+    nodes.value = s.nodes.map(makeNode)
+    edges.value = s.edges.map(makeEdge)
+    active.value = s.active
+    fit()
+  },
+  () => props.saving,
+)
+
+function job() {
+  const { nodes, edges, keyword } = snapshot()
+  const target = ['schedule', 'webhook'].includes(data.value.trigger) ? targets.value[0] || null : null
+  return { ...data.value, payload: { nodes, edges, keyword, target } }
+}
+const checking = ref(false)
+async function check() {
+  if (checking.value || props.saving) return
+  if (!data.value.name?.trim()) return warn('请先输入工作流名称')
+  checking.value = true
+  const graph = job()
+  try {
+    await api('/flows/validate', 'POST', graph)
+    if (JSON.stringify(job()) === JSON.stringify(graph)) ok('流程结构检查通过，未保存或执行')
+  } finally {
+    checking.value = false
+  }
+}
+function save() {
+  if (!data.value.name?.trim()) return warn('请输入工作流名称')
+  emit('save', job())
+}
+function arrange() {
+  arrangeGraph(nodes.value, edges.value)
+  fit()
 }
 function append(field: string) {
   current.value!.data.value += '{{' + field + '}}'
@@ -228,6 +278,8 @@ function append(field: string) {
             :delete-key-code="null"
             :default-viewport="{ zoom: 1 }"
             @connect="connect"
+            @node-drag-start="drag(true)"
+            @node-drag-stop="drag(false)"
             @node-click="({ node }) => select(node.id)"
             @pane-click="panel = false"
           >
@@ -262,6 +314,43 @@ function append(field: string) {
               </div>
             </template>
           </VueFlow>
+          <div class="flow-tools" role="group" aria-label="画布操作">
+            <button
+              aria-label="撤销"
+              title="撤销 (Ctrl / ⌘ Z)"
+              :disabled="!undo.length || saving"
+              @click="travel()"
+            >
+              <Undo2 />
+            </button>
+            <button
+              aria-label="重做"
+              title="重做 (Ctrl / ⌘ Shift Z)"
+              :disabled="!redo.length || saving"
+              @click="travel(true)"
+            >
+              <Redo2 />
+            </button>
+            <i />
+            <button
+              aria-label="自动排列"
+              title="自动排列"
+              :disabled="nodes.length < 2 || saving"
+              @click="arrange"
+            >
+              <Network />
+              <span>自动排列</span>
+            </button>
+            <button
+              aria-label="检查结构"
+              title="检查流程结构，不执行工作流"
+              :disabled="saving || checking"
+              @click="check"
+            >
+              <ListChecks />
+              <span>检查结构</span>
+            </button>
+          </div>
           <div class="flow-tip">
             <MousePointer2 :size="14" />
             点击左侧添加，拖动端点连线
@@ -645,6 +734,79 @@ function append(field: string) {
   .flow-main .inspector {
     border-radius: 16px 0 0;
     box-shadow: 0 -6px 16px #192d5e08;
+  }
+}
+.flow-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  z-index: 5;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.flow-tools button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9px;
+  color: var(--body);
+  font-size: 13px;
+  padding: 0 8px;
+}
+.flow-tools button:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--primary);
+}
+.flow-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.flow-tools svg {
+  width: 17px;
+  height: 17px;
+}
+.flow-tools i {
+  height: 17px;
+  width: 1px;
+  background: var(--line);
+  margin-inline: 4px;
+}
+.flow-tip {
+  left: auto;
+  top: auto;
+  bottom: 16px;
+  right: 16px;
+}
+@media (max-width: 1100px) {
+  .flow-tools {
+    left: 10px;
+    top: 10px;
+  }
+  .flow-tools button span {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .flow-tip {
+    display: none;
+  }
+  .flow-tools button {
+    min-height: 36px;
+    min-width: 39px;
+  }
+}
+@media (max-height: 540px) {
+  .flow-tools button {
+    min-height: 28px;
   }
 }
 </style>

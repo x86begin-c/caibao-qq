@@ -1,10 +1,23 @@
 {
   "name": "caibao-icalingua",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "description": "Private stdio transport for the Icalingua++ OICQ client",
   "type": "commonjs",
-  "engines": { "node": ">=22.12.0" },
-  "scripts": { "test": "node --test test/*.test.cjs" },
-  "dependencies": { "oicq-icalingua-plus-plus": "1.26.34" }
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "oicq-icalingua-plus-plus": "1.26.34"
+  },
+  "overrides": {
+    "oicq-icalingua-plus-plus": {
+      "axios": "1.22.0",
+      "probe-image-size": "7.5.0",
+      "ws": "7.5.16"
+    }
+  }
 }

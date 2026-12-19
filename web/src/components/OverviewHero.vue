@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Plus, QrCode, CalendarDays, ListChecks, Send, UserRoundPlus } from 'lucide-vue-next'
-import { state, isAdmin, canWrite, tickets } from '../state'
+import {
+  Plus,
+  QrCode,
+  CalendarDays,
+  ListChecks,
+  Send,
+  UserRoundPlus,
+  ChevronDown,
+  Check,
+} from 'lucide-vue-next'
+import { state, isAdmin, canWrite, tickets, selected, nameOf } from '../state'
 import Seascape from './Seascape.vue'
 const router = useRouter()
+const scope = defineModel<number>({ required: true })
 const now = ref(new Date())
 const timer = window.setInterval(() => {
   now.value = new Date()
@@ -13,8 +23,10 @@ onUnmounted(() => window.clearInterval(timer))
 const emit = defineEmits<{ midnight: [] }>()
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeZone: 'Asia/Shanghai' })
 const date = computed(() => dateFormat.format(now.value).replace('星期', '  星期'))
+const hour = computed(() => (now.value.getUTCHours() + 8) % 24)
+const night = computed(() => hour.value < 5 || hour.value >= 18)
 const greeting = computed(() => {
-  const h = (now.value.getUTCHours() + 8) % 24
+  const h = hour.value
   return h < 5 || h >= 18
     ? '晚上好'
     : h < 9
@@ -31,17 +43,62 @@ watch(date, () => emit('midnight'))
   <section class="heading sky">
     <Seascape />
     <div class="welcome">
-      <div class="date">
-        <CalendarDays :size="14" />
-        {{ date }}
-        <i />
-        全部账号
-      </div>
       <h1>
         <span class="sr-only">运营概览 ·</span>
-        {{ greeting }}，
+        <span class="greeting">{{ greeting }}，</span>
         <span class="username">{{ state.user?.name }}</span>
+        <svg v-if="night" aria-hidden="true" width="26" height="26" viewBox="0 0 28 28">
+          <path d="M22 19A11 11 0 0 1 8 4a11.7 11.7 0 1 0 14 15" fill="#ffb133" />
+          <path d="M22 19A11 11 0 0 1 8 4C3 16 12 24 22 19" fill="#ffda61" />
+          <path
+            d="M20 1q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6M13 9q0 3 3 3-3 0-3 3 0-3-3-3 3 0 3-3"
+            fill="#fb962b"
+          />
+        </svg>
+        <svg v-else aria-hidden="true" width="26" height="26" viewBox="0 0 28 28">
+          <defs>
+            <linearGradient id="golden" x2="0" y2="1">
+              <stop stop-color="#ffde60" />
+              <stop offset="1" stop-color="#ff9628" />
+            </linearGradient>
+          </defs>
+          <circle cx="14" cy="14" r="8.2" fill="url(#golden)" />
+          <path
+            v-for="i in 8"
+            :key="i"
+            d="M14 1.5v2"
+            stroke="#ffaa26"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            :transform="`rotate(${i * 45} 14 14)`"
+          />
+        </svg>
       </h1>
+      <div class="date">
+        <CalendarDays :size="14" />
+        <span class="full-date">{{ date }}</span>
+        <span class="month-date">{{ date.slice(date.indexOf('年') + 1) }}</span>
+        <i />
+        <el-dropdown v-if="selected" trigger="click" @command="(v: number) => (scope = v)">
+          <button aria-label="切换概览统计范围" class="choose-scope">
+            {{ scope ? '当前账号' : '全部账号' }}
+            <ChevronDown :size="14" />
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item :command="0">
+                <span class="flex">全部账号</span>
+                <Check v-if="!scope" :size="15" />
+              </el-dropdown-item>
+              <el-dropdown-item :command="state.aid">
+                <span class="flex clamp">当前账号 · {{ nameOf(selected) }}</span>
+                <Check v-if="scope" :size="15" />
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <span v-else>全部账号</span>
+      </div>
       <div class="actions">
         <el-button
           type="primary"
@@ -67,7 +124,7 @@ watch(date, () => emit('midnight'))
             添加群好友
           </el-button>
         </template>
-        <el-button v-else :icon="ListChecks" @click="tickets()">
+        <el-button v-else-if="state.aid || !isAdmin" :icon="ListChecks" @click="tickets()">
           待办中心
           <span v-if="state.pending" class="pending">
             {{ state.pending > 99 ? '99+' : state.pending }}
@@ -79,256 +136,269 @@ watch(date, () => emit('midnight'))
 </template>
 <style scoped>
 .sky {
-  --from: var(--mast);
+  --sky-left: color-mix(in srgb, var(--hero-start) 83%, var(--card));
   position: relative;
-  overflow: hidden;
   isolation: isolate;
-  color: #fff;
-  background: var(--from);
-  border-radius: 19px;
-  border: 1px solid #ffffff0f;
-  min-height: 180px;
-  padding: 25px clamp(24px, 2.35vw, 42px);
-  margin-bottom: 18px;
-  box-shadow: 0 4px 16px -9px #10353d33;
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--grid-gap);
+  padding: 20px clamp(24px, 2.2vw, 38px);
+  background: var(--sky-left);
+  overflow: hidden;
+  border-radius: calc(var(--radius) + 2px);
+  color: var(--hero-ink);
+  box-shadow: var(--shadow);
+  min-height: 158px;
 }
-.sky .seascape {
+.sky :deep(.seascape) {
   position: absolute;
-  height: auto;
-  width: clamp(650px, 66%, 945px);
-  right: -1px;
-  top: 50%;
-  transform: translateY(-47%);
   z-index: -2;
-  mask-image: linear-gradient(90deg, transparent 0%, #0005 13%, #000 42%);
+  height: 100%;
+  inset: 0 0 0 auto;
+  width: auto;
+  min-width: 52%;
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 22%, #000 49%);
+  overflow: visible;
 }
 .sky:before {
   content: '';
   position: absolute;
-  inset: 0;
   z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 54% 160% at 12% 120%, #08958336, transparent),
-    linear-gradient(100deg, var(--from) 4%, transparent 74%);
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    var(--sky-left) 10%,
+    color-mix(in srgb, var(--sky-left) 92%, transparent) 31%,
+    transparent 68%
+  );
 }
 .sky:after {
   content: '';
   position: absolute;
-  inset: 0;
-  z-index: -1;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse at -17% 157%,
-    transparent 51%,
-    #c8fff31c 51.25%,
-    transparent 51.5%,
-    transparent 56%,
-    #c8fff30e 56.25%,
-    transparent 56.5%
-  );
-  width: 52%;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 8%, transparent);
 }
 .welcome {
-  max-width: 100%;
   min-width: 0;
-}
-.date {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--caption);
-  font-size: 12px;
-  font-weight: 470;
-  letter-spacing: 0.04em;
-  white-space: pre;
-}
-.date i {
-  height: 10px;
-  width: 1px;
-  background: currentColor;
-  opacity: 0.48;
-  margin-inline: 5px;
+  max-width: 58%;
 }
 h1 {
   display: flex;
-  align-items: baseline;
-  white-space: nowrap;
-  line-height: 1.28;
-  font-size: clamp(26px, 2vw, 34px);
-  font-weight: 670;
-  letter-spacing: 0.015em;
-  margin-top: 9px;
-  max-width: min(45vw, 600px);
+  align-items: center;
+  font-size: clamp(24px, 1.85vw, 31px);
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.greeting,
+h1 svg {
+  flex: none;
+}
+h1 svg {
+  margin-left: 12px;
 }
 .username {
-  font-weight: 600;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: -0.027em;
+}
+.date,
+.choose-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hero-body);
+  font-size: 13px;
+}
+.date {
+  height: 26px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.date i {
+  height: 11px;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.3;
+  margin: 0 5px;
+}
+.choose-scope {
+  gap: 4px;
+  font-weight: 500;
+  height: 28px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.choose-scope:hover {
+  color: var(--primary);
 }
 .actions {
-  margin-top: 21px;
+  margin-top: 16px;
   gap: 10px;
 }
-.sky .el-button {
+.actions :deep(.el-button) {
   height: 37px;
   padding-inline: 16px;
-  border-radius: 9px;
-  font-size: 13px;
-  box-shadow: none;
-  font-weight: 560;
+  font-weight: 550;
 }
-.sky .el-button--primary {
-  background: var(--cta);
-  border-color: transparent;
-  color: var(--mast);
+.actions :deep(.el-button:not(.el-button--primary)) {
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--hero-ink);
+  border-color: color-mix(in srgb, var(--hero-ink) 9%, transparent);
+  box-shadow: 0 2px 3px #18468508;
 }
-.sky .el-button:not(.el-button--primary) {
-  background: #ffffff12;
-  border: 1px solid #e7fffa42;
-  color: #fff;
-  backdrop-filter: blur(10px);
-}
-.sky .el-button:hover {
-  background: white;
-  color: var(--mast);
-  border-color: transparent;
+.actions :deep(.el-button:not(.el-button--primary):hover) {
+  background: var(--card);
+  color: var(--primary);
+  border-color: var(--el-color-primary-light-7);
 }
 .pending {
-  font-size: 11px;
-  font-weight: 650;
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: #ffffff35;
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--primary);
 }
-@media (min-width: 1580px) {
+@media (min-width: 1640px) {
   .sky {
-    min-height: 200px;
-    padding-block: 32px;
+    min-height: 168px;
+  }
+  .sky :deep(.seascape) {
+    right: 4%;
   }
 }
-@media (max-width: 1180px) {
+@media (max-width: 1160px) {
   .sky {
-    min-height: 166px;
-    padding: 21px 24px;
+    padding: 18px 23px;
+    min-height: 149px;
   }
-  .sky .seascape {
-    width: 610px;
-  }
-  .sky .el-button {
-    padding-inline: 13px;
-  }
-  .sky:before {
-    background: linear-gradient(90deg, var(--from) 6%, transparent 82%);
-  }
-}
-@media (max-width: 980px) {
-  .sky {
-    padding: 20px;
-  }
-  .sky .seascape {
-    width: 585px;
-  }
-  .sky .el-button {
-    padding-inline: 12px;
-  }
-}
-@media (max-width: 760px) {
-  .sky .seascape {
-    width: 555px;
-    right: -46px;
+  .sky :deep(.seascape) {
+    right: -4%;
   }
   .sky:before {
     background: linear-gradient(
-      90deg,
-      var(--from) 0%,
-      color-mix(in srgb, var(--from) 65%, transparent) 34%,
-      transparent 78%
+      100deg,
+      var(--sky-left) 20%,
+      color-mix(in srgb, var(--sky-left) 86%, transparent) 40%,
+      transparent 73%
     );
   }
-  .sky .task {
-    display: none;
-  }
-  .sky .el-button.mass {
-    background: var(--cta);
-    color: var(--mast);
-    border-color: transparent;
-  }
-  h1 {
-    font-size: 24px;
-    max-width: 60vw;
-  }
-  .sky {
-    padding: 20px;
-    margin-bottom: 13px;
-    min-height: 156px;
-  }
 }
-@media (max-width: 545px) {
+@media (max-width: 720px) {
   .sky {
-    min-height: 153px;
-    border-radius: 16px;
-    padding: 17px;
+    padding: 17px 17px 16px;
+    min-height: 143px;
   }
-  .sky .seascape {
-    width: 520px;
-    right: -73px;
-    transform: translateY(-49%);
-    mask-image: none;
+  .sky :deep(.seascape) {
+    right: calc(23% - 166px);
+    height: 89%;
+    top: auto;
+    bottom: -2%;
   }
   .sky:before {
-    background:
-      linear-gradient(
-        90deg,
-        var(--from) 4%,
-        color-mix(in srgb, var(--from) 82%, transparent) 32%,
-        transparent 76%
-      ),
-      linear-gradient(0deg, #001f294d, transparent 43%);
+    background: linear-gradient(
+      104deg,
+      var(--sky-left) 0%,
+      color-mix(in srgb, var(--sky-left) 76%, transparent) 36%,
+      transparent 68%
+    );
   }
   h1 {
     font-size: 22px;
-    max-width: 52vw;
-    margin-top: 11px;
+  }
+  h1 svg {
+    width: 21px;
+    height: 21px;
+    margin-left: 7px;
   }
   .date {
-    font-size: 11px;
-    letter-spacing: 0;
-    gap: 5px;
+    font-size: 12px;
+    margin-top: 4px;
+    gap: 6px;
   }
   .date i {
-    margin-inline: 1px;
+    margin-inline: 3px;
+  }
+  .choose-scope {
+    height: 34px;
+    font-size: 12px;
+    gap: 2px;
+  }
+  .welcome {
+    max-width: 100%;
+  }
+  .username {
+    max-width: 35vw;
+  }
+  .actions .task {
+    display: none;
   }
   .actions {
+    margin-top: 15px;
     gap: 8px;
-    margin-top: 21px;
   }
-  .sky .el-button {
-    height: 37px;
-    font-size: 12px;
-    padding-inline: 10px;
+  .actions :deep(.el-button) {
+    min-height: 38px;
+    height: 38px;
+    padding: 9px 13px;
+    font-size: 13px;
   }
-  .sky .el-button:not(.mass):not(.el-button--primary) {
-    background: #163b40aa;
+  .actions :deep(.el-button.mass) {
+    color: white;
+    background: var(--active-fill);
+    border-color: transparent;
+    box-shadow: 0 2px 6px var(--accent-shadow);
   }
 }
-@media (max-width: 379px) {
+.month-date {
+  display: none;
+}
+@media (max-width: 540px) {
+  .full-date {
+    display: none;
+  }
+  .month-date {
+    display: inline;
+  }
+  .sky :deep(.seascape) {
+    right: calc(19% - 117px);
+    height: 67%;
+    bottom: 14%;
+    mask-image:
+      linear-gradient(90deg, transparent 22%, #000 49%), linear-gradient(#000 84%, transparent 100%);
+    mask-composite: intersect;
+  }
+  .sky:before {
+    background: linear-gradient(
+      100deg,
+      var(--sky-left) 3%,
+      color-mix(in srgb, var(--sky-left) 87%, transparent) 43%,
+      transparent 66%
+    );
+  }
+}
+@media (max-width: 380px) {
   .sky {
-    padding: 16px 12px;
-    min-height: 0;
+    padding: 14px;
+    min-height: 132px;
+  }
+  .sky :deep(.seascape) {
+    height: 61%;
+    right: calc(16% - 99px);
+    bottom: 17%;
   }
   h1 {
     font-size: 20px;
   }
   .date {
-    font-size: 10px;
+    font-size: 11px;
   }
-  .sky .seascape {
-    right: -94px;
+  .date > svg {
+    display: none;
   }
-  .sky .el-button {
-    padding-inline: 8px;
+  .actions :deep(.el-button) {
+    padding-inline: 9px;
+    font-size: 12px;
   }
 }
 </style>

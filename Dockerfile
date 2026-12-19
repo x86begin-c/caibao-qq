@@ -21,6 +21,7 @@ COPY requirements.txt requirements-postgres.txt ./
 # are readable by the service user even if the ZIP was extracted with umask 077.
 RUN --mount=type=secret,id=build_ca \
     --mount=type=bind,source=app,target=/mnt/src \
+    --mount=type=bind,source=examples,target=/mnt/examples \
     --mount=type=bind,from=frontend,source=/export,target=/mnt/dist \
     --mount=type=bind,from=frontend,source=/bridge,target=/mnt/bridge \
     --mount=type=bind,from=frontend,source=/usr/local/bin/node,target=/mnt/node \
@@ -31,9 +32,10 @@ RUN --mount=type=secret,id=build_ca \
     && useradd --system --uid 10001 --gid 10001 --no-create-home caibao \
     && install -d -m 0700 -o caibao -g caibao /app/data /run/caibao/qq1 /run/caibao/qq2 /run/caibao/qq3 \
     && install -m 0755 /mnt/node /usr/local/bin/node \
-    && mkdir -p app web/dist bridge \
+    && mkdir -p app examples web/dist bridge \
+    && cp /mnt/examples/*.json examples/ \
     && cp /mnt/src/*.py app/ && cp -R /mnt/dist/. web/dist/ && cp -R /mnt/bridge/. bridge/ \
-    && chmod -R a+rX,go-w app web bridge \
+    && chmod -R a+rX,go-w app web bridge examples \
     && python -c "import subprocess; subprocess.run(['node', 'bridge/worker.cjs', '--check'], user=10001, group=10001, check=True)"
 USER 10001:10001
 EXPOSE 3000

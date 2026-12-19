@@ -1,12 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
   <defs>
-    <linearGradient id="bay" x1=".17" y1=".03" x2=".85" y2=".96"><stop stop-color="#169687"/><stop offset="1" stop-color="#075553"/></linearGradient>
-    <linearGradient id="gem" x2=".43" y2="1"><stop stop-color="#d2ffe9"/><stop offset="1" stop-color="#68d5c1"/></linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2=".82" y2="1">
+      <stop stop-color="#56abff"/><stop offset=".52" stop-color="#366dfb"/><stop offset="1" stop-color="#2b40dd"/>
+    </linearGradient>
+    <linearGradient id="bow" x1=".75" y1="0" x2=".26" y2=".94">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#87d8ff"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1=".02" x2="1" y2=".85">
+      <stop stop-color="#b8edff"/><stop offset="1" stop-color="#60acff"/>
+    </linearGradient>
   </defs>
-  <rect width="48" height="48" rx="14" fill="url(#bay)"/>
-  <path d="M23.8 8 9.3 25.1l10.4-2.2 4.1-14.9Z" fill="#fff"/>
-  <path d="M26.9 9.5c6 3.8 9.5 8.7 12.2 15.6L23.6 22 26.9 9.5Z" fill="url(#gem)"/>
-  <path d="m7.2 28.8 15.7-3.1 17.6 3.1L24 40.2 7.2 28.8Z" fill="#fff"/>
-  <path d="m22.9 25.7 17.6 3.1L24 40.2l-1.1-14.5Z" fill="#8ce1c8"/>
-  <path d="M36 4.5c.8 4.6 2.3 6 6.2 6.8-4.1 1.1-5.2 2.2-6.2 6.4-1-4.1-2.3-5.4-6.3-6.4 4.2-.9 5.2-2.5 6.3-6.8Z" fill="#ffd687"/>
+  <rect width="48" height="48" rx="14" fill="url(#sky)"/>
+  <path d="M25.5 6 8.1 26.3l12.4-2.2Z" fill="url(#bow)"/>
+  <path d="M25.5 6 8.1 26.3l6.7-3.8Z" fill="white"/>
+  <path d="M27.9 9.2q7.4 5.5 11.4 15.1l-15.6 2.9Z" fill="url(#bow)"/>
+  <path d="m27.9 9.2 3.3 11.3-7.5 6.7Z" fill="#fff"/>
+  <path d="m5.9 28.6 17.3 2.1 18.9-4.4-10.7 11.3L17 39.4Z" fill="white"/>
+  <path d="m5.9 28.6 17.3 2.1-6.2 8.7Z" fill="url(#hull)"/>
+  <path d="m17 39.4 6.2-8.7 8.2 6.9Z" fill="#e2f5ff"/>
+  <path d="M37.2 4.7c.7 4.3 1.7 5.3 5.7 6-4 1-5 1.9-5.7 6.1-.8-4.2-1.8-5.2-5.7-6.1 4-.8 4.9-1.7 5.7-6Z" fill="#ffe388"/>
 </svg>

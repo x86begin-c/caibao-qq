@@ -61,9 +61,17 @@ try {
     const layout = await current.locator('.daily').evaluate((el) => {
       const info = el.querySelector('.inbox-panel').getBoundingClientRect()
       const quick = el.querySelector('.launch').getBoundingClientRect()
-      return innerWidth > 820
-        ? Math.abs(info.y - quick.y) < 1 && quick.x - info.right >= 10
-        : quick.y - info.bottom >= 10 && Math.abs(quick.x - info.x) < 1
+      if (innerWidth > 720 && innerWidth <= 900)
+        return Math.abs(info.y - quick.y) < 1 && quick.x - info.right >= 10
+      const stacked = quick.y - info.bottom >= 10 && Math.abs(quick.x - info.x) < 1
+      if (innerWidth <= 720) return stacked
+      const trend = document.querySelector('.trend-panel').getBoundingClientRect()
+      return (
+        stacked &&
+        info.x - trend.right >= 10 &&
+        Math.abs(info.y - trend.y) < 1 &&
+        Math.abs(quick.bottom - trend.bottom) < 1
+      )
     })
     assert.ok(layout, '检查申请概览与快捷操作的列宽和间距')
   }
@@ -105,6 +113,12 @@ try {
   await desktop.locator('.sidebar .unread-count').filter({ hasText: /^1$/ }).waitFor()
   await checkActionLayout()
   await shot('home')
+  await desktop.setViewportSize({ width: 850, height: 1024 })
+  await desktop.waitForFunction(
+    () => getComputedStyle(document.querySelector('.daily')).gridTemplateColumns.split(' ').length === 2,
+  )
+  await checkActionLayout()
+  await desktop.setViewportSize({ width: 1440, height: 1100 })
   await desktop.getByTitle('切换外观').click()
   await checkActionLayout()
   await shot('night')
@@ -254,11 +268,14 @@ try {
   await modal().getByLabel('批量验证消息').fill('你好 {昵称}，我们在 {群号}')
   await button('预检名单', modal()).click()
   await modal().getByText('你好 群成员甲，我们在 66778899').waitFor()
+  await shot('friends-preview')
   await button('加入待提交（2）', modal()).click()
   await button('查看待提交', modal()).click()
   await list.nth(1).waitFor()
   assert.equal((await summary()).prepared, 2)
   await button('逐项处理').click()
+  await button('已在 QQ 提交，下一条').waitFor()
+  await shot('handoff')
   await button('已在 QQ 提交，下一条').click()
   await confirm()
   await button('已在 QQ 提交').waitFor()

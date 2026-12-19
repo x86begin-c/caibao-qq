@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { ElLoading } from 'element-plus'
 import { ImagePlus, Trash2 } from 'lucide-vue-next'
 import { fileText, warn, confirm } from '../state'
+defineProps<{ compact?: boolean }>()
 const value = defineModel<string>({ default: '' })
 const input = ref<HTMLInputElement>()
 const limit = 2 * 1024 * 1024
@@ -97,9 +98,16 @@ async function read(e: Event) {
       accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif"
     />
     <img v-if="value" :src="value" alt="待发送图片" class="thumb" />
-    <el-button :icon="ImagePlus" @click="input?.click()">{{ value ? '更换' : '上传图片' }}</el-button>
-    <el-button v-if="value" :icon="Trash2" @click="value = ''" title="移除图片" />
-    <span class="hint" v-else>发送上限 2 MB，大图可在本机压缩</span>
+    <el-button
+      :icon="ImagePlus"
+      :link="compact"
+      :aria-label="value ? '更换图片' : '上传图片'"
+      @click="input?.click()"
+    >
+      {{ value ? '更换' : compact ? '图片' : '上传图片' }}
+    </el-button>
+    <el-button v-if="value" :link="compact" :icon="Trash2" @click="value = ''" title="移除图片" />
+    <span class="hint" v-if="!compact && !value">发送上限 2 MB，大图可在本机压缩</span>
   </div>
 </template>
 <style scoped>

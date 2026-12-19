@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import AccountUsage from '../components/AccountUsage.vue'
 import ConnectionGuide from '../components/ConnectionGuide.vue'
 import QQScan from '../components/QQScan.vue'
 import IcaScan from '../components/IcaScan.vue'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Copy,
+  Search,
+  Info,
   Settings2,
   QrCode,
   RefreshCw,
@@ -36,6 +39,59 @@ import {
 } from '../state'
 const route = useRoute(),
   router = useRouter()
+const filter = ref('all'),
+  search = ref('')
+const usage = ref<Row>(),
+  usageFailed = ref(false)
+const available = computed(() =>
+  state.accounts.filter((a) => {
+    const term = search.value.trim().toLowerCase()
+    return (
+      (filter.value === 'all' ||
+        (filter.value === 'online'
+          ? a.online
+          : filter.value === 'check'
+            ? a.enabled && !a.online
+            : !a.enabled)) &&
+      [a.qq, a.nickname, a.label, a.protocol].some((field) =>
+        String(field || '')
+          .toLowerCase()
+          .includes(term),
+      )
+    )
+  }),
+)
+const views = computed(() => [
+  { key: 'all', name: '全部账号', n: state.accounts.length },
+  { key: 'online', name: '在线', n: state.accounts.filter((a) => a.online).length },
+  { key: 'check', name: '等待连接', n: state.accounts.filter((a) => a.enabled && !a.online).length },
+  { key: 'stopped', name: '已停止', n: state.accounts.filter((a) => !a.enabled).length },
+])
+let usageVersion = 0,
+  usageTimer = 0
+async function loadUsage() {
+  if (!state.accounts.length || document.hidden) return
+  const version = ++usageVersion
+  try {
+    const result = await api('/account-usage', 'GET', undefined, true)
+    if (version === usageVersion) {
+      usage.value = result
+      usageFailed.value = false
+    }
+  } catch {
+    if (version === usageVersion) usageFailed.value = true
+  }
+}
+listen(['contacts', 'jobs', 'messages', 'accounts'], loadUsage, true, false)
+onMounted(() => {
+  usageTimer = window.setInterval(loadUsage, 15000)
+  document.addEventListener('visibilitychange', loadUsage)
+})
+onUnmounted(() => {
+  usageVersion++
+  clearInterval(usageTimer)
+  document.removeEventListener('visibilitychange', loadUsage)
+})
 const scan = ref<InstanceType<typeof QQScan>>()
 const ica = ref<InstanceType<typeof IcaScan>>()
 const checkId = ref(0),
@@ -147,13 +203,15 @@ function go(a: Row, path: string) {
   choose(a.id)
   router.push(path)
 }
-onMounted(() => {
-  if (route.query.new && isAdmin.value) {
+onMounted(openLogin)
+watch(() => route.query.new, openLogin, { flush: 'post' })
+function openLogin() {
+  if (route.path === '/accounts' && route.query.new && isAdmin.value) {
     if (route.query.new === 'icalingua') ica.value?.open()
     else scan.value?.open()
     router.replace('/accounts')
   }
-})
+}
 </script>
 <template>
   <Heading note="用手机 QQ 扫码登录个人账号，独立管理每个账号的好友规则和发送限额。">
@@ -177,120 +235,161 @@ onMounted(() => {
   </Heading>
   <div class="stack">
     <ConnectionGuide v-if="!state.accounts.length" @create="scan?.open()" />
-    <div class="ac-grid" v-else>
-      <section
-        v-for="a in state.accounts"
-        :key="a.id"
-        class="panel account-card"
-        :class="{ selected: a.id === state.aid }"
-      >
-        <div class="pad">
-          <div class="row identity">
-            <Face :name="nameOf(a)" :qq="a.qq" :size="48" />
-            <div class="flex">
-              <h3 class="clamp">{{ nameOf(a) }}</h3>
-              <p class="clamp">QQ {{ a.qq }} {{ a.label ? a.nickname : '' }}</p>
-            </div>
-            <Badge
-              :color="a.online ? 'good' : a.enabled ? 'warn' : 'neutral'"
-              :label="a.online ? '在线' : a.enabled ? (a.connected ? 'QQ 离线' : '等待连接') : '已停止'"
-            />
-          </div>
-          <div class="between account-scope">
-            <span v-if="a.id === state.aid" class="row">
-              <Check :size="15" />
-              当前使用的账号
-            </span>
-            <button v-else class="text-link" @click="choose(a.id)">
-              切换为当前账号
-              <ChevronRight :size="14" />
-            </button>
-          </div>
-          <div class="properties">
-            <div class="between">
-              <span>接入协议</span>
-              <b>{{ a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }}</b>
-            </div>
-            <div class="between">
-              <span>账号核验</span>
-              <b :class="{ green: a.personal_verified }">
-                {{
-                  a.personal_verified
-                    ? '个人 QQ · 已核验'
-                    : a.paired
-                      ? '个人 QQ · 等待连接'
-                      : '手动接入 · 未核验客户端'
-                }}
-              </b>
-            </div>
-            <div class="between" v-if="a.paired && a.qq_version">
-              <span>电脑 QQ</span>
-              <b>{{ a.qq_version }}</b>
-            </div>
-            <div class="between">
-              <span>协议端</span>
-              <b>{{ a.version || '未报告版本' }}</b>
-            </div>
-            <div class="between">
-              <span>最后在线检查</span>
-              <b>{{ fmt(a.seen) }}</b>
-            </div>
-            <div class="between">
-              <span>发送限额</span>
-              <b>{{ a.policy.per_minute }} 条 / 分钟 · {{ a.policy.per_day }} 条 / 天</b>
-            </div>
-            <div class="between">
-              <span>AI 回复</span>
-              <b :class="{ green: a.ai_enabled }">{{ a.ai_enabled ? '已开启' : '已关闭' }}</b>
-            </div>
-          </div>
-          <div class="actions access">
-            <el-button
-              v-if="isAdmin && a.paired"
-              :icon="QrCode"
-              :disabled="!a.enabled"
-              @click="a.protocol === 'icalingua' ? ica?.open(a) : scan?.open(a)"
-              v-show="a.protocol !== 'icalingua' || !a.online"
-            >
-              {{ a.online ? '登录管理' : '重新登录' }}
-            </el-button>
-            <el-button v-else-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
-            <el-button
-              v-if="isAdmin && !a.online && !a.connected"
-              @click="a.protocol === 'icalingua' ? scan?.open(a) : ica?.open(a)"
-            >
-              切至 {{ a.protocol === 'icalingua' ? 'NapCat' : 'Icalingua++' }}
-            </el-button>
-            <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
-            <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">日志</el-button>
-          </div>
-        </div>
-        <div class="bottom between">
-          <button class="text-link" @click="checkId = a.id">接口回执</button>
-          <button class="text-link" @click="go(a, '/tasks')">
-            独立任务
-            <ChevronRight :size="15" />
+    <template v-else>
+      <div v-if="state.accounts.length > 1" class="account-tools between">
+        <div class="views" role="group" aria-label="账号状态">
+          <button
+            v-for="v in views"
+            :key="v.key"
+            :aria-pressed="filter === v.key"
+            @click="filter = v.key"
+          >
+            {{ v.name }}
+            <span>{{ v.n }}</span>
           </button>
-          <div class="row" v-if="isAdmin">
-            <button class="text-link" v-if="a.enabled" @click="control(a, 'reconnect')">
-              <RefreshCw :size="14" />
-              重连
-            </button>
-            <button
-              class="text-link"
-              :class="{ danger: a.enabled }"
-              @click="control(a, a.enabled ? 'stop' : 'start')"
-            >
-              <Power :size="14" />
-              {{ a.enabled ? '停止接入' : '启用接入' }}
-            </button>
-          </div>
         </div>
-      </section>
-    </div>
-    <p class="note">
-      扫码登录默认使用 NapCat。需要从财宝提交群友或入群申请，可选择 Icalingua++
-      扫码。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
+        <el-input v-model="search" placeholder="搜索账号、昵称或协议" :prefix-icon="Search" clearable />
+      </div>
+      <div class="ac-grid" :class="{ solo: available.length === 1 }">
+        <section
+          v-for="a in available"
+          :key="a.id"
+          class="panel account-card"
+          :class="{ selected: a.id === state.aid }"
+        >
+          <div class="account-main pad">
+            <div class="row identity">
+              <Face :name="nameOf(a)" :qq="a.qq" :size="48" />
+              <div class="flex">
+                <h3 class="clamp">{{ nameOf(a) }}</h3>
+                <p class="clamp">QQ {{ a.qq }} {{ a.label ? a.nickname : '' }}</p>
+              </div>
+              <Badge
+                :color="a.online ? 'good' : a.enabled ? 'warn' : 'neutral'"
+                :label="
+                  a.online ? '在线' : a.enabled ? (a.connected ? 'QQ 离线' : '等待连接') : '已停止'
+                "
+              />
+            </div>
+            <div class="between account-scope">
+              <span v-if="a.id === state.aid" class="row">
+                <Check :size="15" />
+                当前使用的账号
+              </span>
+              <button v-else class="text-link" @click="choose(a.id)">
+                切换为当前账号
+                <ChevronRight :size="14" />
+              </button>
+            </div>
+            <div class="properties">
+              <div class="between">
+                <span>接入协议</span>
+                <b>{{ a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }}</b>
+              </div>
+              <div class="between">
+                <span>账号核验</span>
+                <b :class="{ green: a.personal_verified }">
+                  {{
+                    a.personal_verified
+                      ? '个人 QQ · 已核验'
+                      : a.paired
+                        ? '个人 QQ · 等待连接'
+                        : '手动接入 · 未核验客户端'
+                  }}
+                </b>
+              </div>
+              <div class="between" v-if="a.paired && a.qq_version">
+                <span>电脑 QQ</span>
+                <b>{{ a.qq_version }}</b>
+              </div>
+              <div class="between">
+                <span>协议端</span>
+                <b>{{ a.version || '未报告版本' }}</b>
+              </div>
+              <div class="between">
+                <span>最后在线检查</span>
+                <b>{{ fmt(a.seen) }}</b>
+              </div>
+              <div class="between">
+                <span>AI 回复</span>
+                <b :class="{ green: a.ai_enabled }">{{ a.ai_enabled ? '已开启' : '已关闭' }}</b>
+              </div>
+            </div>
+            <div class="actions access">
+              <el-button
+                v-if="isAdmin && a.paired"
+                :icon="QrCode"
+                :disabled="!a.enabled"
+                @click="a.protocol === 'icalingua' ? ica?.open(a) : scan?.open(a)"
+                v-show="a.protocol !== 'icalingua' || !a.online"
+              >
+                {{ a.online ? '登录管理' : '重新登录' }}
+              </el-button>
+              <el-button v-else-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
+              <el-button
+                v-if="isAdmin && !a.online && !a.connected"
+                @click="a.protocol === 'icalingua' ? scan?.open(a) : ica?.open(a)"
+              >
+                切至 {{ a.protocol === 'icalingua' ? 'NapCat' : 'Icalingua++' }}
+              </el-button>
+              <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
+              <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">
+                日志
+              </el-button>
+            </div>
+          </div>
+          <AccountUsage
+            :account="a"
+            :usage="usage?.accounts[a.id]"
+            :updated="usage?.ts"
+            :failed="usageFailed"
+            @visit="(path) => go(a, path)"
+            @retry="loadUsage"
+          />
+          <div class="bottom between">
+            <button class="text-link" @click="checkId = a.id">接口回执</button>
+            <button class="text-link" @click="go(a, '/tasks')">
+              独立任务
+              <ChevronRight :size="15" />
+            </button>
+            <div class="row" v-if="isAdmin">
+              <button class="text-link" v-if="a.enabled" @click="control(a, 'reconnect')">
+                <RefreshCw :size="14" />
+                重连
+              </button>
+              <button
+                class="text-link"
+                :class="{ danger: a.enabled }"
+                @click="control(a, a.enabled ? 'stop' : 'start')"
+              >
+                <Power :size="14" />
+                {{ a.enabled ? '停止接入' : '启用接入' }}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="panel" v-if="!available.length">
+        <Empty title="没有匹配的账号">
+          <el-button
+            @click="
+              () => {
+                filter = 'all'
+                search = ''
+              }
+            "
+          >
+            清除筛选
+          </el-button>
+        </Empty>
+      </div>
+    </template>
+    <p class="note account-tips">
+      <Info :size="16" />
+      <span>
+        扫码登录默认使用 NapCat。需要从财宝提交群友或入群申请，可选择 Icalingua++
+        扫码。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
+      </span>
     </p>
   </div>
   <IcaScan v-if="isAdmin" ref="ica" />
@@ -499,6 +598,8 @@ onMounted(() => {
 <style scoped>
 .account-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
 }
 .account-card.selected {
   border-color: var(--el-color-primary-light-7);
@@ -510,8 +611,121 @@ onMounted(() => {
 .account-card .identity {
   gap: 13px;
 }
-.account-card .pad {
-  background: linear-gradient(165deg, var(--pale), var(--card) 48%);
+.account-card .account-main {
+  background: linear-gradient(155deg, var(--pale), var(--card) 44%);
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.account-card .usage {
+  border-top: 1px solid var(--line);
+}
+.account-card .properties {
+  flex: 1;
+}
+.account-card .bottom {
+  margin-top: auto;
+}
+.account-card .text-link.danger {
+  color: var(--danger);
+}
+.account-card .text-link.danger:hover {
+  text-decoration: underline;
+}
+.account-card .access {
+  margin-top: auto;
+}
+.account-tools {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.account-tools .el-input {
+  width: min(100%, 284px);
+}
+.views {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.views button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  color: var(--body);
+  font-size: 13px;
+  border-radius: 10px;
+}
+.views button[aria-pressed='true'],
+.views button:hover {
+  color: var(--primary);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-weight: 580;
+}
+.views span {
+  font-weight: 620;
+}
+.account-tips {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.account-tips svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--primary);
+}
+@media (min-width: 1090px) {
+  .ac-grid.solo {
+    grid-template-columns: 1fr;
+  }
+  .solo .account-card {
+    display: grid;
+    grid-template-columns: 1.04fr 1fr;
+  }
+  .solo .account-card .usage {
+    align-self: stretch;
+    padding: 26px 30px;
+    gap: 18px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .solo .account-card .account-main {
+    padding: 26px 30px;
+  }
+  .solo .account-card .identity h3 {
+    font-size: 18px;
+  }
+  .solo .bottom {
+    grid-column: 1/-1;
+    padding-inline: 30px;
+    justify-content: flex-start;
+    gap: 28px;
+  }
+  .solo .bottom .row {
+    margin-left: auto;
+  }
+  .solo .bottom button {
+    font-size: 13px;
+    min-height: 26px;
+  }
+}
+@media (max-width: 680px) {
+  .account-tools .el-input {
+    width: 100%;
+  }
+  .views {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .views button {
+    height: 40px;
+    justify-content: space-between;
+    padding-inline: 14px;
+  }
 }
 .account-card .access .el-button {
   flex: auto;

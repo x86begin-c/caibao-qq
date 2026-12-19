@@ -230,3 +230,60 @@ def test_human_interrupts_approval_and_cross_chat_forwarding(admin, acct):
         eventually(lambda: ok(c.get("/api/runs"))["items"][0]["state"] == "failed")
         assert "转人工" in ok(c.get("/api/jobs"))[0]["detail"]
         assert ok(c.get("/api/messages?qq=" + TARGET))["total"] == 2
+
+
+def test_local_inspection_and_isolated_trial(admin, acct, external):
+    from conftest import create
+    from sqlalchemy import select
+
+    from app.db import DB, Message, Ticket
+
+    base, calls = external
+    path = f"/api/accounts/{acct}"
+    other = create(admin, qq="87877666", token="isolated-second-account")
+    for aid, title in [(acct, "活动安排"), (other, "活动安排不应跨账号"), (None, "活动报名")]:
+        ok(
+            admin.post(
+                "/api/knowledge", json={"account": aid, "title": title, "content": "书友报名流程"}
+            )
+        )
+    site = {
+        "urls": {"stock": base + "/stock", "price": base + "/price"},
+        "api_key": "private-site-key",
+    }
+    ok(admin.put(path + "/site", json=site))
+    inspect = path + "/ai/inspect"
+    blocked = ok(admin.post(inspect, json={"q": "我要退款，如何找人工客服？"}))
+    assert blocked["sensitive"] == ["人工客服", "退款"]
+    assert not blocked["documents"] and not blocked["operations"]
+    assert not blocked["configured"]
+    normal = ok(admin.post(inspect, json={"q": "活动报名价格和库存"}))
+    assert normal["operations"] == ["price", "stock"]
+    assert {d["title"] for d in normal["documents"]} == {"活动报名", "活动安排"}
+    assert "private-site" not in str(normal) and calls == []
+    config = {"enabled": False, "base_url": base + "/v1", "model": "contract", "context": 3}
+    ok(admin.put(path + "/ai", json=config))
+    trial = path + "/ai/test"
+    body = {
+        "q": "再确认一下",
+        "history": [
+            {"role": "user", "content": "超出上限"},
+            {"role": "assistant", "content": "退款"},
+            {"role": "user", "content": "地点在哪里"},
+            {"role": "assistant", "content": "图书馆"},
+        ],
+    }
+    assert ok(admin.post(trial, json=body))["text"] == "收到：再确认一下"
+    sent = calls[0][1]["messages"]
+    assert sent[-3:] == body["history"][-2:] + [{"role": "user", "content": "再确认一下"}]
+    assert "超出上限" not in str(sent) and "退款" not in str(sent)
+    ok(admin.put(path + "/ai", json={**config, "context": 0}))
+    ok(admin.post(trial, json=body))
+    assert "图书馆" not in str(calls[-1])
+    for rows in [[{"role": "system", "content": "invalid"}], body["history"] * 9]:
+        assert admin.post(trial, json={**body, "history": rows}).status_code == 422
+    assert len(calls) == 2
+    with DB() as db:
+        assert db.scalar(select(Message.id)) is None and db.scalar(select(Ticket.id)) is None
+    admin.post("/api/logout")
+    assert admin.post(inspect, json={"q": "价格"}).status_code == 401

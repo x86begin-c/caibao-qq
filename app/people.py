@@ -8,10 +8,20 @@ from sqlalchemy import func, or_, select, update
 
 from . import onebot
 from .auth import admin, current, staff
+from .conversations import annotate_read, unread_filter
 from .core import Problem, account, contact, error_text, hub, log, one, require, reveal, terms
-from .db import DB, Contact, Message, MessageRead, Ticket, close_contact_requests, now
+from .db import DB, Contact, Log, Message, Ticket, close_contact_requests, now
 from .delivery import send
-from .schemas import QQ, ContactIn, ContactPolicy, Decision, Kind, MessageMark, SendIn, TicketIn
+from .schemas import (
+    QQ,
+    ContactIn,
+    ContactOrganization,
+    ContactPolicy,
+    Decision,
+    Kind,
+    SendIn,
+    TicketIn,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -59,6 +69,70 @@ def contacts_query(aid, kind, listed, q, consent, category, stage):
         if value:
             stmt = stmt.where(field == value)
     return stmt
+
+
+@router.get("/accounts/{aid}/contact-summary")
+def directory_summary(aid: int, kind: Kind = "user", listed: bool = True, u=Depends(current)):
+    account(aid)
+    with DB() as db:
+        stmt = (
+            select(Contact.consent, Contact.stage, func.count())
+            .where(
+                Contact.kind == kind,
+                Contact.account == aid,
+            )
+            .group_by(Contact.consent, Contact.stage)
+        )
+        if listed or kind == "group":
+            stmt = stmt.where(Contact.listed.is_(True))
+        total = 0
+        stages = {}
+        consent = {}
+        for state, stage, count in db.execute(stmt):
+            total += count
+            stages[stage] = stages.get(stage, 0) + count
+            consent[state] = consent.get(state, 0) + count
+        return {"total": total, "consent": consent, "stages": stages}
+
+
+@router.post("/accounts/{aid}/contacts/organize")
+async def organize(aid: int, data: ContactOrganization, u=Depends(staff)):
+    """Modify only categorization, atomically. Batch actions never grant contact consent."""
+    with DB.begin() as db:
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        stmt = (
+            select(Contact)
+            .where(Contact.account == aid, Contact.kind == data.kind, Contact.id.in_(data.ids))
+            .order_by(Contact.id)
+            .with_for_update()
+        )
+        if data.listed or data.kind == "group":
+            stmt = stmt.where(Contact.listed.is_(True))
+        rows = list(db.scalars(stmt))
+        require(len(rows) == len(data.ids), "名单已变化，请刷新后重新选择。未更改任何记录。", 409)
+        changed = 0
+        removed = set(data.remove)
+        for row in rows:
+            tags = list(dict.fromkeys(t for t in [*row.tags, *data.add] if t not in removed))
+            require(len(tags) <= 32, f"{row.qq} 将超过 32 个标签，未更改任何记录。")
+            category = row.category if data.category is None else data.category
+            if category != row.category or tags != row.tags:
+                row.category = category
+                row.tags = tags
+                changed += 1
+        subject = "群组" if data.kind == "group" else "联系人"
+        db.add(
+            Log(
+                area="audit",
+                account=aid,
+                actor=u.name,
+                body=f"批量整理{subject}，选中 {len(rows)} 条，更新 {changed} 条分组或标签",
+            )
+        )
+    hub.push("contacts", aid)
+    hub.push("logs", aid)
+    return {"selected": len(rows), "changed": changed}
 
 
 @router.get("/accounts/{aid}/contacts")
@@ -200,48 +274,6 @@ async def members(aid: int, gid: QQ, u=Depends(staff)):
     return rows
 
 
-def read_position(db, user_id, aid):
-    position = db.get(MessageRead, (user_id, aid))
-    return position.last_id if position else 0
-
-
-@router.get("/accounts/{aid}/unread")
-def unread_summary(aid: int, u=Depends(current)):
-    account(aid)
-    with DB() as db:
-        last = read_position(db, u.id, aid)
-        count, through = db.execute(
-            select(func.count(Message.id), func.max(Message.id)).where(
-                Message.account == aid, Message.direction == "in", Message.id > last
-            )
-        ).one()
-    return {"count": count, "through": through or last, "last": last}
-
-
-@router.post("/accounts/{aid}/read")
-async def mark_read(aid: int, data: MessageMark, u=Depends(current)):
-    """Advance the current user's local cursor, never the remote QQ read state."""
-    with DB.begin() as db:
-        message = one(db, Message, data.through)
-        require(message.account == aid and message.direction == "in", "请核对接收消息的账号和方向")
-        if db.get_bind().dialect.name == "postgresql":
-            from sqlalchemy.dialects.postgresql import insert
-        else:
-            from sqlalchemy.dialects.sqlite import insert
-        # Another device may already have moved further while the dialog was open.
-        stmt = insert(MessageRead).values(user_id=u.id, account=aid, last_id=data.through)
-        changed = db.execute(
-            stmt.on_conflict_do_update(
-                index_elements=["user_id", "account"],
-                set_={"last_id": data.through},
-                where=MessageRead.last_id < data.through,
-            )
-        ).rowcount
-    if changed:
-        hub.push("reads", aid)
-    return unread_summary(aid, u)
-
-
 @router.get("/messages")
 async def messages(
     aid: int | None = None,
@@ -289,8 +321,11 @@ async def messages(
     with DB() as db:
         if unread:
             require(aid is not None, "查看未读消息需选择一个 QQ 账号")
-            stmt = stmt.where(Message.direction == "in", Message.id > read_position(db, u.id, aid))
-        return listing(db, stmt, page, size)
+            stmt = stmt.where(unread_filter(db, u.id, aid))
+        result = listing(db, stmt, page, size)
+        if aid is not None:
+            annotate_read(db, u.id, aid, result["items"])
+        return result
 
 
 @router.post("/accounts/{aid}/send")

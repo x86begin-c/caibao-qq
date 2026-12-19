@@ -200,6 +200,11 @@ try {
   await btn('保存并执行', drawer).tap()
   await btn('确认', phone.locator('.el-message-box')).tap()
   await phone.locator('.narrow-row').getByText('已完成', { exact: true }).waitFor()
+  const delivered = pc.locator('.room article.out').filter({ hasText: '移动端回执测试' })
+  await delivered.locator('.attachment').waitFor()
+  await delivered.getByText('发送成功', { exact: true }).waitFor()
+  await pc.locator('.thread').filter({ hasText: '[图片] 移动端回执测试' }).waitFor()
+  await pc.getByRole('button', { name: '全部消息', exact: true }).click()
   await pc.getByText('[图片] 移动端回执测试', { exact: true }).waitFor()
   await sn('jobs')
   console.log(

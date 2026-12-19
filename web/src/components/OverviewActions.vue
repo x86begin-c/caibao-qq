@@ -2,7 +2,15 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ArrowUpRight,
+  BookOpenText,
+  Bot,
+  CalendarPlus,
+  Check,
+  LayoutGrid,
+  PanelTop,
+  SlidersHorizontal,
+  UserRoundCheck,
+  Workflow,
   ChevronRight,
   Inbox,
   UsersRound,
@@ -13,7 +21,6 @@ import {
   MessageCircle,
   Send,
   RefreshCw,
-  MousePointerClick,
   ContactRound,
   CircleUserRound,
   Layers3,
@@ -74,7 +81,7 @@ const tasks = computed(() => {
         },
   ]
 })
-const shortcuts = computed(() =>
+const defaults = computed(() =>
   canWrite.value
     ? [
         {
@@ -96,6 +103,44 @@ const shortcuts = computed(() =>
         { name: '定时任务', icon: Clock3, to: '/tasks', color: 'gold' },
       ],
 )
+const catalog = computed(() => {
+  const choices = [
+    ...defaults.value,
+    { name: '待办中心', icon: ClipboardCheck, to: 'tickets', color: 'teal' },
+    { name: '数据统计', icon: ChartNoAxesCombined, to: '/stats', color: 'sky-blue' },
+    { name: '客户管理', icon: UserRoundCheck, to: '/crm', color: 'iris' },
+    { name: '消息模板', icon: FileText, to: '/templates', color: 'gold' },
+    { name: '实时消息', icon: MessageCircle, to: '/messages', color: 'sky-blue' },
+    { name: '知识库', icon: BookOpenText, to: '/knowledge', color: 'teal' },
+    { name: '工作流', icon: Workflow, to: '/workflows', color: 'iris' },
+    { name: '账号管理', icon: PanelTop, to: '/accounts', color: 'sky-blue' },
+  ]
+  if (canWrite.value)
+    choices.push({ name: '新建任务', icon: CalendarPlus, to: '/tasks?new=1', color: 'gold' })
+  if (isAdmin.value) choices.push({ name: 'AI 客服', icon: Bot, to: '/ai', color: 'iris' })
+  return new Map(choices.map((c) => [c.to, c]))
+})
+const editing = ref(false)
+const key = 'caibao.shortcuts.' + state.user?.id
+const draft = ref<string[]>([])
+function initial() {
+  const saved = localStorage.getItem(key)?.split('|') || []
+  if (saved.length === 4 && new Set(saved).size === 4 && saved.every((k) => catalog.value.has(k)))
+    return saved
+  return defaults.value.map((item) => item.to)
+}
+const saved = ref(initial())
+const shortcuts = computed(() => saved.value.map((k) => catalog.value.get(k)!))
+function pick(to: string) {
+  if (draft.value.includes(to)) draft.value = draft.value.filter((v) => v !== to)
+  else if (draft.value.length < 4) draft.value.push(to)
+}
+function save() {
+  if (draft.value.length !== 4) return
+  saved.value = draft.value.slice()
+  localStorage.setItem(key, saved.value.join('|'))
+  editing.value = false
+}
 const steps = [
   { name: '手机扫码', icon: ScanLine, desc: '用手机 QQ 扫描登录二维码' },
   { name: '确认账号', icon: CircleUserRound, desc: '在手机上核对账号并确认登录' },
@@ -125,8 +170,12 @@ const steps = [
       </div>
     </div>
     <div class="step other" v-else>请联系管理员接入个人 QQ，接入后可在顶部切换账号。</div>
+    <button v-if="isAdmin" class="access-action" @click="router.push('/accounts')">
+      <span>选择 QQ 接入方式</span>
+      <ChevronRight :size="16" />
+    </button>
   </section>
-  <div v-else class="major daily">
+  <div v-else class="daily">
     <section class="panel inbox-panel">
       <div class="panel-title">
         <h3>
@@ -159,12 +208,21 @@ const steps = [
     <section class="panel launch">
       <div class="panel-title">
         <h3>
-          <MousePointerClick :size="18" />
+          <LayoutGrid :size="18" />
           快捷操作
         </h3>
-        <button class="text-link" @click="tickets()">
-          全部待办
-          <ArrowUpRight :size="15" />
+        <button
+          class="arrange text-link"
+          @click="
+            () => {
+              draft = saved.slice()
+              editing = true
+            }
+          "
+          aria-label="自定义快捷操作"
+        >
+          <SlidersHorizontal :size="14" />
+          自定义
         </button>
       </div>
       <div class="quick">
@@ -172,13 +230,39 @@ const steps = [
           v-for="item in shortcuts"
           :key="item.name"
           :class="item.color"
-          @click="router.push(item.to)"
+          @click="item.to === 'tickets' ? tickets() : router.push(item.to)"
         >
-          <span><component :is="item.icon" :size="17" :stroke-width="1.95" /></span>
+          <span><component :is="item.icon" :size="20" :stroke-width="1.95" /></span>
           {{ item.name }}
         </button>
       </div>
     </section>
+    <el-dialog v-model="editing" title="自定义快捷操作" width="520px" append-to-body>
+      <p class="hint">选择 4 个入口，按选择顺序排列。偏好保存在当前浏览器。</p>
+      <div class="arrange-grid">
+        <button
+          v-for="item in catalog.values()"
+          :key="item.to"
+          :class="item.color"
+          :aria-pressed="draft.includes(item.to)"
+          :disabled="draft.length === 4 && !draft.includes(item.to)"
+          @click="pick(item.to)"
+        >
+          <component :is="item.icon" :size="17" />
+          {{ item.name }}
+          <b v-if="draft.includes(item.to)">{{ draft.indexOf(item.to) + 1 }}</b>
+        </button>
+      </div>
+      <template #footer>
+        <button class="text-link" style="margin-right: auto" @click="draft = defaults.map((i) => i.to)">
+          恢复默认
+        </button>
+        <el-button @click="editing = false">取消</el-button>
+        <el-button type="primary" :icon="Check" :disabled="draft.length !== 4" @click="save">
+          保存 ({{ draft.length }}/4)
+        </el-button>
+      </template>
+    </el-dialog>
     <el-dialog v-model="outgoing" title="待提交与验证" width="380px" append-to-body>
       <div class="stack pending-options">
         <button class="row" @click="router.push('/requests?tab=friends')">
@@ -198,62 +282,59 @@ const steps = [
   </div>
 </template>
 <style scoped>
-.pending-options button {
-  padding: 14px;
-  background: var(--fog);
-  border-radius: 11px;
-}
-.pending-options button:hover {
-  color: var(--primary);
-  background: var(--soft);
-}
-.pending-options b {
-  margin-left: auto;
+.daily {
+  display: grid;
+  gap: var(--grid-gap);
+  grid-template-rows: minmax(200px, 1fr) auto;
+  min-width: 0;
 }
 .panel-title {
-  padding: 17px 21px 12px;
-  min-height: 52px;
+  min-height: 48px;
+  padding: 17px 21px 10px;
+  gap: 6px;
+}
+.panel-title h3 {
   gap: 8px;
 }
 .panel-title h3 svg {
   color: var(--primary);
 }
-.panel-title small {
-  border-left: 1px solid var(--stroke);
-  padding-left: 10px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-}
 .panel-title .text-link {
-  font-size: 13px;
-  white-space: nowrap;
+  font-size: 12px;
+  line-height: 24px;
 }
-.brief-list,
-.quick {
-  display: grid;
-  gap: 9px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 0 20px 18px;
+.panel-title small {
+  font-weight: 450;
+  letter-spacing: 0.015em;
+  padding-left: 10px;
+  border-left: 1px solid var(--stroke);
+  line-height: 1.25;
+}
+.inbox-panel,
+.setup-steps {
+  display: flex;
+  flex-direction: column;
 }
 .brief-list {
-  gap: 0 28px;
-  padding-bottom: 14px;
-}
-.brief-list button,
-.quick button,
-.step {
-  display: flex;
-  gap: 9px;
-  align-items: center;
+  padding: 0 15px 12px;
+  display: grid;
+  flex: 1;
 }
 .brief-list button {
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 7px;
+  border-radius: 8px;
   color: var(--body);
-  min-height: 49px;
+  font-size: 13px;
   white-space: nowrap;
+  transition: background 0.15s;
 }
-.brief-list button:nth-child(-n + 2) {
-  border-bottom: 1px solid var(--line);
+.brief-list button:hover,
+.quick button:hover {
+  background: var(--fog);
+  color: var(--primary);
 }
 .brief-list svg {
   color: var(--muted);
@@ -263,214 +344,271 @@ const steps = [
   color: var(--faint);
 }
 .brief-list b {
-  margin-left: auto;
   background: var(--fog);
-  padding: 3px 9px;
-  border-radius: 9px;
   font-size: 13px;
-  line-height: 1.22;
-  min-width: 29px;
-  max-width: 90px;
+  color: var(--muted);
+  line-height: 21px;
+  padding-inline: 9px;
+  min-width: 28px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  overflow: hidden;
+  border-radius: 8px;
+  margin-left: auto;
+}
+.brief-list .has {
+  background: var(--soft);
+  color: var(--primary);
+}
+.arrange {
   color: var(--muted);
 }
-.brief-list b.has {
-  color: var(--primary);
-  background: var(--soft);
+.quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0 10px 13px;
+  gap: 2px;
 }
 .quick button {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--tone) 7%, var(--card));
+  font-size: 12px;
+  color: var(--body);
+  white-space: nowrap;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 6px 0 4px;
   border-radius: 10px;
-  min-height: 43px;
-  padding: 8px 15px;
-  font-size: 13px;
-  font-weight: 530;
 }
-.quick span {
-  display: inline-grid;
+.quick span,
+.step span {
+  display: grid;
   place-items: center;
+  width: 40px;
+  height: 40px;
+  background: color-mix(in srgb, var(--tone) 11%, var(--card));
   color: var(--tone);
+  border-radius: 13px;
+  transition: transform 0.16s;
+  flex-shrink: 0;
+}
+.quick button:hover span {
+  transform: translateY(-2px);
 }
 .teal {
   --tone: var(--primary);
 }
+.sky-blue {
+  --tone: var(--green);
+}
 .iris {
   --tone: var(--violet);
-}
-.sky-blue {
-  --tone: var(--blue);
 }
 .gold {
   --tone: var(--amber);
 }
 .steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 4px 22px 24px;
-  gap: clamp(15px, 2vw, 35px);
+  gap: 15px;
+  flex: 1;
+  padding: 10px 22px 18px;
 }
 .step {
+  --tone: var(--primary);
+  display: flex;
   gap: 13px;
+  align-items: center;
+}
+.step b {
   font-size: 14px;
 }
-.step.other {
-  padding: 0 22px 20px;
-  color: var(--body);
-}
-.step span {
-  color: var(--primary);
-  background: var(--soft);
-  width: 45px;
-  aspect-ratio: 1;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 14px;
-}
-.step:nth-child(2) span {
-  color: var(--blue);
-  background: color-mix(in srgb, currentColor 9%, var(--card));
-}
-.step:nth-child(3) span {
-  color: var(--violet);
-  background: color-mix(in srgb, currentColor 9%, var(--card));
-}
 .step p {
-  margin-top: 5px;
-  line-height: 1.6;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.step:nth-child(2) {
+  --tone: var(--violet);
+}
+.step:nth-child(3) {
+  --tone: var(--green);
+}
+.step .next {
+  display: none;
+}
+.step.other {
+  padding: 22px;
   color: var(--muted);
+}
+.access-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  padding: 0 21px;
+  color: var(--primary);
+  font-weight: 550;
+  background: var(--pale);
   font-size: 13px;
 }
-.next {
+.access-action:hover {
+  background: var(--soft);
+}
+.pending-options button {
+  background: var(--fog);
+  border-radius: 10px;
+  padding: 17px;
+}
+.pending-options button:hover {
+  background: var(--soft);
+}
+.pending-options button b {
   margin-left: auto;
-  color: var(--faint);
+}
+.arrange-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+.arrange-grid button {
+  border: 1px solid var(--line);
+  color: var(--body);
+  height: 50px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 0 11px;
+  font-size: 13px;
+  border-radius: 11px;
+}
+.arrange-grid button svg {
+  color: var(--tone);
+}
+.arrange-grid button[aria-pressed='true'],
+.arrange-grid button:enabled:hover {
+  border-color: var(--el-color-primary-light-7);
+  background: var(--pale);
+  color: var(--primary);
+}
+.arrange-grid b {
   flex: none;
+  margin-left: auto;
+  background: var(--accent);
+  color: white;
+  border-radius: 50%;
+  width: 17px;
+  height: 17px;
+  line-height: 17px;
+  font-size: 11px;
 }
-@media (hover: hover) {
-  .brief-list button:hover,
-  .brief-list button:hover svg {
-    color: var(--primary);
-  }
-  .quick button:hover {
-    background: color-mix(in srgb, var(--tone) 14%, var(--card));
-    color: var(--tone);
-  }
-}
-@media (max-width: 1160px) {
-  .quick,
-  .brief-list {
-    padding-inline: 16px;
-  }
-  .quick button {
-    padding-inline: 10px;
-    gap: 7px;
-  }
-  .brief-list {
-    column-gap: 17px;
-  }
-  .brief-list button {
-    gap: 6px;
-    font-size: 13px;
-  }
+@media (max-width: 1210px) and (min-width: 901px) {
   .panel-title {
     padding-inline: 16px;
-  }
-  .steps {
-    gap: 18px;
-  }
-  .step {
-    gap: 10px;
-  }
-  .next {
-    display: none;
-  }
-}
-@media (max-width: 820px) {
-  .quick {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .steps {
-    grid-template-columns: 1fr;
-    gap: 16px;
-    padding: 0 16px 19px;
-  }
-  .step p {
-    margin-top: 1px;
-  }
-}
-@media (max-width: 625px) {
-  .panel-title h3 {
-    gap: 7px;
-    font-size: 15px;
   }
   .panel-title h3 svg {
     display: none;
   }
-  .panel-title {
-    min-height: 44px;
-    padding: 13px 15px 8px;
+  .quick {
+    padding-inline: 5px;
   }
   .brief-list {
-    padding: 0 14px 8px;
-    column-gap: 15px;
+    padding-inline: 10px;
+  }
+  .steps {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 900px) {
+  .daily {
+    grid-template-columns: 1.25fr 1fr;
+    grid-template-rows: auto;
+  }
+  .inbox-panel {
+    min-height: 149px;
+  }
+  .quick {
+    padding-bottom: 15px;
+  }
+  .brief-list {
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 9px;
   }
   .brief-list button {
-    min-height: 44px;
-  }
-  .brief-list svg:last-child {
-    display: none;
+    gap: 7px;
+    padding-inline: 5px;
+    min-height: 41px;
   }
   .brief-list b {
     font-size: 12px;
     min-width: 24px;
-    padding: 3px 6px;
-    max-width: 48px;
+    padding-inline: 6px;
   }
-  .panel-title .text-link {
-    font-size: 12px;
+  .brief-list svg:last-child {
+    display: none;
   }
-  .quick {
-    gap: 2px;
-    padding: 4px 6px 16px;
-  }
-  .quick button {
-    background: none;
-    flex-direction: column;
-    padding: 0;
-    gap: 7px;
-    font-size: 12px;
-  }
-  .quick span {
-    width: 40px;
-    height: 40px;
-    border-radius: 13px;
-    background: color-mix(in srgb, var(--tone) 11%, var(--card));
-  }
-  .quick svg {
-    width: 20px;
-    height: 20px;
-  }
-  .step p {
-    font-size: 12px;
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding-inline: 16px;
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 720px) {
+  .daily {
+    grid-template-columns: 1fr;
+  }
+  .panel-title {
+    padding: 14px 15px 8px;
+    min-height: 43px;
+  }
+  .panel-title h3 {
+    font-size: 15px;
+  }
+  .panel-title h3 svg {
+    width: 16px;
+  }
+  .inbox-panel {
+    min-height: 0;
+  }
+  .brief-list {
+    padding: 0 12px 10px;
+    gap: 1px 13px;
+  }
+  .brief-list button {
+    min-height: 42px;
+  }
+  .quick {
+    padding: 0 7px 10px;
+  }
+  .quick span {
+    height: 37px;
+    width: 37px;
+  }
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .access-action {
+    padding-inline: 16px;
+  }
+  .arrange-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+@media (max-width: 380px) {
   .brief-list button {
     font-size: 12px;
     gap: 4px;
   }
-  .brief-list svg {
-    display: none;
+  .brief-list button svg {
+    width: 15px;
+  }
+  .brief-list {
+    gap: 0 6px;
+    padding-inline: 8px;
   }
   .panel-title small {
-    font-size: 11px;
-    padding-left: 6px;
+    display: none;
   }
-  .panel-title .text-link {
-    gap: 1px;
+  .arrange-grid button {
+    padding-inline: 6px;
   }
 }
 </style>

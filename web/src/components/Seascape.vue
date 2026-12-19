@@ -1,320 +1,381 @@
 <script setup lang="ts">
-/* One continuous, deterministic landscape for the sign-in screen and the home masthead.
-   All the glints, trees and stars are compact paths. No remote assets or animation loop. */
+/* The login page and the dashboard share one original illustration. All facets,
+   fields of light and reflections respond to the selected palette. */
 defineProps<{ wide?: boolean }>()
-function noise(i: number) {
-  const x = Math.sin(13 + i * 10.328) * 15835.485
-  return x - Math.floor(x)
-}
-function pinebank(points: number[][], height: number) {
-  const triangles: string[] = []
-  for (let i = 1; i < points.length; i++) {
-    const [x, y] = points[i - 1],
-      [b, c] = points[i]
-    for (let a = x; a < b; a += Math.max(2, height / 14)) {
-      let cx = Math.round(a)
-      let base = Math.round(y + ((c - y) * (a - x)) / (b - x) + 3)
-      const h = Math.round(height * (0.24 + 0.76 * noise(cx)) * (0.85 + 0.15 * Math.cos(a * 0.14)))
-      triangles.push(`M${cx} ${base - h}l${(h * 0.17).toFixed(1)} ${h}h-${(h * 0.34).toFixed(1)}Z`)
-    }
-  }
-  return (
-    'M' + points.map((p) => p.join(' ')).join('L') + 'V315H' + points[0][0] + 'Z' + triangles.join('')
-  )
-}
-function streaks(highlight: boolean) {
-  const rays = []
-  for (let i = 0; i < (highlight ? 155 : 350); i++) {
-    const delta = Math.pow(noise(i + 8), 1.8) * 510
-    const y = Math.round(289 + delta)
-    const x = Math.round(
-      highlight ? 870 + (noise(i + 88) - 0.5) * (96 + delta * 1.55) : noise(i + 18) * 1620 - 40,
-    )
-    const length = Math.round((1 + noise(i + 76) * 32) * (1 + delta / 90))
-    const h = Math.round((0.51 + noise(i + 126)) * (1 + delta / 135))
-    rays.push(`M${x} ${y}l${length} ${-h} ${Math.round(length * 0.7)} ${h}Z`)
-  }
-  return rays.join('')
-}
-const skyDots = Array.from({ length: 258 }, (_, i) => {
-  const x = Math.round(1550 * noise(i)),
-    y = Math.round(820 * noise(i + 21)) - 710
-  return `M${x} ${y}h.2`
+const glints = [
+  [449, 140, 3],
+  [604, 44, 5],
+  [836, 85, 7],
+  [811, 176, 4],
+  [764, 15, 3],
+  [516, 94, 5],
+  [879, 134, 3],
+  [630, 119, 3],
+  [567, 190, 3],
+  [681, 215, 3],
+  [902, 52, 6],
+  [740, -65, 7],
+  [479, -118, 6],
+  [565, -33, 4],
+  [832, -101, 3],
+  [911, 316, 6],
+]
+const foam = Array.from({ length: 90 }, (_, i) => {
+  const x = ((i * 163.3) % 1040) + 85
+  const y = 139 + ((i * 37.58) % 66) + Math.sin(x / 86) * 11
+  const w = 3 + ((13 * i) % 35)
+  return `M${x.toFixed(1)} ${y.toFixed(1)}l${w} -.85 -${w / 2} 1.45Z`
 }).join('')
-const reflection = streaks(true),
-  ripples = streaks(false)
-const near = pinebank(
-  [
-    [1152, 311],
-    [1223, 284],
-    [1280, 269],
-    [1310, 247],
-    [1398, 228],
-    [1451, 200],
-    [1505, 193],
-  ],
-  30,
-)
-const grove = pinebank(
-  [
-    [0, 146],
-    [155, 160],
-    [276, 208],
-    [368, 227],
-    [462, 220],
-    [490, 251],
-    [554, 256],
-    [610, 285],
-    [682, 299],
-  ],
-  36,
-)
 </script>
 <template>
   <svg
     class="seascape"
+    :class="{ wide }"
     xmlns="http://www.w3.org/2000/svg"
-    :viewBox="wide ? '255 -560 1170 1330' : '0 0 1500 450'"
+    :viewBox="wide ? '403 -245 540 655' : '0 0 960 220'"
     :preserveAspectRatio="wide ? 'xMidYMid slice' : 'xMaxYMid meet'"
-    aria-hidden="true"
     focusable="false"
+    aria-hidden="true"
   >
     <defs>
-      <linearGradient id="sea-sky" x1="0" y1="0" x2="0" y2="1">
-        <stop stop-color="var(--deep)" />
-        <stop offset=".53" stop-color="var(--deep)" />
-        <stop offset=".79" stop-color="var(--sky)" />
-        <stop offset="1" stop-color="var(--light)" />
+      <linearGradient id="cb-sky" x1="0" y1="0" x2=".15" y2="1">
+        <stop stop-color="var(--zenith)" />
+        <stop offset=".68" stop-color="var(--sky)" />
+        <stop offset="1" stop-color="var(--haze)" />
       </linearGradient>
-      <radialGradient id="sun-flare">
-        <stop stop-color="#ffdb93" />
-        <stop offset=".39" stop-color="#ffe799" stop-opacity=".38" />
-        <stop offset="1" stop-color="#ffdd8f" stop-opacity="0" />
+      <radialGradient id="cb-glow">
+        <stop stop-color="var(--light)" />
+        <stop offset=".46" stop-color="var(--light)" stop-opacity=".62" />
+        <stop offset="1" stop-color="var(--light)" stop-opacity="0" />
       </radialGradient>
-      <linearGradient id="water-fill" x1="0" y1="0" x2="0" y2="1">
-        <stop stop-color="var(--water)" />
-        <stop offset=".26" stop-color="var(--sea)" />
-        <stop offset=".68" stop-color="var(--deep)" />
-        <stop offset="1" stop-color="var(--rock)" />
+      <linearGradient id="cb-cloud" x2=".2" y2="1">
+        <stop stop-color="#fff" stop-opacity=".96" />
+        <stop offset="1" stop-color="#fff" stop-opacity="0" />
       </linearGradient>
-      <linearGradient id="coast" x2="0" y2="1">
-        <stop stop-color="var(--wave)" />
-        <stop offset="1" stop-color="var(--deep)" />
+      <linearGradient id="cb-water" x1=".5" y1="0" x2=".55" y2="1">
+        <stop stop-color="var(--haze)" />
+        <stop offset=".26" stop-color="var(--swell)" />
+        <stop offset=".78" stop-color="var(--tint)" />
+        <stop offset="1" stop-color="var(--horizon)" />
       </linearGradient>
-      <linearGradient id="light-path" x2="0" y2="1">
-        <stop stop-color="#ffe8ae" />
-        <stop offset="1" stop-color="#ffd687" stop-opacity=".07" />
+      <linearGradient id="cb-far" x2=".9" y2=".4">
+        <stop stop-color="var(--tint)" />
+        <stop offset=".61" stop-color="var(--haze)" />
+        <stop offset="1" stop-color="var(--surf)" />
       </linearGradient>
-      <linearGradient id="sail" x2=".78" y2="1">
-        <stop stop-color="#fff2c9" />
-        <stop offset=".34" stop-color="#ffbd68" />
-        <stop offset="1" stop-color="#fa6143" />
+      <linearGradient id="cb-veil" x2=".8" y2=".3">
+        <stop stop-color="var(--swell)" />
+        <stop offset=".64" stop-color="var(--haze)" />
+        <stop offset="1" stop-color="var(--sky)" />
       </linearGradient>
-      <linearGradient id="silk">
-        <stop stop-color="#ffcb73" />
-        <stop offset="1" stop-color="#ff7c4a" />
+      <linearGradient id="cb-peak" x2=".28" y2=".95">
+        <stop stop-color="var(--peak)" />
+        <stop offset="1" stop-color="var(--haze)" stop-opacity=".1" />
       </linearGradient>
-      <linearGradient id="beam" x1="1" y1="0" x2="0" y2="0">
-        <stop stop-color="#fff6be" stop-opacity=".45" />
-        <stop offset="1" stop-color="#fff6be" stop-opacity="0" />
+      <linearGradient id="cb-sail" x1=".32" y1=".15" x2=".88" y2=".87">
+        <stop stop-color="var(--beam)" />
+        <stop offset=".44" stop-color="var(--crest)" />
+        <stop offset="1" stop-color="var(--keel)" />
       </linearGradient>
-      <path id="glimmer" d="M0-10Q1 0 8 0Q1 1 0 10Q-1 1-8 0Q-1 0 0-10" fill="#fff6d7" />
-      <path id="bird" d="M0 0q11-3 19 4q4-10 17-12q-13 4-16 16Q10 0 0 0" />
-      <path id="mast" d="M0 0V160" stroke="#f5e7be" stroke-width="2.5" />
-      <path id="wave" d="M0 0Q90 -13 194 1C105 -3 40 6 0 0Z" />
+      <linearGradient id="cb-edge" x1=".06" x2=".84" y2=".88">
+        <stop stop-color="#fff" />
+        <stop offset=".4" stop-color="var(--beam)" />
+        <stop offset="1" stop-color="var(--crest)" />
+      </linearGradient>
+      <linearGradient id="cb-foil" x1=".07" y1=".2" x2=".9" y2=".72">
+        <stop stop-color="#fff" />
+        <stop offset=".45" stop-color="#f5faff" />
+        <stop offset=".85" stop-color="var(--pearl)" />
+        <stop offset="1" stop-color="var(--beam)" />
+      </linearGradient>
+      <linearGradient id="cb-hull" x1=".5" x2=".42" y2="1">
+        <stop stop-color="var(--beam)" />
+        <stop offset=".19" stop-color="var(--crest)" />
+        <stop offset=".88" stop-color="var(--keel)" />
+        <stop offset="1" stop-color="var(--shade)" />
+      </linearGradient>
+      <linearGradient id="cb-shard" x1=".9" x2=".17" y2=".85">
+        <stop stop-color="var(--beam)" />
+        <stop offset=".64" stop-color="var(--pearl)" />
+        <stop offset="1" stop-color="#fff" />
+      </linearGradient>
+      <linearGradient id="cb-gold" x2=".22" y2="1">
+        <stop stop-color="#ffea8d" />
+        <stop offset=".53" stop-color="#ffbf49" />
+        <stop offset="1" stop-color="#ff8d33" />
+      </linearGradient>
+      <radialGradient id="cb-shade">
+        <stop stop-color="var(--shade)" stop-opacity=".59" />
+        <stop offset="1" stop-color="var(--shade)" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="cb-dawn" x1=".5" x2=".5" y2="1">
+        <stop stop-color="var(--sun)" />
+        <stop offset="1" stop-color="var(--haze)" stop-opacity=".1" />
+      </linearGradient>
+      <path id="cb-gull" d="M0 0Q7 .7 11 5.4Q16 -.3 24 -1Q16 2.4 11.2 9Q6.1 3.2 0 0" />
+      <path
+        id="cb-glint"
+        d="M0 -1C.14 -.23 .23 -.14 1 0C.23 .14 .14 .23 0 1C-.14 .23 -.23 .14 -1 0C-.23 -.14 -.14 -.23 0 -1"
+      />
+      <path
+        id="cb-cloud-shape"
+        d="M0 30C24 24 24 15 53 18C76 18 76 -2 110 1C137 3 140 21 164 17C171 16 184 16 204 28Q117 36 0 30Z"
+      />
     </defs>
-    <path fill="url(#sea-sky)" d="M0-980H1510V310H0Z" />
+    <path d="M-600 -800H1800V146H-600Z" fill="url(#cb-sky)" />
+    <ellipse cx="562" cy="116" rx="333" ry="178" fill="url(#cb-glow)" />
+    <circle cx="552" cy="108" r="60" fill="url(#cb-dawn)" />
+    <g fill="none" stroke="var(--sun)" stroke-width=".85" opacity=".58">
+      <circle cx="552" cy="108" r="72" />
+      <circle cx="552" cy="108" r="96" stroke-dasharray="1 7" stroke-linecap="round" />
+    </g>
+    <g fill="url(#cb-cloud)" class="clouds">
+      <use href="#cb-cloud-shape" transform="translate(725 20) scale(1.56 1.05)" />
+      <use href="#cb-cloud-shape" transform="translate(276 59) scale(1.31 .8)" />
+      <use href="#cb-cloud-shape" transform="translate(444 -60) scale(.73 .6)" />
+      <use href="#cb-cloud-shape" transform="translate(729 -110) scale(1.32 .82)" />
+      <use href="#cb-cloud-shape" transform="translate(355 -16) scale(.9 .35)" opacity=".45" />
+      <use href="#cb-cloud-shape" transform="translate(780 75) scale(.52 .35)" />
+    </g>
+    <g fill="none" stroke="var(--light)" stroke-width="1" opacity=".68">
+      <path d="M249 133C382 52 719 140 1050 -62" />
+      <path d="M502 80C664 27 726 98 862 2" stroke-dasharray="3 6" />
+    </g>
+    <g fill="var(--bird)">
+      <use href="#cb-gull" transform="translate(477 64) rotate(-9) scale(.7)" />
+      <use href="#cb-gull" transform="translate(501 48) rotate(-13) scale(.96)" />
+      <use href="#cb-gull" transform="translate(523 59) rotate(9) scale(.53)" />
+      <use href="#cb-gull" transform="translate(865 46) rotate(13) scale(.5)" opacity=".57" />
+      <use href="#cb-gull" transform="translate(883 42) rotate(5) scale(.7)" opacity=".72" />
+    </g>
     <path
-      :d="skyDots"
+      d="M-20 156L185 90L299 114L335 110L406 84L463 109L500 101L560 133L671 117L770 91L836 107L905 68L958 91L1016 63L1132 147V190H-20Z"
+      fill="url(#cb-peak)"
+      opacity=".66"
+    />
+    <path
+      d="M-20 144L174 99L364 130L427 100L480 112L555 140L641 119L721 144L858 106L931 78L1071 128V158H-20Z"
+      fill="url(#cb-peak)"
+    />
+    <path d="M679 153L842 112L876 115L964 90L1034 115L1098 95V167H679Z" fill="url(#cb-peak)" />
+    <path d="M-600 143Q337 130 634 142T1499 128V862H-600Z" fill="url(#cb-water)" />
+    <ellipse cx="547" cy="146" rx="180" ry="18" fill="url(#cb-glow)" />
+    <path
+      d="M-247 124C66 184 126 106 373 140S655 173 774 154Q1081 109 1260 152V340H-247Z"
+      fill="url(#cb-far)"
+    />
+    <path d="M-158 227Q102 103 356 161T898 168L1360 116V407H-158Z" fill="url(#cb-veil)" opacity=".72" />
+    <path
+      d="M10 113C97 118 284 88 396 147S682 177 774 152Q959 101 1230 153"
+      stroke="var(--light)"
+      stroke-width="1.15"
       fill="none"
-      stroke="#cfece8"
-      stroke-width="2.8"
-      stroke-linecap="round"
-      opacity=".76"
     />
-    <g opacity=".65">
-      <use href="#glimmer" x="365" y="-153" />
-      <use href="#glimmer" x="726" y="35" />
-      <use href="#glimmer" x="1085" y="-366" />
-      <use href="#glimmer" x="1348" y="18" />
-      <use href="#glimmer" x="442" y="86" />
-      <use href="#glimmer" x="1116" y="-107" />
-      <use href="#glimmer" x="840" y="-480" />
-      <use href="#glimmer" x="1167" y="91" />
-    </g>
-    <g fill="none" stroke="#d7efdf" stroke-width="1" opacity=".26">
-      <path d="M227 164C521-75 996-127 1355-432" />
-      <path d="M1038 93Q1376-102 1518-378" />
-      <path d="M680 37Q953-67 1113-235" />
-    </g>
-    <g fill="#c6ede8" opacity=".19">
-      <path d="M235 144L638 70L481 108L629 95L327 140Z" />
-      <path d="M604 138L916 102L826 123L937 122L667 141Z" />
-      <path d="M1190 76L1509 11V52L1360 55L1433 39Z" />
-      <path d="M858 60L1104 17L1064 35L1222 18Z" />
-      <path d="M420-75L923-268L770-197L912-229Z" opacity=".36" />
-    </g>
-    <ellipse cx="900" cy="184" rx="405" ry="370" fill="url(#sun-flare)" />
-    <g fill="none" stroke="#fff7df" opacity=".38" stroke-width="1">
-      <circle cx="900" cy="171" r="125" />
-      <circle cx="900" cy="171" r="131" stroke-dasharray="1 13" />
-      <path d="M499 150C710 48 975 20 1317-69" />
-    </g>
-    <circle cx="900" cy="171" r="93" fill="#fff4ce" />
-    <g fill="#fff6cc" opacity=".81">
-      <path d="M680 187L921 170L844 183L953 181Z" />
-      <path d="M950 155L1155 142L1065 153Z" />
-    </g>
-    <g fill="var(--ridge)" opacity=".57">
-      <path
-        d="M0 303V47L435 65L533 119L586 97L632 148L689 143L772 197L796 191L858 231L918 209L963 221L1055 151L1106 157L1168 103L1205 112L1358 59L1502 55V302Z"
-      />
-      <path
-        d="M753 199L828 185L916 247L975 237L1070 181L1149 202L1223 157L1284 167L1501 122V295H754Z"
-        opacity=".65"
-      />
-    </g>
-    <g fill="#fff1c8" opacity=".32">
-      <path d="M1055 151L992 202L1052 173L1040 186L1082 157Z" />
-      <path d="M685 143L765 193L729 183L707 164L720 179L681 156L648 155Z" />
-      <path d="M1168 103L1114 151L1162 122L1150 142L1199 113L1249 101Z" />
-    </g>
+    <path :d="foam" opacity=".75" fill="var(--light)" />
     <path
-      fill="var(--wave)"
-      d="M0 32L239 93L316 81L444 135L493 102L607 177L663 177L746 234L787 226L898 272L960 252L1021 249L1125 201L1185 176L1253 178L1385 94L1501 88V299H0Z"
-    />
-    <path
-      fill="var(--sea)"
-      opacity=".8"
-      d="M306 160L496 139L573 208L589 202L659 228L723 262L785 260L856 286L1040 291L1167 228L1251 211L1367 161L1402 170L1507 96V301H256Z"
-    />
-    <path
-      fill="var(--deep)"
+      d="M0 128Q160 49 389 135T781 157T1122 140"
+      fill="none"
+      stroke="var(--light)"
       opacity=".7"
-      d="M0 68L240 182L442 171L529 242L598 237Q635 259 703 264L751 287L788 290L1173 293L1240 237Q1278 222 1308 231L1384 191L1420 197L1501 159V314H0Z"
+      stroke-width=".9"
     />
-    <path fill="url(#water-fill)" d="M0 288H1510V1020H0Z" />
-    <path fill="#fae8b8" opacity=".76" d="M710 288H1107L935 291L966 293L905 295Z" />
-    <path fill="url(#light-path)" :d="reflection" />
-    <path :d="ripples" fill="#c4f3e2" opacity=".41" />
-    <path fill="var(--rock)" opacity=".78" d="M0 292L679 298L498 317L727 309L345 353L666 356L0 527Z" />
-    <g fill="var(--rock)">
-      <path :d="grove" />
-      <path :d="near" />
-      <path d="M1501 288L1178 299L1269 319L1367 324L1291 333L1501 354Z" />
+    <g transform="translate(0 -4)">
+      <ellipse cx="691" cy="189" rx="156" ry="16" fill="url(#cb-shade)" />
+      <g fill="var(--light)">
+        <path
+          d="M415 193Q523 176 655 187Q535 182 415 193M595 196Q740 205 856 174Q784 203 595 196M552 184Q484 180 448 166Q474 180 552 184"
+        />
+        <path d="M565 199Q648 216 793 194Q680 217 565 199" opacity=".8" />
+      </g>
+      <path d="M627 188L747 188L790 207L692 228L603 203Z" fill="url(#cb-hull)" opacity=".13" />
     </g>
-    <path
-      fill="var(--sea)"
-      d="M1238 126L1301 130L1191 176L1200 191L1163 236L1102 248L1040 277L1010 272L1055 256L1110 236L1163 171Z"
-      opacity=".21"
-    />
-    <g transform="translate(1280 211)">
-      <path d="M0 0L-266-40V36Z" fill="url(#beam)" />
-      <path fill="#f4eac6" d="M-5 4H5L10 55H-11Z" />
-      <path fill="#e68855" d="M-7 17H7L8 29H-8Z" />
-      <path fill="var(--rock)" d="M0 5L5 4L10 54L1 50ZM-9-6L0-14L9-6ZM-10 3H10V7H-10Z" />
-      <rect fill="#fff6b2" x="-6" y="-6" width="12" height="9" />
-      <path stroke="var(--rock)" stroke-width="2" d="M-6 4V-7M6 4V-7M0-14V-19" />
-      <circle r="25" fill="url(#sun-flare)" />
-    </g>
-    <g fill="var(--deep)">
-      <use href="#bird" x="711" y="130" />
-      <use href="#bird" transform="translate(768 96) scale(.63)" />
-      <use href="#bird" transform="translate(783 139) scale(.77)" />
-      <use href="#bird" transform="translate(1035 82) scale(.55)" />
-      <use href="#bird" transform="translate(1072 69) scale(.43)" />
-    </g>
-    <g transform="translate(1080 354)">
+    <g class="vessel">
+      <!-- Pennant, boom, the cut and illuminated back of the two sails. -->
+      <path d="M698 20L654 23L666 33L698 29Z" fill="url(#cb-gold)" stroke="#fff7ce" stroke-width=".6" />
+      <path d="M666 33L671 25L654 23Z" fill="#ffaf5e" />
+      <path d="M698 18L672 154L681 154L700 19Z" fill="url(#cb-foil)" />
+      <path d="M700 18L678 149L682 153Z" fill="var(--crest)" opacity=".66" />
+      <!-- Origami mainsail -->
+      <path d="M694 32L577 133L668 126Z" fill="url(#cb-edge)" />
+      <path d="M694 32L616 116L577 133Z" fill="url(#cb-foil)" />
+      <path d="M694 32L616 116L666 126Z" fill="url(#cb-sail)" />
+      <path d="M577 133L616 116L666 126Z" fill="url(#cb-hull)" />
       <path
-        d="M-76 21L67 17L33 30L-27 24L-34 31L19 35L-24 38L46 43L1 47L19 51L-3 56L8 64L-26 60L-35 53L-11 48L-56 44L-45 37L-65 32Z"
-        fill="#ff9e62"
-        opacity=".53"
-      />
-      <path d="M-90-1L-19-195L75-12" fill="none" stroke="#d0d8ac" stroke-width="1.2" />
-      <path d="M-18-210L-13 9" stroke="#ffdda7" stroke-width="3.5" />
-      <path d="M-18-207Q-33-210-59-194L-17-198Z" fill="#ff904f" />
-      <path fill="url(#sail)" d="M-24-189Q-28-87-98-9L-21-21Z" />
-      <path fill="#fff4c7" d="M-24-189Q-54-79-103-8L-91-13Q-37-91-24-189" />
-      <path d="M-12-176Q66-83 71-19L-12-21Z" fill="url(#silk)" />
-      <path d="M-11-173Q11-75 71-19L-7-35Z" fill="#ffda83" />
-      <path d="M-11-170L-7-32L62-18L-12-22Z" fill="#fff2cb" />
-      <path
-        d="M-24-126L-56-104M-22-75L-80-48M7-129L32-92M9-79L50-51"
+        d="M577 133L616 116L694 32L577 133M616 116L666 126"
+        stroke="#fff"
+        stroke-width=".8"
         fill="none"
-        stroke="#fff4da"
-        opacity=".4"
+        opacity=".72"
       />
-      <path d="M-54-1L-37-14L26-14L45-1Z" fill="#f6d59d" />
-      <path fill="#16333e" d="M-40-7L-32-12H-18V-7ZM-11-7V-12H9L15-7Z" />
-      <path fill="var(--rock)" d="M-118-5Q-38 5 98-6L87 12L-87 16Z" />
-      <path d="M-117-5Q5 4 98-6" fill="none" stroke-width="4" stroke="#ffdeb3" />
-      <path d="M-172 15L-89 9L-45 18L45 14L23 17L218 10L81 21L-103 23Z" fill="#d0eedb" opacity=".83" />
-      <path d="M-75 68L-21 67L-64 73L-10 88L24 79L27 68L82 64L-38 65Z" fill="#ffb75b" opacity=".29" />
-    </g>
-    <g fill="#e6f5db" opacity=".56">
-      <use href="#wave" x="736" y="336" />
-      <use href="#wave" x="1197" y="419" />
-      <use href="#wave" x="685" y="473" />
-      <use href="#wave" x="985" y="561" />
-      <use href="#wave" x="839" y="675" />
-      <use href="#wave" x="1110" y="510" />
-    </g>
-    <g fill="var(--rock)">
+      <path d="M705 25Q757 53 784 122L686 136Z" fill="url(#cb-foil)" />
+      <path d="M705 25L731 102L686 136Z" fill="url(#cb-shard)" />
+      <path d="M705 25L746 91L784 122Q757 53 705 25Z" fill="url(#cb-edge)" opacity=".86" />
+      <path d="M731 102L784 122L686 136Z" fill="url(#cb-edge)" />
+      <path d="M686 136L731 102L705 25M731 102L784 122" stroke="#fff" stroke-width="1.1" fill="none" />
+      <path d="M747 91L705 25L731 102L784 122Z" fill="#fff" opacity=".45" />
+      <!-- Bow, rim and folded facets on the hull -->
+      <path d="M550 132L649 136L694 144L825 115L747 178L628 186Z" fill="url(#cb-edge)" />
+      <path d="M550 132L659 145L685 150L825 115L705 163Z" fill="var(--shade)" />
+      <path d="M651 144L701 123L722 139L684 151Z" fill="url(#cb-foil)" />
+      <path d="M701 123L684 151L722 139Z" fill="var(--beam)" />
+      <path d="M551 132L696 150L628 186Z" fill="url(#cb-sail)" />
+      <path d="M578 150L628 186L696 150L636 163Z" fill="url(#cb-hull)" />
+      <path d="M628 186L696 150L825 115L747 178Z" fill="url(#cb-foil)" />
+      <path d="M628 186L696 150L747 178Z" fill="url(#cb-edge)" />
+      <path d="M747 178L766 146L825 115Z" fill="url(#cb-edge)" />
+      <path d="M696 150L766 146L747 178Z" fill="url(#cb-shard)" />
       <path
-        d="M1530 354L1470 365L1407 391L1353 398L1329 410L1375 410L1288 429L1165 439L1101 456H1530Z"
+        d="M550 132L696 150L825 115M628 186L696 150L747 178M696 150L766 146L825 115"
+        fill="none"
+        stroke="#fff"
+        stroke-width="1.35"
+        stroke-linecap="round"
       />
+      <path d="M628 186L747 178L734 184L658 189Z" fill="var(--keel)" opacity=".55" />
+    </g>
+    <path d="M303 201Q418 129 591 181T1022 133L1362 197V333H231Z" fill="url(#cb-far)" opacity=".58" />
+    <path
+      d="M204 169Q379 129 518 172C789 262 884 81 1174 92V401H204Z"
+      fill="url(#cb-veil)"
+      opacity=".61"
+    />
+    <path
+      d="M-95 118C236 202 369 121 557 176C824 252 916 89 1197 95"
+      stroke="var(--light)"
+      fill="none"
+      stroke-width="1.9"
+    />
+    <path d="M131 290Q451 185 570 202Q779 224 993 158T1442 218V660H131Z" fill="url(#cb-water)" />
+    <path
+      d="M68 111C249 124 255 209 581 216Q835 222 961 151T1290 70"
+      fill="none"
+      stroke="var(--light)"
+      stroke-width="1.25"
+    />
+    <g v-if="wide">
       <path
-        d="M0 385L209 394L362 478L439 506L449 551L605 569L728 611L684 658L807 722L920 738L985 833H0Z"
+        d="M142 225C347 113 492 200 652 224S1071 293 1350 125V601H142Z"
+        fill="url(#cb-veil)"
+        opacity=".76"
       />
-      <path d="M1510 550L1324 601L1267 664L1152 688L1100 748L948 811H1510Z" />
+      <path d="M246 410Q500 236 643 245T1250 135V600H246Z" fill="url(#cb-far)" />
+      <path d="M-54 268C307 99 488 250 711 295S1130 252 1381 295V618H-54Z" fill="url(#cb-water)" />
+      <g fill="none" stroke="var(--light)" stroke-width=".85">
+        <path d="M-161 286Q242 117 480 234T983 290T1539 238" />
+        <path d="M278 390Q501 290 667 288T1250 135" opacity=".76" />
+        <path d="M41 222Q343 114 545 220T1080 219" stroke-dasharray="1 5" stroke-linecap="round" />
+        <path d="M374 260Q547 255 723 324T1159 340" opacity=".71" />
+      </g>
+      <path :d="foam" transform="translate(25 128)" fill="var(--light)" opacity=".64" />
+    </g>
+    <g fill="#fff">
+      <use
+        v-for="([x, y, s], i) in glints"
+        :key="i"
+        href="#cb-glint"
+        :transform="`translate(${x} ${y}) scale(${s})`"
+      />
     </g>
   </svg>
 </template>
 <style scoped>
 .seascape {
-  --deep: #103246;
-  --sky: #386c86;
-  --light: #c3d5cc;
-  --ridge: #597e87;
-  --water: #8dcccb;
-  --sea: #296581;
-  --wave: #457f92;
-  --rock: #0a2538;
+  --zenith: #adcafe;
+  --sky: #cae1ff;
+  --haze: #f5faff;
+  --light: #fff;
+  --sun: #fffbe9;
+  --peak: #719de9;
+  --swell: #b4d7ff;
+  --surf: #72abf7;
+  --tint: #87b5ff;
+  --horizon: #d7e7ff;
+  --beam: #9dd2ff;
+  --crest: #3975ff;
+  --keel: #244be1;
+  --shade: #2134af;
+  --pearl: #ddecff;
+  --bird: #5583d0;
   display: block;
   pointer-events: none;
   user-select: none;
 }
 [data-tone='tide'] .seascape {
-  --deep: #0c3038;
-  --sky: #1f6269;
-  --light: #aed9c8;
-  --ridge: #4c8784;
-  --water: #75c3b3;
-  --sea: #13606a;
-  --wave: #338082;
-  --rock: #082630;
-}
-[data-tone='iris'] .seascape {
-  --deep: #27213e;
-  --sky: #615280;
-  --light: #ffe5ba;
-  --ridge: #957790;
-  --water: #dbad9e;
-  --sea: #61537a;
-  --wave: #8d7699;
-  --rock: #1d182f;
+  --zenith: #95d7d9;
+  --sky: #c1efee;
+  --haze: #effdfa;
+  --peak: #69b2b5;
+  --swell: #9bdbd6;
+  --surf: #73cec6;
+  --tint: #6fcdc6;
+  --horizon: #b5e7de;
+  --beam: #84efe4;
+  --crest: #05a69e;
+  --keel: #007172;
+  --shade: #084d65;
+  --pearl: #d4f9f9;
+  --bird: #2a838b;
 }
 [data-tone='pine'] .seascape {
-  --deep: #0e352f;
-  --sky: #366959;
-  --light: #cbddb2;
-  --ridge: #79967d;
-  --water: #94c395;
-  --sea: #226153;
-  --wave: #477c68;
-  --rock: #112925;
+  --zenith: #afd8d9;
+  --sky: #c8eee4;
+  --haze: #f1fcf2;
+  --peak: #74b2a7;
+  --swell: #9ad5c4;
+  --surf: #5fc696;
+  --tint: #79c6a6;
+  --horizon: #d3efdc;
+  --beam: #89efc0;
+  --crest: #11a982;
+  --keel: #167063;
+  --shade: #074933;
+  --pearl: #dbfaed;
+  --bird: #438476;
+}
+[data-tone='iris'] .seascape {
+  --zenith: #c5b7f8;
+  --sky: #e1d2ff;
+  --haze: #faf3ff;
+  --peak: #a380eb;
+  --swell: #d3bbfe;
+  --surf: #b68cf8;
+  --tint: #c29bff;
+  --horizon: #e6d6ff;
+  --beam: #e1baff;
+  --crest: #9651f6;
+  --keel: #663acc;
+  --shade: #363098;
+  --pearl: #e9dcff;
+  --bird: #885bd3;
 }
 .dark .seascape {
-  filter: saturate(0.91) brightness(0.87);
+  --zenith: var(--mast);
+  --sky: color-mix(in srgb, var(--crest) 39%, var(--mast));
+  --haze: color-mix(in srgb, var(--crest) 56%, var(--sky));
+  --peak: var(--mast);
+  --light: color-mix(in srgb, var(--beam) 76%, var(--sky));
+  --swell: color-mix(in srgb, var(--mast) 72%, var(--crest));
+  --surf: var(--mast);
+  --horizon: var(--mast);
+  --tint: var(--sky);
+  --bird: var(--beam);
+  --sun: #ffeabc;
+}
+.dark .clouds {
+  opacity: 0.22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vessel {
+    animation: drift 7s ease-in-out infinite;
+  }
+  @keyframes drift {
+    0%,
+    100% {
+      transform: translateY(1px);
+    }
+    50% {
+      transform: translateY(-3px);
+    }
+  }
 }
 </style>

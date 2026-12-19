@@ -14,6 +14,7 @@ from sqlalchemy import delete, select, update
 from . import (
     applications,
     auth,
+    conversations,
     hosted,
     icalingua,
     integrations,
@@ -157,7 +158,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.7.0",
+    version="1.8.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -248,6 +249,7 @@ async def guard(req: Request, call_next):
 
 for m in (
     auth,
+    conversations,
     people,
     outreach,
     applications,

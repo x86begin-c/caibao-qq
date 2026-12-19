@@ -12,6 +12,26 @@ const uin = 12345678,
   uid = 22345678,
   gid = 33456789
 
+test('SDK resolves the pinned adapters and can read both buffered and streamed images', async () => {
+  const fromClient = require('node:module').createRequire(require.resolve(sdkName))
+  const pins = require('../package.json').overrides[sdkName]
+  for (const [name, version] of Object.entries(pins)) {
+    assert.equal(fromClient(name + '/package.json').version, version, name)
+  }
+  const client = fromClient('axios').create()
+  assert.equal(typeof client.post, 'function')
+  assert.equal(typeof fromClient('ws').Server, 'function')
+  const probe = fromClient('probe-image-size')
+  const { PNG } = fromClient('pngjs')
+  const png = PNG.sync.write(new PNG({ width: 12, height: 9 }))
+  const stream = require('node:stream').Readable.from([png.subarray(0, 8), png.subarray(8)])
+  for (const info of [probe.sync(png), await probe(stream, true)]) {
+    assert.equal(info.width, 12)
+    assert.equal(info.height, 9)
+    assert.equal(info.type, 'png')
+  }
+})
+
 test('pinned public SDK constructs an offline client and reports the expected ABI', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'caibao-offline-'))
   try {

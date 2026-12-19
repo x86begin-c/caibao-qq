@@ -1,7 +1,7 @@
 import asyncio
 import hmac
 import re
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -30,6 +30,7 @@ from .db import (
     now,
     today,
 )
+from .delivery import QUOTA_STATUSES
 from .people import listing
 from .schemas import AccountIn, KnowledgeIn, TemplateIn
 
@@ -315,22 +316,89 @@ def day_num(field, start):
     return (field - start).self_group().op("/")(86400)
 
 
-@router.get("/stats")
-def stats(aid: int | None = None, days: int = Query(7, ge=1, le=90), u=Depends(current)):
+@router.get("/account-usage")
+def account_usage(u=Depends(current)):
+    """Live monitor, scoped per QQ. Do not expose tokens, recipients or message bodies."""
+    timestamp = now()
     midnight = today()
-    start = midnight - 86400 * (days - 1)
-    trend = [
-        {
-            "date": datetime.fromtimestamp(start + i * 86400, TZ).strftime("%m-%d"),
-            "sent": 0,
-            "in": 0,
-            "consult": 0,
-            "ai": 0,
-            "won": 0,
-            "new": 0,
+    with DB() as db:
+        result = {
+            aid: dict(minute=0, day=0, unknown=0, friends=0, groups=0, active=0)
+            for aid in db.scalars(select(Account.id))
         }
-        for i in range(days)
-    ]
+        for aid, minute, day, unknown in db.execute(
+            select(
+                Message.account,
+                count_if(Message.created > timestamp - 60),
+                count_if(Message.created >= midnight),
+                count_if(Message.created >= midnight, Message.status == "unknown"),
+            )
+            .where(
+                Message.direction == "out",
+                Message.status.in_(QUOTA_STATUSES),
+                Message.created >= min(timestamp - 60, midnight),
+            )
+            .group_by(Message.account)
+        ):
+            if aid in result:
+                result[aid].update(minute=minute, day=day, unknown=unknown)
+        for aid, friends, groups in db.execute(
+            select(
+                Contact.account, count_if(Contact.kind == "user"), count_if(Contact.kind == "group")
+            )
+            .where(Contact.listed.is_(True))
+            .group_by(Contact.account)
+        ):
+            if aid in result:
+                result[aid].update(friends=friends, groups=groups)
+        for aid, count in db.execute(
+            select(Job.account, func.count()).where(Job.state == "active").group_by(Job.account)
+        ):
+            if aid in result:
+                result[aid]["active"] = count
+        return {"accounts": result, "ts": timestamp}
+
+
+@router.get("/stats")
+def stats(
+    aid: int | None = Query(None, ge=1),
+    days: int = Query(7, ge=1, le=90),
+    end: date | None = None,
+    compare: bool = False,
+    u=Depends(current),
+):
+    """Daily events are historical. Directory size and connection state are live snapshots."""
+    midnight = today()
+    end_day = midnight
+    if end is not None:
+        require(
+            date(1971, 1, 1) <= end <= datetime.fromtimestamp(midnight, TZ).date(),
+            "结束日期超出范围",
+        )
+        end_day = int(datetime.combine(end, time.min, TZ).timestamp())
+    # One bounded scan covers both windows. A half-open interval includes every
+    # second in the final Shanghai calendar day, including 23:59:59.
+    stop = end_day + 86400
+    periods = days * (2 if compare else 1)
+    start = stop - 86400 * periods
+    trend = []
+    for i in range(periods):
+        day = datetime.fromtimestamp(start + i * 86400, TZ)
+        trend.append(
+            {
+                "day": day.date().isoformat(),
+                "date": day.strftime("%m-%d"),
+                "sent": 0,
+                "in": 0,
+                "consult": 0,
+                "ai": 0,
+                "won": 0,
+                "new": 0,
+                "joined": 0,
+                "success": 0,
+                "failed": 0,
+            }
+        )
 
     def scoped(model):
         return [] if aid is None else [model.account == aid]
@@ -342,21 +410,31 @@ def stats(aid: int | None = None, days: int = Query(7, ge=1, le=90), u=Depends(c
         total, online = db.execute(accts).one()
         user = Contact.kind == "user"
         listed = Contact.listed.is_(True)
-        friends, groups, new, leads, won, allowed = db.execute(
+        friends, groups, new, leads, won, allowed, members = db.execute(
             select(
                 count_if(user, listed),
                 count_if(Contact.kind == "group", listed),
-                count_if(user, Contact.joined >= midnight),
+                count_if(user, Contact.joined >= midnight, Contact.joined < midnight + 86400),
                 count_if(user),
                 count_if(user, Contact.stage == "won"),
                 count_if(user, Contact.consent == "allowed"),
+                func.coalesce(
+                    func.sum(
+                        case((and_(Contact.kind == "group", listed), Contact.members), else_=0)
+                    ),
+                    0,
+                ),
             ).where(*scoped(Contact))
         ).one()
-        for field, key in [(Contact.won_at, "won"), (Contact.created, "new")]:
+        for field, key in [
+            (Contact.won_at, "won"),
+            (Contact.created, "new"),
+            (Contact.joined, "joined"),
+        ]:
             day = day_num(field, start)
             for d, n in db.execute(
                 select(day, func.count())
-                .where(*scoped(Contact), user, field >= start, field < midnight + 86400)
+                .where(*scoped(Contact), user, field >= start, field < stop)
                 .group_by(day)
             ):
                 trend[int(d)][key] = n
@@ -374,16 +452,20 @@ def stats(aid: int | None = None, days: int = Query(7, ge=1, le=90), u=Depends(c
             .where(
                 *scoped(Message),
                 Message.created >= start,
-                Message.created < midnight + 86400,
+                Message.created < stop,
             )
             .group_by(day)
         ):
             trend[int(d)].update({"in": ins, "sent": outs, "consult": consult, "ai": ai})
-        success, fail = db.execute(
-            select(count_if(Run.state == "success"), count_if(Run.state == "failed"))
+        day = day_num(Run.created, start)
+        for d, succeeded, failed in db.execute(
+            select(day, count_if(Run.state == "success"), count_if(Run.state == "failed"))
             .join(Job, Job.id == Run.job_id)
-            .where(*scoped(Job), Run.created >= start)
-        ).one()
+            .where(*scoped(Job), Run.created >= start, Run.created < stop)
+            .group_by(day)
+        ):
+            trend[int(d)].update(success=succeeded, failed=failed)
+        current_period = trend[-days:]
         active = db.scalar(select(func.count(Job.id)).where(*scoped(Job), Job.state == "active"))
         pending = db.scalar(
             select(func.count(Ticket.id)).where(*scoped(Ticket), Ticket.status == "pending")
@@ -398,13 +480,17 @@ def stats(aid: int | None = None, days: int = Query(7, ge=1, le=90), u=Depends(c
             online=online,
             friends=friends,
             groups=groups,
+            group_members=members,
             new_friends=new,
             leads=leads,
             won=won,
             allowed=allowed,
-            trend=trend,
-            success=success,
-            failed=fail,
+            trend=current_period,
+            previous=trend[:-days],
+            since=stop - days * 86400,
+            until=stop,
+            success=sum(item["success"] for item in current_period),
+            failed=sum(item["failed"] for item in current_period),
             active=active,
             pending=pending,
             due=due,

@@ -1,15 +1,17 @@
 """Database-backed calendar and a constrained, resumable DAG interpreter."""
 
 import asyncio
+import json
 import re
 from datetime import datetime
+from typing import Literal
 
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from .auth import current, staff
+from .auth import admin, current, staff
 from .core import (
     JobStopped,
     Problem,
@@ -23,7 +25,7 @@ from .core import (
     one,
     require,
 )
-from .db import DB, TZ, Job, Run, Ticket, now
+from .db import DB, ROOT, TZ, Job, Run, Ticket, now
 from .delivery import authorized, send
 from .integrations import answer, sensitive, website
 from .people import add_ticket, listing
@@ -111,8 +113,60 @@ def summary(j):
 
 
 @router.post("/schedule/preview")
-async def preview(data: Schedule, u=Depends(staff)):
-    return {"next_at": next_time(data.model_dump(), True)}
+def preview(data: Schedule, u=Depends(staff)):
+    schedule = data.model_dump()
+    occurrences = [next_time(schedule, True)]
+    if data.mode not in {"once", "now"}:
+        for _ in range(4):
+            occurrences.append(next_time(schedule, base=occurrences[-1]))
+    return {"next_at": occurrences[0], "occurrences": occurrences}
+
+
+@router.get("/schedule/week")
+def calendar_week(
+    aid: int,
+    kind: Literal["send", "flow"] = "send",
+    week: int = Query(0, ge=0, le=4),
+    u=Depends(current),
+):
+    """Project upcoming calendar days. Reading a schedule never claims an execution."""
+    account(aid)
+    ts = now()
+    midnight = int(
+        datetime.fromtimestamp(ts, TZ)
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .timestamp()
+    )
+    start = midnight + week * 7 * 86400
+    until = start + 7 * 86400
+    with DB() as db:
+        plans = db.execute(
+            select(Job.id, Job.schedule, Job.next_at).where(
+                Job.account == aid,
+                Job.kind == kind,
+                Job.state == "active",
+                Job.trigger == "schedule",
+                Job.next_at < until,
+            )
+        ).all()
+    days = []
+    for day in range(start, until, 86400):
+        earliest = max(day, ts)
+        limit = day + 86400
+        items = []
+        for jid, schedule, due in plans:
+            if due >= limit:
+                continue
+            # Jump straight to the date boundary, even for a job that runs every minute.
+            # A one-off with an expired timestamp is not a future execution.
+            first = due if due >= earliest else next_time(schedule, base=earliest - 1)
+            if first is None or first >= limit:
+                continue
+            again = next_time(schedule, base=first) if schedule["mode"] == "cron" else None
+            items.append({"id": jid, "at": first, "repeat": bool(again and again < limit)})
+        items.sort(key=lambda item: (item["at"], item["id"]))
+        days.append({"date": datetime.fromtimestamp(day, TZ).date().isoformat(), "items": items})
+    return {"days": days, "ts": ts}
 
 
 @router.get("/jobs")
@@ -241,17 +295,44 @@ async def control(jid: int, action: str, u=Depends(staff)):
 async def runs(
     jid: int | None = None,
     aid: int | None = None,
+    kind: Literal["send", "flow"] | None = None,
+    state: Literal["success", "failed", "waiting", "paused", "running", "cancelled", "rejected"]
+    | None = None,
+    since: int | None = Query(None, ge=0, le=253402300799),
+    until: int | None = Query(None, ge=0, le=253402300799),
     page: int = Query(1, ge=1),
     size: int = Query(30, ge=1, le=100),
     u=Depends(current),
 ):
-    stmt = select(Run)
+    if since is not None and until is not None:
+        require(since < until, "开始时间必须早于结束时间")
+    stmt = select(Run).join(Job, Job.id == Run.job_id)
     if jid is not None:
         stmt = stmt.where(Run.job_id == jid)
     if aid is not None:
-        stmt = stmt.where(Run.job_id.in_(select(Job.id).filter_by(account=aid)))
+        stmt = stmt.where(Job.account == aid)
+    if kind:
+        stmt = stmt.where(Job.kind == kind)
+    if state:
+        stmt = stmt.where(Run.state == state)
+    if since is not None:
+        stmt = stmt.where(Run.created >= since)
+    if until is not None:
+        stmt = stmt.where(Run.created < until)
     with DB() as db:
-        return listing(db, stmt, page, size, ("cursor",))
+        result = listing(db, stmt, page, size, ("cursor",))
+        if result["items"]:
+            # Fetch only public labels for the page, never job payloads or workflow cursors.
+            ids = {r["job_id"] for r in result["items"]}
+            labels = {
+                j.id: dict(account=j.account, name=j.name, kind=j.kind)
+                for j in db.execute(
+                    select(Job.id, Job.account, Job.name, Job.kind).where(Job.id.in_(ids))
+                )
+            }
+            for r in result["items"]:
+                r.update(labels.get(r["job_id"], {}))
+        return result
 
 
 def claim(jid, key, scheduled=None):
@@ -585,6 +666,23 @@ async def resume_flow(rid, approved):
         hub.spawn(execute(rid, saved["ctx"], saved["next"]))
     else:
         finish(rid, "rejected", "人工拒绝")
+
+
+@router.get("/flows/presets/{preset}")
+def preset_flow(
+    preset: Literal["review-reminder", "renewal-followup", "order-review"],
+    aid: int,
+    u=Depends(admin),
+):
+    """Read a bundled workflow into an unsaved editor. No jobs or tasks are created."""
+    account(aid)
+    try:
+        doc = json.loads((ROOT / "examples" / f"{preset}.json").read_text("utf-8"))
+        if doc.pop("version") != 1:
+            raise ValueError()
+        return JobIn(account=aid, kind="flow", **doc).model_dump()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Problem("内置模板缺失或格式异常，请检查安装包", 503) from exc
 
 
 @router.post("/flows/validate")

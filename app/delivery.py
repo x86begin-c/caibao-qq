@@ -56,11 +56,16 @@ def segments(target, body, image):
     return items
 
 
+# A pending or uncertain receipt still consumes quota. Share this definition
+# with the operator's account monitor to prevent misleading "remaining" counts.
+QUOTA_STATUSES = ("sending", "sent", "unknown")
+
+
 def limits(db, aid, p, fp):
     scope = [
         Message.account == aid,
         Message.direction == "out",
-        Message.status.in_(["sending", "sent", "unknown"]),
+        Message.status.in_(QUOTA_STATUSES),
     ]
     if db.scalar(
         select(Message.id)

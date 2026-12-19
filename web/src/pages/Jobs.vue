@@ -7,6 +7,7 @@ import {
   query,
   listen,
   fmt,
+  stamp,
   ok,
   warn,
   state,
@@ -29,13 +30,15 @@ import {
   Workflow,
   MoreHorizontal,
   History,
-  ChevronRight,
   CalendarClock,
   ListChecks,
 } from 'lucide-vue-next'
 import Composer from '../components/Composer.vue'
 import Targets from '../components/Targets.vue'
 import Audience from '../components/Audience.vue'
+import ExecutionHistory from '../components/ExecutionHistory.vue'
+import FlowPresets from '../components/FlowPresets.vue'
+import JobCalendar from '../components/JobCalendar.vue'
 import Timing from '../components/Timing.vue'
 const FlowEditor = defineAsyncComponent(() => import('../components/FlowEditor.vue'))
 const compact = compactScreen()
@@ -52,39 +55,57 @@ const edit = ref(false),
   saving = ref(false),
   id = ref(0),
   form = ref<Row>({}),
-  runs = ref<Row>({ items: [], total: 0 }),
   logId = ref(0),
   drawer = ref(false),
-  page = ref(1)
+  focused = ref(Number(route.query.job) || 0)
 const mode = flow ? 'flow' : 'send',
   label = flow ? '工作流' : '任务'
-const visible = computed(() =>
-  items.value.filter(
-    (j) =>
-      (!status.value || status.value === j.state) &&
-      j.name.toLowerCase().includes(q.value.toLowerCase()),
-  ),
+const day = ref<{ date: string; items: { id: number; at: number; repeat: boolean }[] }>()
+const plan = computed(() => new Map(day.value?.items.map((item) => [item.id, item])))
+const showCalendar = computed(
+  () => !flow || day.value || items.value.some((i) => i.trigger === 'schedule' && i.state === 'active'),
 )
+function filterDay() {
+  status.value = ''
+  q.value = ''
+  clearFocus()
+}
+const visible = computed(() => {
+  const matches = items.value.filter(
+    (j) =>
+      (!focused.value || j.id === focused.value) &&
+      (!day.value || (j.state === 'active' && plan.value.has(j.id))) &&
+      (!status.value || status.value === j.state) &&
+      j.name.toLowerCase().includes(q.value.trim().toLowerCase()),
+  )
+  return day.value
+    ? matches.sort((a, b) => plan.value.get(a.id)!.at - plan.value.get(b.id)!.at)
+    : matches
+})
+function nextLabel(j: Row, short = false) {
+  if (day.value) {
+    const entry = plan.value.get(j.id)
+    return entry ? stamp(entry.at) + (entry.repeat ? ' 起 · 多次' : '') : '—'
+  }
+  return j.state !== 'active'
+    ? '—'
+    : j.trigger !== 'schedule'
+      ? '等待事件'
+      : j.next_at
+        ? fmt(j.next_at, short)
+        : '等待本轮结束'
+}
 function timing() {
   return { mode: 'now', at: null, time: '09:00', weekday: 0, day: 1, cron: '' }
 }
 async function load() {
   items.value = await api('/jobs' + query({ aid: state.aid, kind: mode }))
-  if (drawer.value) await loadRuns()
 }
 listen(['jobs', 'tickets'], load)
-async function loadRuns() {
-  runs.value = await api(
-    '/runs' + query({ jid: logId.value || undefined, aid: state.aid, page: page.value, size: 20 }),
-  )
-}
 function viewLogs(j?: Row) {
-  page.value = 1
   logId.value = j?.id || 0
   drawer.value = true
-  loadRuns()
 }
-watch(page, loadRuns)
 function sanitize(d: Row) {
   return {
     name: d.name,
@@ -188,27 +209,39 @@ async function importFlow(e: Event) {
     return warn('无法读取 JSON 文件')
   }
   if (d?.version !== 1) return warn('不支持的工作流文件版本')
-  const checked = await api('/flows/validate', 'POST', sanitize(d))
+  loadDraft(await api('/flows/validate', 'POST', sanitize(d)))
+}
+function loadDraft(checked: Row) {
+  if (!flow || !allow.value || checked.account !== state.aid || edit.value) return
   id.value = 0
   form.value = checked
   edit.value = true
   ok('已载入，请核对目标及各节点后保存')
 }
-onMounted(async () => {
-  if ((route.query.new || route.query.template || route.query.bulk) && allow.value) {
+const jobPath = route.path
+onMounted(openJob)
+watch(() => route.fullPath, openJob, { flush: 'post' })
+async function openJob() {
+  if (
+    route.path === jobPath &&
+    (route.query.new || route.query.template || route.query.bulk) &&
+    allow.value
+  ) {
     await show(
       undefined,
       false,
       route.query.bulk === 'group' ? 'group' : route.query.bulk === 'user' ? 'user' : undefined,
     )
-    router.replace(route.path)
+    if (route.path === jobPath) router.replace(route.path)
   }
-})
-function reviewJobs() {
-  drawer.value = false
-  tickets('review')
+}
+function clearFocus() {
+  focused.value = 0
+  if (route.query.job) router.replace(route.path)
 }
 function clearFilters() {
+  day.value = undefined
+  clearFocus()
   q.value = ''
   status.value = ''
 }
@@ -229,11 +262,19 @@ function clearFilters() {
     </el-button>
     <el-button v-if="allow" type="primary" :icon="Plus" @click="show()">新建{{ label }}</el-button>
   </Heading>
+  <FlowPresets v-if="flow && allow" @open="loadDraft" />
+  <JobCalendar v-if="showCalendar" v-model="day" :kind="mode" :rows="items" @filter="filterDay" />
   <section class="panel">
     <div class="toolbar">
       <div class="actions">
         <el-input v-model="q" :prefix-icon="Search" :placeholder="'搜索' + label + '名称'" clearable />
-        <el-select v-model="status" clearable placeholder="全部状态">
+        <el-select
+          v-model="status"
+          clearable
+          placeholder="全部状态"
+          aria-label="任务状态"
+          @change="day = undefined"
+        >
           <el-option label="运行中" value="active" />
           <el-option label="已暂停" value="paused" />
           <el-option label="已取消" value="cancelled" />
@@ -246,19 +287,25 @@ function clearFilters() {
         账号执行记录
       </button>
     </div>
+    <div v-if="focused" class="note between job-focus">
+      <span>已定位到{{ label }} #{{ focused }}</span>
+      <button class="text-link" @click="clearFocus">查看全部{{ label }}</button>
+    </div>
     <Empty
       v-if="!visible.length"
       :icon="flow ? Workflow : Clock3"
-      :title="(q || status ? '没有匹配的' : '暂无') + label"
+      :title="(q || status || focused || day ? '没有匹配的' : '暂无') + label"
       :note="
-        q || status
-          ? '更改名称或清除状态筛选。'
+        q || status || focused || day
+          ? day
+            ? '当天没有符合条件的排期。'
+            : '更改名称或清除状态筛选。'
           : flow
             ? '选择触发条件并连接第一个动作。'
             : '选择已授权对象和消息内容，安排发送时间。'
       "
     >
-      <el-button v-if="q || status" @click="clearFilters">清除筛选</el-button>
+      <el-button v-if="q || status || focused || day" @click="clearFilters">清除筛选</el-button>
     </Empty>
     <template v-else-if="compact">
       <article class="narrow-row" v-for="j in visible" :key="j.id">
@@ -279,7 +326,9 @@ function clearFilters() {
         </div>
         <div class="about">
           {{ j.trigger === 'schedule' ? printableSchedule(j.schedule) : triggers[j.trigger] }}
-          <span v-if="j.next_at && j.state === 'active'">· 下次 {{ fmt(j.next_at, true) }}</span>
+          <span v-if="j.next_at && j.state === 'active'">
+            · {{ day ? '当日' : '下次' }} {{ nextLabel(j, true) }}
+          </span>
           <p class="danger" v-if="j.detail">{{ j.detail }}</p>
         </div>
         <div class="actions">
@@ -335,18 +384,8 @@ function clearFilters() {
           {{ j.trigger === 'schedule' ? printableSchedule(j.schedule) : triggers[j.trigger] }}
         </template>
       </el-table-column>
-      <el-table-column label="下次执行" min-width="163">
-        <template #default="{ row: j }">
-          {{
-            j.trigger === 'schedule' && j.state === 'active'
-              ? j.next_at
-                ? fmt(j.next_at)
-                : '等待本轮结束'
-              : j.state === 'active'
-                ? '等待事件'
-                : '—'
-          }}
-        </template>
+      <el-table-column :label="day ? day.date.slice(5) + ' 执行时间' : '下次执行'" min-width="163">
+        <template #default="{ row: j }">{{ nextLabel(j) }}</template>
       </el-table-column>
       <el-table-column label="最近异常" min-width="132" show-overflow-tooltip>
         <template #default="{ row: j }">
@@ -441,41 +480,12 @@ function clearFilters() {
       </el-button>
     </template>
   </el-drawer>
-  <el-drawer v-model="drawer" title="执行记录" size="570px">
-    <Empty v-if="!runs.total" title="暂无执行记录" note="触发后可在此查看逐步结果和失败原因。" />
-    <div class="stack">
-      <div v-for="r in runs.items" :key="r.id" class="panel pad">
-        <div class="between">
-          <b>{{ label }} #{{ r.job_id }} · 执行 #{{ r.id }}</b>
-          <Badge :value="r.state" />
-        </div>
-        <p class="hint" style="margin: 9px 0 15px">
-          {{ fmt(r.created) }} · {{ flow ? '节点' : '发送' }}成功 {{ r.success }} · 失败 {{ r.failed }}
-        </p>
-        <div v-for="(s, i) in r.trace" :key="i" class="step row">
-          <span :class="s.ok === false ? 'bad' : 'green'">●</span>
-          <small>{{ fmt(s.at, true) }}</small>
-          <span class="flex break">{{ s.text }}</span>
-        </div>
-        <button v-if="r.state === 'waiting'" class="text-link" @click="reviewJobs">
-          前往审核
-          <ChevronRight :size="15" />
-        </button>
-      </div>
-    </div>
-    <Pager v-model="page" :total="runs.total" :size="20" />
-  </el-drawer>
+  <ExecutionHistory v-model="drawer" :aid="state.aid" :kind="mode" :jid="logId || undefined" />
 </template>
 <style scoped>
-.step {
-  font-size: 13px;
-  align-items: flex-start;
-  padding: 5px 0;
+.job-focus {
+  margin: 0 20px 16px;
 }
-.step small {
-  color: var(--muted);
-}
-
 .job-section {
   display: flex;
   align-items: center;

@@ -212,3 +212,16 @@ def test_bundled_flows(admin, acct, filename):
     eventually(lambda: ok(admin.get("/api/tickets?kind=notify"))["total"] == 1)
     assert ok(admin.get(f"/api/runs?jid={jid}"))["items"][0]["state"] == "success"
     assert ok(admin.get("/api/messages"))["total"] == 0
+
+
+def test_open_bundled_presets_does_not_publish(admin, acct):
+    prefix = "/api/flows/presets/"
+    for preset, nodes in [("review-reminder", 3), ("order-review", 5), ("renewal-followup", 4)]:
+        doc = ok(admin.get(prefix + preset, params={"aid": acct}))
+        assert doc["account"] == acct and doc["kind"] == "flow"
+        assert len(doc["payload"]["nodes"]) == nodes
+        assert doc == ok(admin.post("/api/flows/validate", json=doc))
+    assert ok(admin.get("/api/jobs")) == []
+    assert admin.get(prefix + "unknown", params={"aid": acct}).status_code == 422
+    ok(admin.post("/api/logout"))
+    assert admin.get(prefix + "order-review", params={"aid": acct}).status_code == 401

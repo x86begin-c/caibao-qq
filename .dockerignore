@@ -5,6 +5,10 @@
 !bridge/*.cjs
 !app/
 !app/*.py
+!examples/
+!examples/review-reminder.json
+!examples/renewal-followup.json
+!examples/order-review.json
 !requirements.txt
 !requirements-postgres.txt
 !web/

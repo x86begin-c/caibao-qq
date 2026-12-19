@@ -3,15 +3,32 @@ import { ref, computed, watch } from 'vue'
 import { CalendarClock } from 'lucide-vue-next'
 import { api, fmt, modes, type Row } from '../state'
 const s = defineModel<Row>({ required: true })
-const next = ref('')
+const next = ref<number[]>([])
+const loading = ref(false)
+let revision = 0
 const at = computed({
   get: () => (s.value.at ? new Date(s.value.at * 1000) : null),
   set: (v: Date | null) => (s.value.at = v ? Math.floor(v.getTime() / 1000) : null),
 })
 async function preview() {
-  next.value = fmt((await api('/schedule/preview', 'POST', s.value)).next_at)
+  const request = ++revision
+  loading.value = true
+  try {
+    const response = await api('/schedule/preview', 'POST', s.value)
+    if (request === revision) next.value = response.occurrences
+  } finally {
+    if (request === revision) loading.value = false
+  }
 }
-watch(s, () => (next.value = ''), { deep: true })
+watch(
+  s,
+  () => {
+    revision++
+    next.value = []
+    loading.value = false
+  },
+  { deep: true },
+)
 </script>
 <template>
   <div class="timing">
@@ -40,8 +57,48 @@ watch(s, () => (next.value = ''), { deep: true })
       <p class="hint">五段式，分、时、日、月、周。北京时间，周一为 0。</p>
     </el-form-item>
     <div class="inline" v-if="s.mode !== 'now'">
-      <el-button link type="primary" :icon="CalendarClock" @click="preview">预览下次执行</el-button>
-      <small v-if="next">{{ next }} （北京时间）</small>
+      <el-button link type="primary" :icon="CalendarClock" :loading="loading" @click="preview">
+        {{ s.mode === 'once' ? '预览下次执行' : '预览未来 5 次执行' }}
+      </el-button>
+      <small v-if="next.length" class="muted">北京时间</small>
+    </div>
+    <div v-if="next.length" class="occurrences" aria-live="polite">
+      <span v-for="(ts, i) in next" :key="ts">
+        <i>{{ i + 1 }}</i>
+        {{ fmt(ts) }}
+      </span>
     </div>
   </div>
 </template>
+<style scoped>
+.occurrences {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(182px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  padding: 13px;
+  background: var(--pale);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.occurrences span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--body);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.occurrences i {
+  font-style: normal;
+  color: var(--primary);
+  background: var(--soft);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  font-size: 11px;
+  font-weight: 630;
+}
+</style>
