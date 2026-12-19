@@ -1,51 +1,65 @@
 # 财宝 QQ 运营中心 · 版本下载
 
-[![AI 会员开通与充值 · www.aizc.club](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/main/docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=yunqiao)
+[![AI 会员开通与充值 · www.aizc.club](https://raw.githubusercontent.com/x86begin-c/caibao-qq/main/docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=caibao)
 
-**[www.aizc.club](https://www.aizc.club/)**　·　**[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=yunqiao)**
+**[www.aizc.club](https://www.aizc.club/)**　·　**[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=downloads&utm_campaign=caibao)**
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.5.1
+
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.1/docs/windows.md)
+
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.1/docs/server-qq.md)
+
+[Windows 使用方法](https://github.com/x86begin-c/caibao-qq#windows-使用方法) · [Linux 使用方法](https://github.com/x86begin-c/caibao-qq#linux-使用方法) · [最低与推荐服务器配置](https://github.com/x86begin-c/caibao-qq#服务器配置)
+
+本版统一使用「财宝 / Caibao」。管理后台新增可收起的 AIZC 官方 AI 代充卡片，支持复制意见反馈 QQ **3582966805**。已有部署请先备份并查看[升级说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.1/docs/deployment.md#从旧版本升级到财宝-151)。
+
+Windows 本机版支持自动安装个人 QQ 组件、小鲸鱼同版 QQ 9.9.31 + 4.18.42 与社区版 QQ 9.9.38 + 4.20.0 切换、生成个人离线整合包。两个公开下载包均不附带 QQ 或 NapCat 程序。请先核对来源与授权，NapCat 许可限制商业用途。详见[版本和校验说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.1/docs/qq-components.md)。
+
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.5.1) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.5.1)
+
 ## 财宝 1.5.0
 
-**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.5.0/docs/windows.md)
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.0/docs/windows.md)
 
-**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.5.0/docs/server-qq.md)
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.0/caibao-1.5.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.0/caibao-1.5.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.0/docs/server-qq.md)
 
-Windows 本机版支持自动安装个人 QQ 组件、小鲸鱼同版 QQ 9.9.31 + 4.18.42 与社区版 QQ 9.9.38 + 4.20.0 切换、生成个人离线整合包。两个公开下载包均不附带 QQ 或 NapCat 程序。请先核对来源与授权，NapCat 许可限制商业用途。详见[版本和校验说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.5.0/docs/qq-components.md)。
+Windows 本机版支持自动安装个人 QQ 组件、小鲸鱼同版 QQ 9.9.31 + 4.18.42 与社区版 QQ 9.9.38 + 4.20.0 切换、生成个人离线整合包。两个公开下载包均不附带 QQ 或 NapCat 程序。请先核对来源与授权，NapCat 许可限制商业用途。详见[版本和校验说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.0/docs/qq-components.md)。
 
-[版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.5.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.5.0)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.5.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.5.0)
 
 ## 财宝 1.4.0
 
-**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.4.0/docs/windows.md)
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.4.0/caibao-1.4.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.4.0/docs/windows.md)
 
-**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.4.0/caibao-1.4.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.4.0/docs/server-qq.md)
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.4.0/caibao-1.4.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.4.0/caibao-1.4.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.4.0/docs/server-qq.md)
 
 Windows 本机版内置财宝所需的 Python 和依赖。支持从本机导入兼容的 Windows Node 组件，自动配对、独立运行 1 至 3 个个人 QQ。两个下载包均不含 QQ 和 NapCat，扫码需获准使用的兼容组件。
 
-[版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.4.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.4.0)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.4.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.4.0)
 
 ## 财宝 1.3.0
 
-**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.3.0/caibao-1.3.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.3.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.3.0)
+**[下载运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.3.0/caibao-1.3.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.3.0/caibao-1.3.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.3.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.3.0)
 
 服务器个人 QQ 扫码登录、自动配对、消息连接核验、独立状态保存、重启后尝试恢复登录和旧账号迁移。
 
-服务器扫码版需要预先提供获许可的兼容 NapCat-Docker 本地镜像。财宝不附带第三方登录软件。Windows 用 `start-qq.cmd`，Linux 用 `sh start.sh qq`。已部署的服务器可在浏览器直接扫码。[服务器扫码版部署说明](https://github.com/x86begin-c/yunqiao-qq/blob/v1.3.0/docs/server-qq.md)
+服务器扫码版需要预先提供获许可的兼容 NapCat-Docker 本地镜像。财宝不附带第三方登录软件。Windows 用 `start-qq.cmd`，Linux 用 `sh start.sh qq`。已部署的服务器可在浏览器直接扫码。[服务器扫码版部署说明](https://github.com/x86begin-c/caibao-qq/blob/v1.3.0/docs/server-qq.md)
 
 ## 财宝 1.2.0
 
-**[下载运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.2.0/caibao-1.2.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.2.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.2.0)
+**[下载运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.2.0/caibao-1.2.0.zip)** · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.2.0/caibao-1.2.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.2.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.2.0)
 
-本版支持在财宝中使用手机 QQ 扫码接入个人账号。需自行准备有权使用的兼容 NapCat 实例，不含 QQ 客户端或官方机器人登录。[扫码步骤](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/guide.md#个人-qq-扫码登录)
+本版支持在财宝中使用手机 QQ 扫码接入个人账号。需自行准备有权使用的兼容 NapCat 实例，不含 QQ 客户端或官方机器人登录。[扫码步骤](https://github.com/x86begin-c/caibao-qq/blob/main/docs/guide.md#个人-qq-扫码登录)
 
 Windows 启动文件为 `start.cmd`，Linux 运行 `sh start.sh`。支持 Docker Compose 和 Python 3.11+ 原生启动。运行包包含构建后的前端、源码、MIT 许可和第三方声明。
 
-[项目首页](https://github.com/x86begin-c/yunqiao-qq/tree/main) · [部署、升级与备份](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/deployment.md) · [QQ 接口支持范围](https://github.com/x86begin-c/yunqiao-qq/blob/main/docs/research.md)
+[项目首页](https://github.com/x86begin-c/caibao-qq/tree/main) · [部署、升级与备份](https://github.com/x86begin-c/caibao-qq/blob/main/docs/deployment.md) · [QQ 接口支持范围](https://github.com/x86begin-c/caibao-qq/blob/main/docs/research.md)
 
 ## 历史版本
 
-[1.1.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.1.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.1.0)
+[1.1.0 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.1.0/caibao-1.1.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.1.0/caibao-1.1.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.1.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.1.0)
 
-[1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.0.0/yunqiao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.0.0) · [对应源码](https://github.com/x86begin-c/yunqiao-qq/tree/v1.0.0)
+[1.0.0 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.0.0/caibao-1.0.0.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.0.0/caibao-1.0.0.zip.sha256) · [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.0.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.0.0)
