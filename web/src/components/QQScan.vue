@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { QrcodeSvg } from 'qrcode.vue'
 import {
   ArrowRight,
@@ -48,6 +49,22 @@ const {
   sync,
 } = useQQScan()
 defineExpose({ open })
+const download = computed(() => active.value?.setup_download)
+const resumed = computed(() => {
+  const d = download.value
+  return d && d.size > 0 ? Math.floor((d.resumed * 100) / d.size) : 0
+})
+const downloading = computed(
+  () =>
+    active.value?.setup_state === 'installing' &&
+    active.value.setup_progress != null &&
+    active.value.setup_progress < 100,
+)
+const mib = (n: number) => (n / 1024 ** 2).toFixed(1)
+function rate(n: number) {
+  if (!n) return '正在连接…'
+  return n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB/s` : `${mib(n)} MiB/s`
+}
 function manual() {
   close()
   emit('manual')
@@ -197,17 +214,27 @@ function manual() {
           v-else-if="active?.setup_state === 'installing' && active.setup_progress != null"
           class="download-progress"
         >
-          <span>
-            {{ active.setup_progress === 100 ? '正在校验文件并安装' : '下载组件' }} ·
-            {{ active.setup_progress }}%
-          </span>
+          <div class="download-row">
+            <strong>
+              {{ active.setup_progress === 100 ? '正在校验文件并安装' : '下载组件' }} ·
+              {{ active.setup_progress }}%
+            </strong>
+            <span v-if="resumed && downloading" class="resume-label">已从 {{ resumed }}% 继续</span>
+          </div>
           <progress :value="active.setup_progress" max="100" aria-label="组件下载进度"></progress>
+          <div v-if="download && downloading" class="download-row download-stats" aria-live="off">
+            <span>{{ mib(download.received) }} / {{ mib(download.size) }} MiB</span>
+            <span>{{ rate(download.speed) }}</span>
+          </div>
         </div>
         <p v-else-if="active?.setup_state === 'installing'">
           正在准备并校验文件，首次安装可能需要几分钟。
         </p>
         <p v-else>优先使用这台电脑上已经核验的组件。</p>
-        <p class="sub">财宝会自动启动、配对并显示二维码。</p>
+        <p v-if="downloading" class="sub">
+          关闭此弹窗后仍会下载。退出财宝也会保留进度，下次启动确认后继续。
+        </p>
+        <p v-else class="sub">财宝会自动启动、配对并显示二维码。</p>
       </section>
 
       <section v-else-if="phase === 'localSetup' && active?.setup_state" class="stage">
@@ -450,7 +477,13 @@ function manual() {
         </button>
         <span v-else class="sub">{{ active?.address }}</span>
         <button class="dismiss" :disabled="busy" @click="close">
-          {{ ['connecting', 'installing'].includes(phase) ? '稍后查看' : '取消' }}
+          {{
+            phase === 'installing' && downloading
+              ? '后台下载'
+              : ['connecting', 'installing'].includes(phase)
+                ? '稍后查看'
+                : '取消'
+          }}
         </button>
       </footer>
     </div>
@@ -766,17 +799,51 @@ strong,
   color: var(--primary);
 }
 .download-progress {
-  width: min(100%, 280px);
+  width: min(100%, 340px);
+  padding: 14px;
+  border: 1px solid var(--stroke);
+  background: var(--fog);
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: var(--muted);
   display: grid;
   gap: 10px;
 }
+.download-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+}
+.download-stats,
+.resume-label {
+  font-size: 12px;
+}
+.resume-label {
+  color: var(--green);
+}
 .download-progress progress {
   width: 100%;
-  height: 8px;
-  accent-color: var(--accent);
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
   display: block;
+  appearance: none;
+  background: var(--stroke);
+}
+.download-progress progress::-webkit-progress-bar {
+  background: var(--stroke);
+}
+.download-progress progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 8px;
+}
+.download-progress progress::-moz-progress-bar {
+  background: var(--primary);
+  border-radius: 8px;
 }
 .spin {
   animation: turn 1s linear infinite;

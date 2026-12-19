@@ -15,10 +15,12 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.8.2　Windows 账号密码登录**　Icalingua++ 支持在本机窗口输入 QQ 密码。遇到 `ICA-NO-IMAGE` 可沿用当前号码切换。保留手机扫码与 NapCat 自动配对。密码登录也可能需要本人验证。[Windows 说明](docs/windows.md) · [登录故障排查](docs/icalingua.md#取码失败)
+**1.8.3　Windows 组件断点续传**　网页显示速度、已下载大小和续传起点。关闭弹窗后继续下载，退出财宝后保留进度。已有自用离线整合包时直接核验随包组件。[下载中断与离线启动](docs/windows.md#下载中断与离线启动)
+
+**Windows 账号密码登录**　Icalingua++ 支持在本机窗口输入 QQ 密码。遇到 `ICA-NO-IMAGE` 可沿用当前号码切换。保留手机扫码与 NapCat 自动配对。密码登录也可能需要本人验证。[Windows 说明](docs/windows.md) · [登录故障排查](docs/icalingua.md#取码失败)
 
 **[新版工作台](docs/workbench.md) · [会话收件箱](docs/images/inbox.png) · [排期日历](docs/images/calendar.png) · [工作流画布](docs/images/flow.png) · [数据对比](docs/images/report.png) · [手机界面](docs/images/mobile.png)**
 
@@ -35,7 +37,7 @@
 - **NapCat**　保留原来的扫码、消息、审批和任务。主动加好友、加群在 QQ 内提交，财宝跟踪进度。支持按账号切换接入协议，保留客户、规则和任务。
 - [官方 AI 代充与意见反馈](docs/images/phone-promo.png)　**www.aizc.club**　·　反馈 QQ **3582966805**
 
-**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-182)。
+**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-183)。
 
 ## 服务器配置
 
@@ -55,8 +57,8 @@
 
 适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python、Node.js、Icalingua++ 协议库和管理界面，无需另装 Docker、Node.js 或 Python。
 
-1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
-2. 双击 **启动财宝.cmd**。首次使用核对组件来源和许可，确认后选择 **是**。财宝自动下载、校验并启动 QQ 与 NapCat，已安装的版本会直接复用。
+1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
+2. 双击 **启动财宝.cmd**。首次使用核对组件来源和许可，确认后选择 **是**。财宝优先复用已安装的 QQ 与 NapCat，其次核验随包组件。公开版首次缺少组件时按需下载，支持中断后续传。
 3. 浏览器会自动打开后台。首次用启动窗口的一次性初始化码创建管理员，已有用户直接登录。
 4. 首次准备完成且暂无账号时，登录后台后自动打开扫码页。也可点 **扫码登录个人 QQ**，用手机 QQ 扫码确认。财宝自动配对，网页无需填写管理链接、令牌或连接地址。请核对登录的 QQ 号和在线状态。
 5. 关掉浏览器后仍可在线。保持电脑和启动窗口运行，按 `Ctrl + C` 停止。升级前先停机备份，默认数据目录为 `%LOCALAPPDATA%\Caibao`。
@@ -65,7 +67,7 @@
 
 若遇到 `ICA-NO-IMAGE`，点 **用账号密码登录** 即可保留 Icalingua++。也可点 **用 NapCat 扫码**，在本机确认组件来源后自动配对。Icalingua++ 支持从申请中心提交好友和入群申请，NapCat 账号需在 QQ 内提交。
 
-[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-182) · [iPhone 访问后台](docs/devices.md)
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-183) · [iPhone 访问后台](docs/devices.md)
 
 ## Linux 使用方法
 
@@ -76,13 +78,13 @@
 登录服务器，在空目录执行以下命令。需安装 `curl`、`unzip` 和 `sha256sum`。
 
 ```sh
-base=https://api.github.com/repositories/1501891307/contents/v1.8.2
-file=caibao-1.8.2.zip
+base=https://api.github.com/repositories/1501891307/contents/v1.8.3
+file=caibao-1.8.3.zip
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
 sha256sum -c "$file.sha256" &&
 unzip -q "$file" &&
-cd caibao-1.8.2
+cd caibao-1.8.3
 ```
 
 ### 2. 选择一种启动方式
@@ -266,12 +268,12 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 
 ## 下载与文档
 
-|财宝 1.8.2|下载|文件校验|说明|
+|财宝 1.8.3|下载|文件校验|说明|
 |---|---|---|---|
-|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
-|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
 
-[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.2) · [新版工作台](docs/workbench.md)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.3) · [新版工作台](docs/workbench.md)
 
 [Windows 本机版](docs/windows.md) · [版本与组件校验](docs/qq-components.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 

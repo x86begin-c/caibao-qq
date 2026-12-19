@@ -430,3 +430,164 @@ def test_private_files_never_in_manifest(kits, name):
     manifest.write_text(json.dumps(data))
     with pytest.raises(kit.RuntimeIssue):
         bundle.inventory(kits.root)
+
+
+def resume_package(data=b"0123456789"):
+    return src.Package("resume.zip", len(data), hashlib.sha256(data).hexdigest(), (URL,))
+
+
+def resume_transport(monkeypatch, *replies):
+    queue = iter(replies)
+    requests = []
+
+    def open_response(request, timeout):
+        assert timeout > 0 and request.get_header("Accept-encoding") == "identity"
+        requests.append((request.full_url, request.get_header("Range")))
+        status, body, headers = next(queue)
+        response = io.BytesIO(body)
+        response.status = status
+        response.geturl = lambda: request.full_url
+        response.headers = headers
+        return response
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *_: SimpleNamespace(open=open_response)
+    )
+    return requests
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_resume_after_network_loss_or_reopening(tmp_path, monkeypatch, mirror):
+    pkg = resume_package()
+    cache = tmp_path / "qq-packages"
+    stage = src.partial_path(cache, pkg)
+    events, progress = [], []
+    calls = resume_transport(
+        monkeypatch,
+        (200, b"012", {"Content-Length": "10"}),
+        (206, b"3456789", {"Content-Length": "7", "Content-Range": "bytes 3-9/10"}),
+    )
+    if mirror:
+        pkg = replace(pkg, urls=(URL, URL + "?mirror=1"))
+    else:
+        with pytest.raises(kit.RuntimeIssue, match="已保留 30%"):
+            src.acquire(pkg, tmp_path, cache, online=True)
+        assert stage.read_bytes() == b"012"
+        assert not (cache / pkg.name).exists()
+    path = src.acquire(
+        pkg, tmp_path, cache, online=True, on_progress=progress.append, on_transfer=events.append
+    )
+    assert calls == [(URL, None), (pkg.urls[-1], "bytes=3-")]
+    assert progress[-2:] == [30, 100]
+    assert events[-2] == {"received": 3, "size": 10, "resumed": 3, "speed": 0}
+    assert events[-1]["received"] == 10 and events[-1]["resumed"] == 3
+    assert path.read_bytes() == b"0123456789" and not stage.exists()
+    assert src.acquire(pkg, tmp_path, cache, online=False) == path
+
+
+@pytest.mark.parametrize(
+    "status, body, headers",
+    [
+        (206, b"3456789", {"Content-Range": "bytes 2-8/10"}),
+        (206, b"3456789", {"Content-Range": "bytes 3-9/11"}),
+        (206, b"3456789", {"Content-Range": "bytes 3-9/10", "Content-Length": "10"}),
+        (206, b"3456789", {}),
+        (200, b"0123456789", {"Content-Range": "bytes 0-9/10"}),
+        (200, b"0123456789", {"Content-Encoding": "gzip"}),
+        (200, b"bad3456789", {}),
+        (200, b"01", {}),
+        (416, b"", {}),
+    ],
+)
+def test_reject_invalid_range_without_overwriting_progress(
+    tmp_path, monkeypatch, status, body, headers
+):
+    pkg = resume_package()
+    stage = src.partial_path(tmp_path, pkg)
+    stage.write_bytes(b"012")
+    resume_transport(monkeypatch, (status, body, headers))
+    with pytest.raises(kit.RuntimeIssue):
+        src.acquire(pkg, tmp_path, tmp_path, online=True)
+    assert stage.read_bytes() == b"012"
+    assert not (tmp_path / pkg.name).exists()
+
+
+def test_resume_server_ignores_range_and_second_interruption(tmp_path, monkeypatch):
+    pkg = resume_package()
+    stage = src.partial_path(tmp_path, pkg)
+    stage.write_bytes(b"012")
+    calls = resume_transport(
+        monkeypatch, (200, b"012345", {}), (200, b"0123456789", {"Content-Length": "10"})
+    )
+    with pytest.raises(kit.RuntimeIssue, match="60%"):
+        src.acquire(pkg, tmp_path, tmp_path, online=True)
+    assert stage.read_bytes() == b"012345"
+    assert src.acquire(pkg, tmp_path, tmp_path, online=True).read_bytes() == b"0123456789"
+    assert calls == [(URL, "bytes=3-"), (URL, "bytes=6-")]
+
+
+def test_resume_checks_whole_file_before_rename(tmp_path, monkeypatch):
+    pkg = resume_package()
+    stage = src.partial_path(tmp_path, pkg)
+    stage.write_bytes(b"0x2")
+    calls = resume_transport(monkeypatch, (206, b"3456789", {"Content-Range": "bytes 3-9/10"}))
+    with pytest.raises(kit.RuntimeIssue, match="已核验"):
+        src.acquire(pkg, tmp_path, tmp_path, online=True)
+    assert not stage.exists() and not (tmp_path / pkg.name).exists()
+    stage.write_bytes(b"0123456789")
+    assert src.acquire(pkg, tmp_path, tmp_path, online=True).read_bytes() == b"0123456789"
+    assert len(calls) == 1 and not stage.exists()
+
+
+@pytest.mark.parametrize("unsafe", ["hardlink", "symlink", "oversized", "directory"])
+def test_invalid_partial_rejected_before_network(tmp_path, monkeypatch, unsafe):
+    pkg = resume_package()
+    stage = src.partial_path(tmp_path, pkg)
+    innocent = tmp_path / "original"
+    innocent.write_bytes(b"012")
+    if unsafe == "directory":
+        stage.mkdir()
+    elif unsafe == "oversized":
+        stage.write_bytes(b"01234567890")
+    elif unsafe == "hardlink":
+        stage.hardlink_to(innocent)
+    else:
+        try:
+            stage.symlink_to(innocent)
+        except OSError:
+            pytest.skip("Creating symlinks requires Windows developer mode or privileges")
+    calls = resume_transport(monkeypatch)
+    with pytest.raises(kit.RuntimeIssue, match="安全"):
+        src.acquire(pkg, tmp_path, tmp_path, online=True)
+    assert not calls and innocent.read_bytes() == b"012"
+
+
+def test_legacy_download_recovers_longest_verified_prefix_only(tmp_path, monkeypatch):
+    data = b"0123456789"
+    pkg = resume_package(data)
+    assert len(src._BASE_BLOCKS) == (src.BASE.size + src._BLOCK - 1) // src._BLOCK
+    monkeypatch.setattr(src, "BASE", pkg)
+    monkeypatch.setattr(src, "_BLOCK", 3)
+    monkeypatch.setattr(
+        src,
+        "_BASE_BLOCKS",
+        tuple(hashlib.sha256(data[i : i + 3]).hexdigest() for i in range(0, len(data), 3)),
+    )
+    originals = []
+    for label, content in [
+        ("wrong", b"0123x56789"),
+        ("other", b"xxxxxx"),
+        ("short", b"0123"),
+        ("good", b"01234567"),
+    ]:
+        path = tmp_path / ("fetch-" + label) / "download"
+        path.parent.mkdir()
+        path.write_bytes(content)
+        originals.append((path, content))
+    stage = src.partial_path(tmp_path, pkg)
+    stage.touch()
+    calls = resume_transport(monkeypatch, (206, b"6789", {"Content-Range": "bytes 6-9/10"}))
+    assert src.acquire(pkg, tmp_path, tmp_path, online=True).read_bytes() == data
+    assert calls == [(URL, "bytes=6-")]
+    assert all(path.read_bytes() == content for path, content in originals)
+    assert not stage.exists()

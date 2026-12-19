@@ -19,6 +19,7 @@ WINDOWS_ADDRESSES = tuple(f"http://127.0.0.1:{port}" for port in WINDOWS_PORTS)
 class NativeSetup(Protocol):
     setup_state: str
     setup_progress: int | None
+    setup_download: dict[str, int] | None
 
     def request_setup(self) -> None: ...
 

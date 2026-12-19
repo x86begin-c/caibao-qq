@@ -110,7 +110,17 @@ try {
       await dialog(page).getByText('请在 Windows 窗口确认').waitFor()
       assert.deepEqual(await simulate('yes'), { requests: 2 })
       await dialog(page).getByText('下载组件 · 67%').waitFor()
+      await dialog(page).getByText('已从 30% 继续').waitFor()
+      await dialog(page).getByText('79.7 / 118.4 MiB').waitFor()
+      await dialog(page).getByText('640.0 KiB/s').waitFor()
       await snap(page, 'installing')
+      await button(dialog(page), '后台下载').click()
+      await dialog(page).waitFor({ state: 'hidden' })
+      await button(page, '扫码登录个人 QQ').click()
+      await dialog(page).getByText('已从 30% 继续').waitFor()
+      await page.setViewportSize({ width: 320, height: 568 })
+      await snap(page, 'installing-narrow')
+      await page.setViewportSize({ width: 390, height: 844 })
       assert.equal(await page.locator('.el-notification:visible').count(), 0)
       // A phone or browser can be backgrounded during the Windows dialog.
       await page.evaluate(() => {

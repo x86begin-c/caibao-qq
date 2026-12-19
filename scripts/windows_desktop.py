@@ -26,9 +26,13 @@ MISSING = "这台电脑还没有导入 QQ 运行环境。"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def confirm_edition(store, edition, *, initial=False, on_approved=None, on_progress=None):
+def confirm_edition(
+    store, edition, *, initial=False, on_approved=None, on_progress=None, on_transfer=None
+):
     offline = sources.ready_offline(edition, ROOT, store)
     label = "使用本机组件，不联网下载" if offline else "优先使用本机文件，缺少时从 GitHub 下载"
+    if offline and sources.bundled(ROOT):
+        label = "已找到离线整合包，使用本机组件，不联网下载"
     packages = [edition.base] + ([edition.overlay] if edition.overlay else [])
     paths = "、".join(url.split("/")[3] for item in packages for url in item.urls)
     if edition.client == qq.VERSION:
@@ -37,6 +41,13 @@ def confirm_edition(store, edition, *, initial=False, on_approved=None, on_progr
             label = "优先用本机组件。缺少时从 GitHub 获取程序，用 NuGet 的 7-Zip 解包"
     if not offline:
         label += f"（首次最多约 {sum(pkg.size for pkg in packages) / 1024**2:.1f} MiB）"
+        cache = store.parent / sources.PACKAGES
+        with contextlib.suppress(OSError, kit.RuntimeIssue):
+            if cache.is_dir() and not kit.linked(cache):
+                part = sources.partial_path(cache, edition.base)
+                retained = sources.partial_size(part, edition.base)
+                if retained:
+                    label += f"。主组件已保留 {retained * 100 // edition.base.size}%，将从这里继续"
     for item in packages:
         print(item.name, "SHA-256", item.sha256, flush=True)
     choices = (
@@ -56,7 +67,14 @@ def confirm_edition(store, edition, *, initial=False, on_approved=None, on_progr
     if answer:
         if on_approved:
             on_approved()
-        return sources.prepare(edition, ROOT, store, online=not offline, on_progress=on_progress)
+        return sources.prepare(
+            edition,
+            ROOT,
+            store,
+            online=not offline,
+            on_progress=on_progress,
+            on_transfer=on_transfer,
+        )
     if answer is False and initial:
         return select_runtime(store, replace=True)
     return None
@@ -224,6 +242,7 @@ class Desktop:
         self.group = None
         self.setup_state = "available" if needs_install else "ready"
         self.setup_progress = None
+        self.setup_download = None
         self.setup_requests = []
         self.closed = False
         self.mode = hosted.Windows(
@@ -253,6 +272,7 @@ class Desktop:
             raise Problem("已连续请求本机确认，请在 30 秒后重试。")
         self.setup_requests.append(current)
         self.setup_progress = None
+        self.setup_download = None
         self.setup_state = "preparing"
         self.issues.clear()
         loop = asyncio.get_running_loop()
@@ -262,6 +282,9 @@ class Desktop:
 
         def progress(percent):
             self.setup_progress = percent
+
+        def transfer(info):
+            self.setup_download = info
 
         def prepare():
             # No GUI, disk hashing or network download on the HTTP event loop.
@@ -273,7 +296,11 @@ class Desktop:
                 if not program and not self.closed:
                     self.setup_state = "confirming"
                     program = confirm_edition(
-                        store, sources.WHALE, on_approved=approved, on_progress=progress
+                        store,
+                        sources.WHALE,
+                        on_approved=approved,
+                        on_progress=progress,
+                        on_transfer=transfer,
                     )
             except (OSError, ValueError, zipfile.BadZipFile, kit.RuntimeIssue) as exc:
                 # Keep local paths, URLs and driver diagnostics off the web.
@@ -282,6 +309,11 @@ class Desktop:
                     flush=True,
                 )
                 issue = "组件下载或校验失败，请检查启动窗口、可用空间与网络，再重新准备。"
+                with contextlib.suppress(OSError, kit.RuntimeIssue):
+                    part = sources.partial_path(self.home / sources.PACKAGES, sources.BASE)
+                    kept = sources.partial_size(part, sources.BASE)
+                    if 0 < kept < sources.BASE.size:
+                        issue = f"下载中断，已保留 {kept * 100 // sources.BASE.size}%。网络恢复后点「重新准备」继续下载。"
             finally:
                 if not self.closed:
                     with contextlib.suppress(RuntimeError):

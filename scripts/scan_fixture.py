@@ -40,6 +40,7 @@ class LocalNapCat:
             if os.getenv("UI_TEST_WINDOWS") == "1":
                 self.setup_state = "available"
                 self.setup_progress = None
+                self.setup_download = None
                 self.requests = 0
                 self.ready = hosted.Windows(hosted.ROOT, 1, port, lambda _: "")
                 hosted.desktop = hosted.Windows(
@@ -60,6 +61,12 @@ class LocalNapCat:
                     assert self.setup_state == "confirming"
                     self.setup_state = "installing"
                     self.setup_progress = 67
+                    self.setup_download = {
+                        "received": 83558400,
+                        "size": 124162399,
+                        "resumed": 37355520,
+                        "speed": 655360,
+                    }
                 elif answer == "installed":
                     assert self.setup_state == "installing"
                     hosted.desktop = self.ready

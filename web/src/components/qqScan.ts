@@ -30,6 +30,7 @@ type Instance = {
   issue?: string
   needs_install?: boolean
   setup_progress?: number | null
+  setup_download?: { received: number; size: number; resumed: number; speed: number } | null
   setup_state?: 'available' | 'preparing' | 'confirming' | 'installing' | 'declined' | 'failed'
   bound_qq?: string
 }
@@ -128,7 +129,7 @@ export function useQQScan() {
       if (generation === run) fail(e.message)
     }
   }
-  async function checkWindows(run: number) {
+  async function checkWindows(run: number): Promise<void> {
     if (run !== generation || document.hidden || checkingSetup === run) return
     window.clearTimeout(next)
     checkingSetup = run
@@ -153,6 +154,11 @@ export function useQQScan() {
     const run = generation
     phase.value = 'installing'
     try {
+      // Reopening the modal follows an in-flight install without requesting it again.
+      if (['preparing', 'confirming', 'installing'].includes(active.value?.setup_state || '')) {
+        await checkWindows(run)
+        return
+      }
       // The browser passes no URL, file or secret. Windows owns all approvals.
       const status = await api('/napcat/windows-setup', 'POST', {}, true)
       if (run !== generation || !active.value) return

@@ -147,6 +147,7 @@ async def instances(account: int | None = None):
                         "needs_install": bool(hosted.desktop and hosted.desktop.needs_install),
                         "setup_state": setup.setup_state if setup else "",
                         "setup_progress": setup.setup_progress if setup else None,
+                        "setup_download": getattr(setup, "setup_download", None),
                         "issue": hosted.desktop.issue(i + 1) if hosted.desktop else "",
                         "managed": True,
                         "saved": False,

@@ -443,3 +443,49 @@ def test_local_login_template_only_displays_valid_account_and_masked_edit():
     for invalid in ["0", "9999", "12345\n", "12345\0", "012345", "4294967296", "not a number"]:
         with pytest.raises(ValueError):
             login.template(invalid)
+
+
+def test_windows_setup_retains_progress_on_failure(tmp_path, monkeypatch, admin):
+    console = desk.Desktop(tmp_path, 1, 3000, needs_install=True)
+    monkeypatch.setattr(hosted, "desktop", console.mode)
+    hosted.initialize()
+    monkeypatch.setattr(admin._transport, "client", ("127.0.0.1", 43218))
+    admin.headers["host"] = "127.0.0.1:3000"
+    cache = tmp_path / desk.sources.PACKAGES
+    cache.mkdir()
+    stage = desk.sources.partial_path(cache, desk.sources.BASE)
+    size = desk.sources.BASE.size
+    first = (size * 3 + 9) // 10
+    with stage.open("xb") as f:
+        f.truncate(first)
+    prompts = []
+    started = threading.Event()
+    proceed = threading.Event()
+    stats = {"received": first, "resumed": first, "speed": 0, "size": size}
+
+    def download(*args, **kwargs):
+        kwargs["on_transfer"](stats)
+        kwargs["on_progress"](30)
+        started.set()
+        proceed.wait(5)
+        raise kit.RuntimeIssue("private local path")
+
+    monkeypatch.setattr(desk.win, "ask", lambda text, **_: not prompts.append(text))
+    monkeypatch.setattr(desk.sources, "prepare", download)
+    try:
+        ok(admin.post(PATH + "windows-setup", json={}))
+        assert started.wait(5)
+        item = ok(admin.get(PATH + "instances"))[0]
+        assert item["setup_download"] == stats and item["setup_progress"] == 30
+        assert item["setup_state"] == "installing"
+        assert "已保留 30%" in prompts[0]
+        assert ok(admin.post(PATH + "windows-setup", json={}))["state"] == "installing"
+        assert len(prompts) == 1
+        proceed.set()
+        eventually(lambda: console.setup_state == "failed")
+        failed = ok(admin.get(PATH + "instances"))[0]
+        assert "已保留 30%" in failed["issue"] and "private" not in str(failed)
+        assert stage.stat().st_size == first
+    finally:
+        proceed.set()
+        console.close()
