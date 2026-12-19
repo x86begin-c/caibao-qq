@@ -8,6 +8,7 @@
 
 |场景|入口|数据位置|
 |---|---|---|
+|Icalingua++ 个人 QQ|Windows 运行包双击 **启动财宝-Icalingua++.cmd**，或在 Linux 执行 `sh start.sh`。协议进程由财宝直接管理，详见[接入手册](icalingua.md)|与原版使用同一个数据目录，新增 `icalingua/` 子目录|
 |Windows 10 / 11 x64 本机，免装 Docker 和 Python|[Windows 运行包](windows.md) · 双击 **启动财宝.cmd**，确认许可后自动安装个人 QQ 组件|默认 `%LOCALAPPDATA%\Caibao`，管理库在 `data`，各 QQ 状态在 `profiles`|
 |个人 QQ 运行在服务器上，浏览器直接扫码|[服务器扫码版](server-qq.md) · `sh start.sh qq` 或通用版 `start-qq.cmd`，需本地授权镜像|`console_data` 和各 QQ 的独立命名卷|
 |Windows + Docker Desktop，使用 Linux 容器|通用版双击 `start.cmd` 或在终端用 `docker compose up -d --build --wait`|Compose 项目的 `console_data` 命名卷|
@@ -51,9 +52,13 @@ docker compose down
 
 `stop` 保留容器，`start` 启动原容器，`down` 删除本项目容器和网络并保留命名卷。**不要使用 `down -v` 清理生产环境**，该命令会删除包括主密钥在内的数据卷。部署更新前先备份，保留 `.env`、数据卷、当前版本和独立的主密钥副本，再运行 `docker compose up -d --build --wait`。升级后确认健康检查、账号和任务状态。
 
-### 从旧版本升级到财宝 1.6.0
+### 从旧版本升级到财宝 1.7.0
 
-1.4.x 和 1.5.x Windows 用户先退出旧版并备份，解压到新的短路径再启动。新版会继续使用原安装和账号目录，已安装的 QQ 组件无需重装。详见[版本切换](windows.md#版本切换与离线整合包)。
+升级前停机，备份原数据库和密钥，沿用数据目录、Compose 项目名和卷。1.7.0 会自动创建协议绑定表 `icalingua_bindings` 和主动申请尝试表 `request_attempts`。原有 NapCat 账号仍走原连接，历史待办不会自动提交。协议库会在 `DATA_DIR/icalingua/` 单独保存设备和登录资料，该目录不在数据库备份内。恢复到不同主机请重新扫码。避免多进程同时操作同一数据目录。
+
+Linux 原生运行 Icalingua++ 需要 Node.js 22.12+ 和 npm。使用脚本启动会按锁文件安装，手动部署时执行 `npm ci --prefix bridge --ignore-scripts`。Docker 镜像构建时包含协议依赖和 Node.js 运行环境。
+
+1.4.x 至 1.6.x Windows 用户先退出旧版并备份，解压到新的短路径再启动。新版会继续使用原安装和账号目录，已安装的 QQ 组件无需重装。详见[版本切换](windows.md#版本切换与离线整合包)。
 
 1.6.0 首次启动会增加后台用户阅读进度表和消息查询索引。已有消息较多时请等索引建立后再访问服务。首次使用未读功能时，历史收到的消息都会计入未读，可在 **实时消息** 核对后标为已读。旧版有效的好友关键词继续生效，未设置规则的账号保持人工审核。已有的群好友待办会显示在申请中心，不会重新提交。
 

@@ -1,14 +1,20 @@
 # Windows 本机扫码版
 
-[Windows x64 完整运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip.sha256) · [快速说明](windows.txt) · [服务器扫码版](server-qq.md)
+[Windows x64 完整运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip) · [SHA-256 校验文件](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip.sha256) · [快速说明](windows.txt) · [服务器扫码版](server-qq.md)
 
 ## 下载与启动
 
-使用 Windows 10 或 11 x64。完整运行包包含预构建的财宝前端、Windows 64 位 CPython 3.14.11 和锁定的应用依赖。无需安装 Python、Node.js、Docker Desktop 或 WSL。GitHub 自动生成的 Source code 压缩包不含这些运行文件。
+使用 Windows 10 或 11 x64。完整运行包包含预构建的财宝前端、Windows 64 位 CPython 3.14.11、Node.js 24.22.3、Icalingua++ 协议库和锁定的应用依赖。无需安装 Python、Node.js、Docker Desktop 或 WSL。GitHub 自动生成的 Source code 压缩包不含这些运行文件。
+
+### Icalingua++ 直接启动
+
+核对 ZIP 的 SHA-256 后完整解压。双击 **启动财宝-Icalingua++.cmd**。首次使用窗口里的一次性初始化码创建管理员。进入 **QQ 账号管理 → Icalingua++ 扫码**，填写本人 QQ 号后用同一个手机账号扫码确认。组件已经随包提供，启动时无需下载 QQ 或 NapCat。可在 **申请中心** 选择群友和批量提交入群申请。详见[操作、权限和状态](icalingua.md)。
+
+### NapCat 启动
 
 **全新安装只需确认一次组件来源。** GitHub 公开包由本机安装器按需下载 QQ 与 NapCat，已有个人离线包则直接核验随包文件。仅使用已获许可的可信程序。NapCat 限制商业用途，商业使用须另获授权。详见[组件来源、文件摘要与许可](qq-components.md)。
 
-1. 在 PowerShell 中用 `Get-FileHash .\caibao-1.6.0-windows-x64.zip -Algorithm SHA256` 核对下载文件，与发布页或校验文件比对。解压整个 ZIP 到自己可写的短路径，例如 `D:\Caibao`，避免从压缩包里直接启动。
+1. 在 PowerShell 中用 `Get-FileHash .\caibao-1.7.0-windows-x64.zip -Algorithm SHA256` 核对下载文件，与发布页或校验文件比对。解压整个 ZIP 到自己可写的短路径，例如 `D:\Caibao`，避免从压缩包里直接启动。
 2. 双击 **启动财宝.cmd**。全新安装确认信任来源并有权使用时选择 **是**，自动安装小鲸鱼同版 4.18.42。**否** 可另选文件，**取消** 只打开管理台。已发现其他安装时先核对路径及摘要，已导入且文件未变化时直接沿用。
 3. 财宝在启动窗口里显示实际后台地址并尝试打开浏览器。第一次创建管理员需使用同一窗口内的一次性初始化码。已有财宝用户凭原密码登录。
 4. 在 **QQ 账号管理** 点 **扫码登录个人 QQ**，用手机 QQ 扫描并核对登录设备。财宝自动建立连接并核验账号。已登录的实例和账号迁移需要核对 QQ 号后确认。无需手填 OneBot 令牌、端口和 WebSocket 地址。
@@ -30,7 +36,7 @@
 
 - 公开版首次获取组件时需要访问 GitHub。新版另需从 NuGet 获取 7-Zip 命令行工具。按固定摘要核对后，安装器仅提取 16 个必要文件，不执行腾讯安装向导。双版本离线整合包可以断网安装两个版本，请完整解压并保留 `qq-packages` 目录。实际扫码和保持 QQ 在线需要网络。
 - 打包器根据发行文件清单核对财宝程序。优先采用原始压缩包，或从已核验的小鲸鱼安装提取与记录摘要完全匹配的程序文件。缺少的部分从固定来源补齐。修改版组件、清单之外的 QQ 版本或自建源码目录不能作为打包依据。双版本包只收录新版 QQ 的 16 个指定文件，不收录安装器和解包工具。
-- 生成的 `caibao-1.6.0-windows-x64-qq.zip` 和同名 `.sha256` 在启动脚本旁。单版本文件名另有 `-whale` 后缀。不会覆盖旧文件。仅在本人获许可的设备间复制，不要上传至公开网盘或 GitHub。
+- 生成的 `caibao-1.7.0-windows-x64-qq.zip` 和同名 `.sha256` 在启动脚本旁。单版本文件名另有 `-whale` 后缀。不会覆盖旧文件。仅在本人获许可的设备间复制，不要上传至公开网盘或 GitHub。
 - 离线包不迁移登录状态、财宝数据库、管理员、API 密钥、自定义插件或聊天记录。另一台设备要创建管理员并重新扫码。需要保留业务数据时请单独按下面的迁移说明操作。
 - 网络安装只从[固定版本列表](qq-components.md)获取文件，确认前不会下载或启动新组件。选择手动导入时，用户须自己核验文件来源。不同版本使用独立的程序文件，安装校验失败不会切换生效版本。无需卸载现有桌面 QQ。
 
@@ -68,7 +74,7 @@
 - `--edition latest` 和 `--edition whale` 对应两个切换入口。`--edition community` 可在 QQ 9.9.31 上单独切换到 4.20.0 社区核心，已有基础包时只需再获取约 34.3 MiB。`--edition m` 可单独安装 NapCat-M 4.18.45，需要独立的完整包或访问 GitHub。该分支启用自己的用户名认证。遇到密码更新或两步验证要求时须先完成验证。`--bundle` 对应离线打包入口。
 - 只有一份财宝服务可以使用同一 Windows 运行目录。每个位置独立启动一个进程。管理后台仅绑定本机，首次依次尝试 3000、31760、31761 并记住选中的端口。可在首次配对前设置环境变量 `PORT`。配对后变更端口会令旧反向连接不再匹配，请保留原端口。
 - QQ WebUI 使用本机 `127.0.0.1` 上的 16609、16610、16611。占用时不接管现有进程。每个位置单独生成私密管理密钥，消息端只添加必要的反向连接。不得向公网开放这些端口。
-- 如需旧版服务器 Docker 入口，使用[通用运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip)的 `start-qq.cmd`，或显式执行 `.\start.cmd qq`。Windows 完整包中的 `start.cmd` 和 `start-qq.cmd` 默认走本机运行。通用源码版的 `start-windows.cmd` 需 64 位 Python 3.11+，无构建产物时还需 Node.js 22.12+。
+- 如需旧版服务器 Docker 入口，使用[通用运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip)的 `start-qq.cmd`，或显式执行 `.\start.cmd qq`。Windows 完整包中的 `start.cmd` 和 `start-qq.cmd` 默认走本机运行。通用源码版的 `start-windows.cmd` 需 64 位 Python 3.11+，无构建产物时还需 Node.js 22.12+。
 
 ## 数据、迁移和撤销
 
@@ -97,10 +103,10 @@
 
 **出现补充验证**　只在手机 QQ 中完成本人设备验证。电脑页面显示二维码时不要转发、截图或交给第三方。服务器或电脑休眠、网络中断及授权过期都可能需要重新扫码。
 
-## 用 Codex 启动财宝 1.6.0
+## 用 Codex 启动财宝 1.7.0
 
-以下文字可复制到 Windows 本机的 Codex。下载地址和校验值固定对应财宝 1.6.0 的 Windows x64 版。
+以下文字可复制到 Windows 本机的 Codex。默认选择 Icalingua++，已有 NapCat 用户可继续沿用之前的启动入口。
 
 ```text
-请在我的 Windows 10/11 x64 电脑上安装并启动财宝 QQ 机器人 1.6.0，在当前用户权限内操作。先检查现有安装、进程、端口和数据位置。如有旧版，先正常停机并备份，保留全部数据、密钥和组件，不要创建第二个空库。从 https://raw.githubusercontent.com/x86begin-c/caibao-qq/ef6796d3d5233ff76f1a9bd078ebbe980ced1b33/v1.6.0/caibao-1.6.0-windows-x64.zip 下载安装包，用 Get-FileHash 核对 SHA-256 必须为 cc0825c03ff5379cbf41ed5d7a7407351b85122b52aa6117d99eaabc17591e46，不一致则停止。完整解压至用户可写的独立短路径，运行 start-windows.cmd --check 后用“启动财宝.cmd”启动。已有安装沿用原组件版本，新增组件的许可和来源由我本人确认。检查本机 /health 和后台登录页，保留进程并告知本机访问地址。首次创建管理员、个人 QQ 扫码和设备确认由我本人在本机完成。不要在聊天里展示初始化码、令牌或二维码，不要上传本机资料，不要发送任何 QQ 消息或申请。
+请在我的 Windows 10/11 x64 电脑上安装并启动财宝 QQ 机器人 1.7.0，以当前用户权限操作。先检查现有安装、进程、端口和数据位置。升级先正常停机并备份，保留原数据、密钥和组件，不要创建第二个空库。从 https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/ 下载 caibao-1.7.0-windows-x64.zip 和同名 .zip.sha256，使用 Get-FileHash 核对 SHA-256，不一致则停止。完整解压到用户可写的独立短路径，运行 start-windows.cmd --check。全新安装用“启动财宝-Icalingua++.cmd”，已有 NapCat 环境沿用“启动财宝.cmd”。检查本机 /health 和后台登录页，保留进程并告诉我访问地址。QQ 扫码、设备确认和联系申请由我本人操作，不要读取登录资料、二维码、初始化码或密码。
 ```

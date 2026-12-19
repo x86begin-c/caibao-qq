@@ -1,0 +1,70 @@
+# Icalingua++ 个人 QQ 接入
+
+[返回财宝](../README.md) · [Windows 运行包](windows.md) · [NapCat 服务器版](server-qq.md) · [账号与联系授权](guide.md)
+
+财宝 1.7.0 增加了 Icalingua++ 使用的 OICQ 客户端库。登录的是本人的个人 QQ。Windows 可直接运行，Linux 可随控制台部署。原有 NapCat 账号和任务按原配置保留。
+
+|选择|Icalingua++|NapCat|
+|---|---|---|
+|首次登录|填写本人 QQ 号，用手机 QQ 扫码确认|托管模式用手机 QQ 扫码，外接模式首次配对需 WebUI 授权|
+|运行环境|财宝托管独立 Node.js 进程，无需装桌面 QQ 或 NapCat|QQ 客户端和适配的 NapCat 组件|
+|批量选择群友、导入群号、预检、核验|支持|支持|
+|主动加群友、申请入群|操作员确认后调用客户端接口，可能被 QQ 限制|在 QQ 客户端提交并回财宝登记|
+|审核收到的申请、消息和同步|由本机进程转接|OneBot 11 通用反向 WebSocket|
+
+## 启动
+
+**Windows 10 / 11 x64**　下载 Windows 运行包，校验后完整解压，双击 **启动财宝-Icalingua++.cmd**。此入口跳过桌面 QQ 和 NapCat 的安装与启动。第一次运行用窗口里的一次性初始化码创建管理员。保持窗口打开。要同时使用其他账号的托管 NapCat，请关掉当前启动窗口后用 **启动财宝.cmd**，两种入口共用同一份财宝数据。不要同时启动两份后台。
+
+**Linux Docker**　在已安装 Docker Engine 与 Compose v2 的主机上使用通用版，运行 `sh start.sh`。镜像在构建时从锁文件安装 Node 依赖，无需另配 NapCat 镜像。需要同时使用已部署的托管 NapCat 时，请沿用原来的 `sh start.sh qq` 命令及位置数。初次运行需联网。服务默认监听 `127.0.0.1:3000`，远程访问请用 [SSH 隧道或私有 HTTPS](devices.md)。
+
+**源码与 Linux 原生**　准备 Python 3.11+、Node.js 22.12+ 和 npm。`sh start.sh native` 或 `python scripts/start.py` 会按锁文件安装依赖。已有 Python 环境自行启动时，先从项目根目录运行以下命令。
+
+```sh
+npm ci --prefix bridge --ignore-scripts
+node bridge/worker.cjs --check
+```
+
+自检只加载依赖，输出 Node 和协议库版本。Windows 运行包使用 `start-windows.cmd --check`。如果运行包缺文件，请重新解压完整 ZIP。GitHub 自动生成的源码包不含预编译的运行环境。
+
+## 扫码与协议切换
+
+1. 管理员进入 **QQ 账号管理 → Icalingua++ 扫码**，填写自己的 QQ 号，点 **获取登录二维码**。上游 [createClient](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.js#L31-L36) 在生成二维码前需要号码。已有账号可从卡片发起重新扫码，号码自动带入。无需提供 QQ 密码、OneBot 令牌或网络地址。
+2. 建议先在电脑浏览器显示二维码，用同一账号的手机 QQ 扫描，核对登录设备后确认。完成后可用 iPhone Safari 管理。二维码仅在发起扫码的管理员会话中可见，约两分钟后失效。避免转发二维码、拍屏发给他人或在公用设备登录。
+3. 只有客户端报告在线、账号和版本核对成功后才会建立连接。首次连接自动同步好友、群组。进入 **连接日志** 查看结果。QQ 可能要求同一网络、设备验证或限制第三方登录，按官方客户端提示核实，遇到阻拦请停止尝试。
+4. 运行主机保持在线即可关闭浏览器。重启后台会尝试恢复已启用的账号。若本地会话失效，在对应账号卡片重新扫码。**停止接入** 会断开财宝连接并保留资料。彻底撤销设备授权请在手机 QQ 的登录设备管理中操作。
+
+**同一 QQ 只使用一种接入方式。** 切换前先停止该账号，退出原客户端，核对将要登录的号码。在账号卡片点 **切至 Icalingua++** 或 **切至 NapCat**，按提示确认。切换到 NapCat 需有可用的兼容实例。成功后保留财宝账号 ID、联系人、跟进、申请记录、限额和任务。此前停用的账号将重新启用，请先核对待执行任务。旧反向连接令牌失效，切回 NapCat 后本地 Icalingua++ 登录资料会移除。只会更新能核对原实例、地址、名称及旧令牌的财宝连接，遇到第三方配置冲突时停止。不同 QQ 可分别使用不同协议。
+
+## 群友和群申请
+
+|操作|步骤|
+|---|---|
+|选群友|切到已在线的 Icalingua++ 账号，进入 **申请中心 → 添加好友 → 批量添加好友**，选已加入的群，只勾选同意接收申请的成员。支持搜索、跨页选择和只看已选。|
+|申请入群|进入 **申请中心 → 申请加群 → 批量申请加群**，粘贴群号，或导入 UTF-8 单列 CSV / TXT。请先核实群规则和入群条件。|
+|核对名单|填写验证语，点 **预检名单**。一次最多 100 项。检查成员身份、重复号码、本人、已有关系、拒绝联系、退订和未结束的申请。验证语替换后最多 100 字且最多 255 个 UTF-8 字节。|
+|提交|点 **仅保存** 只生成待提交记录。点 **继续提交** 会先登记，再打开确认窗口。也可从待提交列表勾选，点 **提交所选**。核对发起账号、对象、来源群和逐条验证语，勾选确认后再点 **确认提交**。|
+|核验|在申请中心查看进度。好友新增通知、本人入群通知或同步后的实际名单可确认关系。对方未同意前不能由申请记录进入私聊，确认好友后仍需单独登记联系许可。|
+
+|群友申请确认|入群申请确认|
+|---|---|
+|[![手机端群友申请确认](images/ica-friends.png)](images/ica-friends.png)|[![手机端入群申请确认](images/ica-groups.png)](images/ica-groups.png)|
+
+上图取自隔离的浏览器测试环境，号码和名称仅用于验证界面，无真实申请。
+
+**执行与限额**　按账号串行提交。默认每分钟 8 条、每天 150 条，沿用账号安全限额数值，主动申请单独计数。失败或回执不明的尝试也计入。100 项是选取上限，实际提交受剩余额度和 QQ 限制。中途停止只影响尚未提交的条目，已发出的申请无法从财宝撤回。遇到拒绝、回执不明、限额或操作员停止时，后续条目保留为待提交，不会后台补发。
+
+|显示状态|可核验的事实|
+|---|---|
+|待提交|只保存了申请对象与验证语。|
+|待验证|协议端已受理，或操作者登记了在 QQ 内的提交。仍需等待对方或群管理员处理。|
+|待核实|发送期间掉线、超时或服务中断。先查官方 QQ，再同步名单。不会自动重试。|
+|提交失败|协议明确拒绝或未执行，记录具体原因。涉及问答、权限和设备验证时，请按 QQ 官方流程处理。|
+|已核验|实际关系通知或同步名单已确认。添加好友、允许私聊和同意群发分别管理。|
+
+## 运行和接口边界
+
+- 使用未修改的 [oicq-icalingua-plus-plus 1.26.34](https://www.npmjs.com/package/oicq-icalingua-plus-plus/v/1.26.34)，采用 [MPL 2.0](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/LICENSE)。[对应源代码](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/tree/47f294be99d58ea46fc57eb516c309bcea6e7290) 和 [原始 npm 包](https://registry.npmjs.org/oicq-icalingua-plus-plus/-/oicq-icalingua-plus-plus-1.26.34.tgz) 可单独获取。Windows 包保留库源码和许可，Node 许可见 `runtime/Node-LICENSE.txt`。财宝的 MIT 授权只覆盖自有代码。
+- 按上游 [扫码示例](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/README.md#L38-L47) 和 [客户端接口](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L601-L616) 接入。主动申请使用 `addFriend(group_id, user_id, comment)` 和 `addGroup(group_id, comment)`。上游[类型说明](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1839-L1842) 明示加群接口有风控。具体扫码、送达和通过情况以 QQ 实际返回与名单为准。请遵守平台约定，不要向无意愿的账号发送申请。
+- FastAPI 通过本机标准输入输出与每个账号的独立进程通信。外部 OneBot 连接仍限 NapCat.Onebot v11，无法调用本地扩展动作。登录资料存于 `DATA_DIR/icalingua/` 的独立目录，由协议库维护。服务器限制文件读取权限，建议使用加密磁盘。SQLite 备份只包含数据库，请单独妥善保管主密钥。恢复到其他主机可重新扫码。不要公开数据目录、设备文件、令牌、初始化码或二维码。
+- 本版本以离线 SDK、自建本地协议测试进程和隔离数据库验证。未使用真实 QQ 扫码或对外发送申请。正式启用前先让一位已同意的测试成员和一个自管测试群核实接收、审批和名单刷新。

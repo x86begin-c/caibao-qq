@@ -1,8 +1,10 @@
 # Windows 个人 QQ 组件来源与验证
 
+独立的 [Icalingua++ 接入](icalingua.md) 随包附上原始协议库源码和许可。Node.js 使用[官方 Windows x64 24.22.3](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt)，打包前复核压缩包与 node.exe 的 SHA-256。下文说明可选的桌面 QQ 与 NapCat。
+
 [财宝 Windows 版](windows.md) · [本机安装器](../scripts/windows_sources.py) · [扫码接口](research.md)
 
-财宝 1.6.0 的公开 Windows ZIP 包含管理后台、Python 和本机安装器。QQ 与 NapCat 由电脑上的用户确认后安装，也可选择已有的获许可安装。**离线指安装不需要联网，扫码和保持在线仍需访问 QQ 服务。** 这些程序可以读取本次 QQ 会话，请只在可信电脑上使用。不要把含第三方程序的整合包、登录文件或密钥发到公开仓库。
+财宝 1.7.0 的公开 Windows ZIP 包含管理后台、Python、Node.js、Icalingua++ 协议库和本机安装器。QQ 与 NapCat 由电脑上的用户确认后安装，也可选择已有的获许可安装。**离线指安装不需要联网，扫码和保持在线仍需访问 QQ 服务。** 这些程序可以读取本次 QQ 会话，请只在可信电脑上使用。不要把含第三方程序的整合包、登录文件或密钥发到公开仓库。
 
 ## 版本选择
 

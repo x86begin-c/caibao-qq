@@ -12,10 +12,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import select
 
-from . import hosted, onebot
+from . import hosted, icalingua, onebot
 from .auth import admin, session_token
 from .core import Problem, digest, hub, identity, log, one, require, reveal, seal
-from .db import DB, Account, NapCatAccess, NapCatBinding, Session, now
+from .db import DB, Account, IcalinguaBinding, NapCatAccess, NapCatBinding, Session, now
 from .napcat_client import UNAVAILABLE, WebUI, parse_access, reverse_base, sources
 from .schemas import QQ, Form, Policy
 
@@ -203,7 +203,7 @@ async def start(data: Start, req: Request):
         with DB() as db:
             if data.account:
                 a = one(db, Account, data.account)
-                require(a.enabled, "请先在账号卡片上启用接入")
+                require(a.enabled or db.get(IcalinguaBinding, a.id), "请先在账号卡片上启用接入")
                 expected = a.qq
             if base in hosted.endpoints():
                 bound = db.scalar(
@@ -292,10 +292,11 @@ async def poll(scan, req, refresh=False):
             with DB() as db:
                 existing = db.scalar(select(Account).filter_by(qq=qq))
                 data["existing"] = bool(existing)
-                if flow.hosted:
+                local = existing and db.get(IcalinguaBinding, existing.id)
+                if flow.hosted or local:
                     flow.migration = None
                     if existing:
-                        move = migration_needed(db.get(NapCatBinding, existing.id), flow)
+                        move = local or migration_needed(db.get(NapCatBinding, existing.id), flow)
                         if move:
                             flow.migration = (existing.id, digest(existing.token))
                             data["migration"] = True
@@ -407,6 +408,29 @@ def migration_needed(binding, flow):
     return True
 
 
+def former_client(config, wanted, local, endpoint):
+    """Only a confirmed return to the same endpoint can replace our previous secret."""
+    if not local or not local.former_digest or endpoint != local.former_endpoint:
+        return None
+    matches = [
+        (i, item)
+        for i, item in enumerate(config["network"]["websocketClients"])
+        if item.get("name") == wanted["name"] or item.get("url") == wanted["url"]
+    ]
+    if len(matches) != 1:
+        return None
+    index, row = matches[0]
+    if (
+        row.get("name") == wanted["name"]
+        and row.get("url") == wanted["url"]
+        and row.get("messagePostFormat") == "array"
+        and isinstance(row.get("token"), str)
+        and hmac.compare_digest(digest(row["token"]), local.former_digest)
+    ):
+        return index
+    return None
+
+
 def reserve(flow, person, config, base, migrate):
     # Keep a stable id and token if the network dies after SetConfig. A reservation is
     # offline and cannot accept a socket until independent config read-back succeeds.
@@ -427,9 +451,11 @@ def reserve(flow, person, config, base, migrate):
             )
             db.add(a)
             db.flush()
-        require(a.enabled, "此 QQ 已停止接入，请先在账号卡片上启用。", 409)
+        local = db.get(IcalinguaBinding, a.id)
+        require(a.enabled or local, "此 QQ 已停止接入，请先在账号卡片上启用。", 409)
+        require(a.qq not in icalingua.workers, "请先停止该 QQ 的 Icalingua++ 连接。", 409)
         binding = db.get(NapCatBinding, a.id)
-        move = existing and migration_needed(binding, flow)
+        move = bool(local or (existing and migration_needed(binding, flow)))
         require(
             move == migrate and (not move or flow.migration == (a.id, digest(a.token))),
             "迁移需要核对原账号，请重新打开扫码登录并确认。",
@@ -441,13 +467,17 @@ def reserve(flow, person, config, base, migrate):
                 "请先关闭原设备上的消息连接，再迁移此 QQ。",
                 409,
             )
-            a.token = seal(secrets.token_urlsafe(32))
+            # Icalingua++ already revoked the old token on switch. Keep the new
+            # one stable across interrupted SetConfig/read-back attempts.
+            if not local or (binding and binding.endpoint != flow.key):
+                a.token = seal(secrets.token_urlsafe(32))
             a.login_url = ""
             if binding:
                 binding.endpoint = flow.key
                 binding.configured = False
         wanted = client_row(a, base)
-        exists = configured(config, wanted)
+        replace = former_client(config, wanted, local, flow.key) if move else None
+        exists = replace is None and configured(config, wanted)
         if binding:
             require(
                 binding.endpoint == flow.key, "此 QQ 已绑定其他实例，请使用原实例重新连接。", 409
@@ -466,7 +496,7 @@ def reserve(flow, person, config, base, migrate):
             require(a.id not in onebot.links, "此账号已有活动连接，请核对登录实例。", 409)
             binding.configured = False
     hub.push("accounts", a.id)
-    return a.id, wanted, exists
+    return a.id, wanted, exists, replace
 
 
 @router.post("/bind")
@@ -484,7 +514,7 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
         check_flow(data.scan, req)
         active = identity(session_token(req))
         require(active and active.role == "admin", "管理员登录已失效", 403)
-        aid, wanted, exists = reserve(flow, person, config, base, data.migrate)
+        aid, wanted, exists, replace = reserve(flow, person, config, base, data.migrate)
         if data.migrate:
             log("connection", "已迁移 QQ，原设备的消息连接令牌已失效", aid, actor=user.name)
         if not exists:
@@ -494,7 +524,11 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
             )
             await same_qq(flow)
             check_flow(data.scan, req)
-            config["network"]["websocketClients"].append(wanted)
+            clients = config["network"]["websocketClients"]
+            if replace is None:
+                clients.append(wanted)
+            else:
+                clients[replace].update(token=wanted["token"], enable=True)
             await flow.client.save(config)
         saved = await flow.client.config()
         require(configured(saved, wanted), "未读回财宝连接，账号保持离线，请检查 NapCat 后重试。")
@@ -502,9 +536,18 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
         with DB.begin() as db:
             a = one(db, Account, aid)
             b = one(db, NapCatBinding, aid)
-            require(a.enabled and a.qq == data.qq and b.endpoint == flow.key, CHANGED, 409)
+            local = db.get(IcalinguaBinding, aid)
+            require(
+                (a.enabled or local) and a.qq == data.qq and b.endpoint == flow.key, CHANGED, 409
+            )
+            if local:
+                require(data.migrate and a.qq not in icalingua.workers, CHANGED, 409)
+                a.enabled = True
+                db.delete(local)
             b.configured = True
             b.qq_version = person["qq_version"]
+        if local:
+            icalingua.remove_profile(local.profile)
         flow.bound = aid
         log("connection", "已核对电脑 QQ 身份及连接配置，等待协议握手", aid, actor=user.name)
         hub.push("accounts", aid)

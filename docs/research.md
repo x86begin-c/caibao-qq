@@ -51,6 +51,10 @@
 
 ### 好友与群申请
 
+**1.7.0 新增独立的 Icalingua++ 协议。** [OICQ 1.26.34 的公开实现](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L601-L616) 包含 `addFriend(group_id, user_id, comment)` 和 `addGroup(group_id, comment)`，对应[群友申请](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/core/troop.js#L461-L486)和[入群申请](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/core/troop.js#L256-L276)。[上游类型声明](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1839-L1842) 对加群标注了风控。财宝仅为本机经核验的 Icalingua++ 进程开放这两项操作。预检不发申请，协议受理仍需 QQ 联系人或群名单核验。详见[范围与测试边界](icalingua.md)。
+
+**NapCat 与 OneBot 11 的范围如下。**
+
 财宝 1.6.0 交叉检查了兼容组件 4.18.42、4.20.0 提供的 OneBot 动作和[公开动作路由快照](https://github.com/laowumdzz/NapCatQQ-Latest/blob/d98dfaeaa0c2ec2a6ec09aab84caf319d4930e1c/packages/napcat-onebot/action/router.ts)。该快照仅供核对，不能代替部署版本的真实回执。未在这些动作中找到凭 QQ 号发出加好友申请或凭群号主动申请入群的接口。`set_group_add_option` 用于设置入群方式，不能代替加入群聊。申请中心不调用猜测的扩展动作。
 
 |场景|实际动作与核验|
@@ -62,6 +66,8 @@
 |处理超时|未确认的审批进入待核实状态，人工核实只保存结果，不重发旧凭据|
 
 ### 群成员添加好友与群发
+
+以下接口说明针对 NapCat。
 
 再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。财宝支持从合法可见成员中单选或批量选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
 

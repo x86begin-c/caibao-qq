@@ -58,6 +58,29 @@ def needs_build():
     return any(f.stat().st_mtime > BUILD.stat().st_mtime + 1 for f in web_sources())
 
 
+def prepare_bridge():
+    """Keep NapCat available when optional local Node dependencies are unavailable."""
+    bridge = ROOT / "bridge"
+    lock = bridge / "package-lock.json"
+    marker = bridge / "node_modules/.caibao-lock"
+    package = marker.parent / "oicq-icalingua-plus-plus/package.json"
+    digest = hashlib.sha256(lock.read_bytes()).hexdigest()
+    if package.is_file() and marker.is_file() and marker.read_text("ascii") == digest:
+        return
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if not npm:
+        print("Icalingua++ 需要 Node.js 22.12+ 和 npm。NapCat 模式仍可使用。", flush=True)
+        return
+    try:
+        execute([npm, "ci", "--ignore-scripts", "--no-fund", "--no-audit"], bridge)
+        marker.write_text(digest, encoding="ascii")
+    except (OSError, subprocess.CalledProcessError):
+        print(
+            "Icalingua++ 安装失败。可运行 npm ci --ignore-scripts --prefix bridge 重试。",
+            flush=True,
+        )
+
+
 def prepare():
     if sys.version_info < (3, 11):  # noqa: UP036
         raise SystemExit("Please install Python 3.11 or newer (3.12 recommended).")
@@ -78,6 +101,7 @@ def prepare():
         execute([npm, "ci", "--no-fund", "--no-audit"], WEB)
         execute([npm, "run", "build"], WEB)
         BUNDLE.write_text(web_fingerprint(), encoding="ascii")
+    prepare_bridge()
 
 
 def main():

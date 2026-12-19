@@ -1,5 +1,7 @@
 # 服务器个人 QQ 扫码登录
 
+**本页介绍托管 NapCat。** 使用 Icalingua++ 时直接运行 `sh start.sh`，不需要下文的 QQ 镜像。详见 [Icalingua++ 接入](icalingua.md)。
+
 [返回首页](../README.md) · [后台操作](guide.md) · [Windows 与 iPhone](devices.md) · [许可与接口依据](research.md)
 
 直接在 Windows 上运行请见[本机扫码版](windows.md)。下文使用通用版的 Docker 脚本。若在 Windows x64 完整包中使用 Docker，请将 `start-qq.cmd` 换为 `start.cmd qq`，账号数量参数不变。

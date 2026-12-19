@@ -13,6 +13,7 @@ const visible = ref(false),
   entries = ref<Result[]>([])
 let stop = false
 const stopped = ref(false)
+const strict = ref(false)
 const done = computed(
   () => entries.value.filter((v) => !['pending', 'running'].includes(v.state)).length,
 )
@@ -25,10 +26,12 @@ async function run(
   rows: Row[],
   label: (x: Row) => string,
   fn: (x: Row) => Promise<string>,
+  stopOnFailure = false,
 ) {
   if (working.value) return
   const aid = state.aid
   const user = state.user?.id
+  strict.value = stopOnFailure
   title.value = action
   visible.value = true
   const records = rows.map((x) => ({ ...x }))
@@ -51,6 +54,10 @@ async function run(
         item.detail = await fn(x)
         item.state = 'success'
       } catch (e: any) {
+        if (stopOnFailure) {
+          stop = true
+          stopped.value = true
+        }
         item.state = 'failed'
         item.detail = e?.message || '操作失败'
         if (
@@ -94,7 +101,7 @@ defineExpose({ run })
           {{ working ? '正在处理' : stopped ? '已停止' : '处理完成' }} · {{ done }} /
           {{ entries.length }}
         </b>
-        <span class="good">成功 {{ successes }} 条</span>
+        <span class="good">{{ strict ? '已受理' : '成功' }} {{ successes }} 条</span>
       </div>
       <el-progress
         :percentage="Math.round((100 * done) / (entries.length || 1))"
@@ -114,6 +121,7 @@ defineExpose({ run })
           </div>
         </div>
       </div>
+      <p v-if="strict" class="muted">以 QQ 通知或同步名单核实最终结果。尚未提交的申请保留在申请中心。</p>
       <div v-if="stopped" class="note amber">
         <template v-if="working">正在等待当前项的回执，后续项目不再提交。</template>
         <template v-else>

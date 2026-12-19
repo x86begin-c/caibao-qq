@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ConnectionGuide from '../components/ConnectionGuide.vue'
 import QQScan from '../components/QQScan.vue'
+import IcaScan from '../components/IcaScan.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -36,6 +37,7 @@ import {
 const route = useRoute(),
   router = useRouter()
 const scan = ref<InstanceType<typeof QQScan>>()
+const ica = ref<InstanceType<typeof IcaScan>>()
 const checkId = ref(0),
   results = ref<Row[]>([])
 const actions: Row = {
@@ -50,6 +52,8 @@ const actions: Row = {
   send_group_msg: '群聊发送',
   set_friend_add_request: '好友审批',
   set_group_add_request: '入群审批',
+  add_friend: '主动添加群友',
+  add_group: '主动申请入群',
 }
 async function refresh() {
   const id = checkId.value
@@ -125,9 +129,13 @@ async function control(a: Row, action: string) {
   if (
     action !== 'start' &&
     !(await confirm(
-      action === 'stop'
-        ? '将断开运营连接并停止接受新连接。QQ 客户端仍会保持登录，已安排的任务可能失败。'
-        : '将关闭当前连接，请确认协议端已开启自动重连。',
+      a.protocol === 'icalingua'
+        ? action === 'stop'
+          ? '将关闭本机 Icalingua++ 连接并保留登录资料。未完成的申请不会自动重发。'
+          : '将使用已保存的登录状态重连，若状态过期请重新扫码。'
+        : action === 'stop'
+          ? '将断开运营连接并停止接受新连接。QQ 客户端仍会保持登录，已安排的任务可能失败。'
+          : '将关闭当前连接，请确认协议端已开启自动重连。',
     ))
   )
     return
@@ -141,7 +149,8 @@ function go(a: Row, path: string) {
 }
 onMounted(() => {
   if (route.query.new && isAdmin.value) {
-    scan.value?.open()
+    if (route.query.new === 'icalingua') ica.value?.open()
+    else scan.value?.open()
     router.replace('/accounts')
   }
 })
@@ -149,6 +158,14 @@ onMounted(() => {
 <template>
   <Heading note="用手机 QQ 扫码登录个人账号，独立管理每个账号的好友规则和发送限额。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
+    <el-button
+      v-if="isAdmin"
+      :icon="QrCode"
+      :type="state.accounts.length ? 'default' : 'primary'"
+      @click="ica?.open()"
+    >
+      Icalingua++ 扫码
+    </el-button>
     <el-button
       v-if="isAdmin && state.accounts.length"
       type="primary"
@@ -191,6 +208,10 @@ onMounted(() => {
           </div>
           <div class="properties">
             <div class="between">
+              <span>接入协议</span>
+              <b>{{ a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }}</b>
+            </div>
+            <div class="between">
               <span>账号核验</span>
               <b :class="{ green: a.personal_verified }">
                 {{
@@ -228,11 +249,18 @@ onMounted(() => {
               v-if="isAdmin && a.paired"
               :icon="QrCode"
               :disabled="!a.enabled"
-              @click="scan?.open(a)"
+              @click="a.protocol === 'icalingua' ? ica?.open(a) : scan?.open(a)"
+              v-show="a.protocol !== 'icalingua' || !a.online"
             >
               {{ a.online ? '登录管理' : '重新登录' }}
             </el-button>
             <el-button v-else-if="isAdmin" :icon="Link2" @click="detail = a.id">接入与扫码</el-button>
+            <el-button
+              v-if="isAdmin && !a.online && !a.connected"
+              @click="a.protocol === 'icalingua' ? scan?.open(a) : ica?.open(a)"
+            >
+              切至 {{ a.protocol === 'icalingua' ? 'NapCat' : 'Icalingua++' }}
+            </el-button>
             <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
             <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">日志</el-button>
           </div>
@@ -261,10 +289,11 @@ onMounted(() => {
       </section>
     </div>
     <p class="note">
-      仅连接自己的个人 QQ。停止接入会断开财宝与 QQ 的消息连接。要退出此设备上的 QQ，请通过手机 QQ
-      的登录设备管理操作。
+      扫码登录默认使用 NapCat。需要从财宝提交群友或入群申请，可选择 Icalingua++
+      扫码。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
     </p>
   </div>
+  <IcaScan v-if="isAdmin" ref="ica" />
   <QQScan v-if="isAdmin" ref="scan" @manual="show()" />
   <el-drawer
     v-model="edit"

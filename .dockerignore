@@ -1,4 +1,8 @@
 **
+!bridge/
+!bridge/package.json
+!bridge/package-lock.json
+!bridge/*.cjs
 !app/
 !app/*.py
 !requirements.txt

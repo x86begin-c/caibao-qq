@@ -319,7 +319,8 @@ function manual() {
             <template v-if="phase === 'confirm'">
               <p v-if="personal.migration">
                 这个 QQ
-                已在其他设备接入。迁移后保留客户、规则和任务，原设备的消息连接将失效。请先关闭原连接。
+                已通过其他设备或协议接入。请先关闭原连接。迁移会保留客户、规则和任务，停用旧连接并清除本地
+                Icalingua++ 登录资料。
               </p>
               <p v-else>
                 {{

@@ -1,4 +1,4 @@
-"""Build the offline Windows x64 console from pinned CPython and PyPI wheels.
+"""Build the offline Windows x64 console from pinned CPython, Node.js and packages.
 
 No QQ software or local user profiles are read during this build.
 """
@@ -24,6 +24,10 @@ PY_ARCHIVE = f"python-{PY_VERSION}-embed-amd64.zip"
 PY_URL = f"https://www.python.org/ftp/python/{PY_VERSION}/{PY_ARCHIVE}"
 PY_SHA256 = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 LOCK = ROOT / "requirements-windows.txt"
+NODE_RELEASE = "node-v24.22.3-win-x64"
+NODE_URL = f"https://nodejs.org/dist/v24.22.3/{NODE_RELEASE}.zip"
+NODE_SHA256 = "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f"
+EXE_SHA256 = "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6"
 
 
 def sha256(file):
@@ -104,6 +108,43 @@ def runtime(cache: Path, dest: Path):
     assert (dest / "LICENSE.txt").is_file() and (dest / "python.exe").is_file()
 
 
+def bridge_runtime(cache: Path, dest: Path, source: zipfile.ZipFile):
+    """Use the official x64 Node binary and a clean, lockfile-verified SDK install."""
+    node = cache / (NODE_RELEASE + ".zip")
+    if not node.is_file():
+        with urllib.request.urlopen(NODE_URL, timeout=150) as response:
+            data = response.read(64 * 1024 * 1024)
+        if hashlib.sha256(data).hexdigest() != NODE_SHA256:
+            raise ValueError("Unexpected Node.js archive")
+        node.write_bytes(data)
+    if sha256(node) != NODE_SHA256:
+        raise ValueError("Invalid Node.js package hash")
+    with zipfile.ZipFile(node) as archive:
+        executable = archive.read(NODE_RELEASE + "/node.exe")
+        if hashlib.sha256(executable).hexdigest() != EXE_SHA256:
+            raise ValueError("Invalid Node.js executable hash")
+        (dest / "node.exe").write_bytes(executable)
+        (dest / "Node-LICENSE.txt").write_bytes(archive.read(NODE_RELEASE + "/LICENSE"))
+
+    bridge = dest.parent / "bridge"
+    bridge.mkdir()
+    for name in ("package.json", "package-lock.json", "worker.cjs", "protocol.cjs"):
+        (bridge / name).write_bytes(source.read(NAME + "/bridge/" + name))
+    npm = shutil.which("npm.cmd") or shutil.which("npm")
+    if not npm:
+        raise RuntimeError("Install Node.js 22.12+ and npm on the build computer.")
+    subprocess.run(
+        [npm, "ci", "--ignore-scripts", "--no-fund", "--no-audit", "--no-bin-links"],
+        check=True,
+        cwd=bridge,
+    )
+    subprocess.run(["node", "worker.cjs", "--check"], check=True, cwd=bridge)
+    dependencies = bridge / "node_modules"
+    if list(dependencies.rglob("*.node")):
+        raise ValueError("Native Node modules require a Windows-specific build")
+    return dependencies
+
+
 def build(cache: Path):
     source = ROOT / (NAME + ".zip")
     if sha256(source) != source.with_suffix(".zip.sha256").read_text().split()[0]:
@@ -118,6 +159,7 @@ def build(cache: Path):
                 output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
             ) as bundle,
         ):
+            dependencies = bridge_runtime(cache, directory, z)
             files = {}
 
             def add(name, body):
@@ -131,12 +173,21 @@ def build(cache: Path):
                 if not item.startswith(NAME + "/"):
                     raise ValueError("Unexpected source ZIP layout")
                 add(item.removeprefix(NAME + "/"), z.read(item))
+            for file in sorted(dependencies.rglob("*")):
+                if file.is_symlink():
+                    raise ValueError("Unexpected bridge symlink " + file.name)
+                if file.is_file() and file != dependencies / ".package-lock.json":
+                    add(file.relative_to(directory.parent).as_posix(), file.read_bytes())
             for file in sorted(directory.rglob("*")):
                 if file.is_file():
                     if file.is_symlink() or file.suffix == ".pyc":
                         raise ValueError("Unexpected runtime file " + file.name)
                     add(file.relative_to(directory.parent).as_posix(), file.read_bytes())
             add("启动财宝.cmd", z.read(NAME + "/start-windows.cmd"))
+            add(
+                "启动财宝-Icalingua++.cmd",
+                b'@echo off\r\n"%~dp0start-windows.cmd" --icalingua\r\n',
+            )
             add("导入 QQ 组件.cmd", b'@echo off\r\n"%~dp0start-windows.cmd" --install\r\n')
             for title, edition in [
                 ("使用新版 QQ 核心.cmd", "latest"),

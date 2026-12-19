@@ -15,6 +15,7 @@ from . import (
     applications,
     auth,
     hosted,
+    icalingua,
     integrations,
     jobs,
     management,
@@ -22,6 +23,7 @@ from . import (
     onebot,
     outreach,
     people,
+    submission,
 )
 from .core import Problem, hub, identity, log, reveal, unique_event
 from .db import (
@@ -32,6 +34,7 @@ from .db import (
     Event,
     Job,
     Message,
+    RequestAttempt,
     Run,
     Session,
     Ticket,
@@ -63,6 +66,16 @@ def recover():
             update(Ticket)
             .filter_by(status="processing")
             .values(status="pending", result="服务中断，操作前请先人工核实")
+        )
+        db.execute(update(RequestAttempt).filter_by(outcome="sending").values(outcome="uncertain"))
+        db.execute(
+            update(Ticket)
+            .where(
+                Ticket.status == "pending",
+                Ticket.subtype == "sending",
+                Ticket.kind.in_(applications.OUTBOUND),
+            )
+            .values(subtype="uncertain", result="服务中断，结果待核实，请同步名单后在 QQ 核对")
         )
         interrupted = list(db.scalars(select(Run.job_id).filter_by(state="running")))
         if interrupted:
@@ -127,12 +140,15 @@ async def lifespan(app):
     scheduler.add_job(reminders, "interval", seconds=30, max_instances=1, coalesce=True)
     scheduler.add_job(maintenance, "cron", hour=3, minute=10, misfire_grace_time=3600)
     hub.scheduler = scheduler
+    scheduler.add_job(icalingua.expire, "interval", seconds=5, max_instances=1)
     scheduler.start()
+    icalingua.resume()
     log("system", "服务启动" + (f"，已中止 {count} 项异常执行" if count else ""))
     try:
         yield
     finally:
         scheduler.shutdown(wait=False)
+        await icalingua.shutdown()
         await napcat.shutdown()
         await hub.stop()
         log("system", "服务停止")
@@ -141,7 +157,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.6.0",
+    version="1.7.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -230,7 +246,18 @@ async def guard(req: Request, call_next):
     return response
 
 
-for m in (auth, people, outreach, applications, integrations, jobs, management, napcat):
+for m in (
+    auth,
+    people,
+    outreach,
+    applications,
+    integrations,
+    jobs,
+    management,
+    napcat,
+    icalingua,
+    submission,
+):
     app.include_router(m.router)
 
 app.websocket("/onebot/{aid}")(onebot.connect)

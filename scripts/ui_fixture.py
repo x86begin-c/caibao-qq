@@ -32,6 +32,26 @@ async def run(sock, port, webui=None):
     from app.db import DATA, DB, Account
     from app.main import app
 
+    ica_mode = os.getenv("UI_TEST_ICALINGUA") == "1"
+    if ica_mode:
+        import shutil
+
+        from app import icalingua
+
+        async def local_worker(qq, path):
+            path.mkdir(parents=True, exist_ok=True)
+            return await asyncio.create_subprocess_exec(
+                shutil.which("node"),
+                str(ROOT / "tests/local_worker.cjs"),
+                qq,
+                "browser",
+                cwd=path,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+            )
+
+        icalingua.launch = local_worker
+
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
@@ -43,6 +63,8 @@ async def run(sock, port, webui=None):
         if webui:
             init["login"] = webui.url
         print("UI_FIXTURE " + json.dumps(init), flush=True)
+        if ica_mode:
+            return await task
         while not task.done():
             with DB() as db:
                 if db.get(Account, 1):

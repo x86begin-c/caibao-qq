@@ -13,9 +13,28 @@ import {
   UserRoundPlus,
   FileText,
 } from 'lucide-vue-next'
-import { api, base, fileText, ok, state, warn, type Row } from '../state'
+import SubmitRequests from './SubmitRequests.vue'
+import { api, base, fileText, ok, state, selected, warn, type Row } from '../state'
 const router = useRouter()
-const emit = defineEmits<{ saved: [items: Row[]]; navigate: [] }>()
+const direct = computed(() => selected.value?.protocol === 'icalingua')
+const submit = ref<InstanceType<typeof SubmitRequests>>()
+function openSubmit() {
+  const entries = (result.value?.items || [])
+    .filter((r: Row) => r.id)
+    .map((r: Row) => ({
+      id: r.id,
+      name: r.name,
+      body: r.verification,
+      qq: friends.value ? r.number : '',
+      group: group.value || r.number,
+      kind: friends.value ? 'add_friend' : 'join_group',
+    }))
+  if (entries.length && aid === state.aid) {
+    visible.value = false
+    submit.value?.open(entries)
+  }
+}
+const emit = defineEmits<{ saved: [items: Row[]]; navigate: []; finished: [] }>()
 const visible = ref(false),
   friends = ref(false),
   group = ref(''),
@@ -86,7 +105,7 @@ async function read(e: Event) {
     busy.value = false
   }
 }
-async function check(preview: boolean) {
+async function check(preview: boolean, send = false) {
   if (busy.value || disabled.value || aid !== state.aid) return
   // Only the rows shown as eligible in this preview can be registered, even if
   // the group or an older application changes while the dialog is open.
@@ -114,7 +133,8 @@ async function check(preview: boolean) {
     step.value = preview ? 1 : 2
     if (!preview) {
       emit('saved', response.items)
-      if (response.count) ok('已加入待提交列表，共 ' + response.count + ' 条')
+      if (response.count && send) openSubmit()
+      else if (response.count) ok('已加入待提交列表，共 ' + response.count + ' 条')
     }
   } finally {
     busy.value = false
@@ -144,7 +164,11 @@ function visit() {
     <div class="stack">
       <div class="steps" aria-label="批量申请进度">
         <div
-          v-for="(name, i) in [friends ? '选择成员' : '导入群号', '核对名单', '加入待办']"
+          v-for="(name, i) in [
+            friends ? '选择成员' : '导入群号',
+            '核对名单',
+            direct ? '提交申请' : '加入待办',
+          ]"
           :key="name"
           :class="{ done: i <= step }"
         >
@@ -254,7 +278,18 @@ function visit() {
           </div>
         </div>
       </template>
-      <div class="handoff">
+      <div v-if="direct" class="handoff">
+        <Users :size="17" />
+        <div>
+          <b>Icalingua++ · QQ {{ selected?.qq }}</b>
+          <p>
+            预检和保存不会发送申请。确认后逐条提交，以{{ friends ? '好友' : '群组' }}名单核验结果。{{
+              selected?.online ? '' : '账号离线，可先保存名单。'
+            }}
+          </p>
+        </div>
+      </div>
+      <div v-else class="handoff">
         <Users :size="17" />
         <div>
           <b>需在 QQ 客户端提交</b>
@@ -286,17 +321,28 @@ function visit() {
         </el-button>
         <el-button
           v-else-if="step === 1"
-          type="primary"
+          :type="direct ? 'default' : 'primary'"
           :loading="busy"
           :disabled="!result?.count"
           @click="check(false)"
         >
-          加入待提交（{{ result?.count }}）
+          {{ direct ? '仅保存' : '加入待提交' }}（{{ result?.count }}）
         </el-button>
-        <el-button v-else type="primary" :icon="ArrowRight" @click="visit">查看待提交</el-button>
+        <el-button v-else :type="direct ? 'default' : 'primary'" :icon="ArrowRight" @click="visit">
+          查看待提交
+        </el-button>
+        <el-button
+          v-if="direct && step > 0"
+          type="primary"
+          :disabled="!result?.count || !selected?.online || busy"
+          @click="step === 1 ? check(false, true) : openSubmit()"
+        >
+          继续提交（{{ result?.count }}）
+        </el-button>
       </div>
     </template>
   </el-dialog>
+  <SubmitRequests ref="submit" @finished="emit('finished')" />
 </template>
 <style scoped>
 .steps,

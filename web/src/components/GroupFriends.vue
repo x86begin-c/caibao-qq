@@ -47,6 +47,9 @@ const search = ref(''),
 const relations: Row = {
   available: '可申请',
   prepared: '待添加',
+  failed: '提交失败',
+  uncertain: '待核实',
+  sending: '提交中',
   submitted: '等待对方通过',
   friend: '已是好友',
   self: '当前账号',
@@ -169,6 +172,7 @@ function review() {
   tickets('add_friend')
 }
 function select(m: Row) {
+  if (selected.value?.protocol === 'icalingua') return batch.value?.show(gid.value, [String(m.user_id)])
   person.value = m
   verification.value = ''
 }
@@ -204,7 +208,7 @@ function chat(m: Row, at = false) {
 defineExpose({ show })
 </script>
 <template>
-  <RequestBatch ref="batch" @saved="saved" @navigate="close" />
+  <RequestBatch ref="batch" @saved="saved" @navigate="close" @finished="close" />
   <el-drawer
     :model-value="drawer"
     title="群成员 · 添加群好友"
@@ -245,7 +249,9 @@ defineExpose({ show })
             {{
               multiple
                 ? '跨页保留已选项。切换群或刷新会清空选择。'
-                : '可单独添加，也可以批量勾选后在 QQ 中提交。'
+                : selected?.protocol === 'icalingua'
+                  ? '勾选已同意接收申请的群友，核对名单后提交。'
+                  : '可单独添加，也可以批量勾选后在 QQ 中提交。'
             }}
           </p>
         </div>

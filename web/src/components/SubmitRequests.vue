@@ -1,0 +1,155 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Send, ShieldCheck } from 'lucide-vue-next'
+import { api, base, canWrite, selected, state, UnconfirmedOperation, warn, type Row } from '../state'
+import BatchProgress from './BatchProgress.vue'
+const emit = defineEmits<{ finished: [] }>()
+const progress = ref<InstanceType<typeof BatchProgress>>()
+const visible = ref(false),
+  accepted = ref(false),
+  working = ref(false)
+const rows = ref<Row[]>([])
+const friends = computed(() => rows.value[0]?.kind === 'add_friend')
+const label = (row: Row) =>
+  friends.value ? (row.name ? row.name + ' · ' : '') + 'QQ ' + row.qq : '群 ' + row.group
+let aid = 0
+function open(items: Row[]) {
+  if (!items.length || working.value || selected.value?.protocol !== 'icalingua') return
+  aid = state.aid
+  rows.value = items.map((t) => ({ ...t }))
+  accepted.value = false
+  visible.value = true
+}
+defineExpose({ open })
+async function send() {
+  if (!accepted.value || working.value || aid !== state.aid || !canWrite.value) return
+  if (selected.value?.protocol !== 'icalingua' || !selected.value?.online)
+    return warn('请先连接 Icalingua++')
+  visible.value = false
+  working.value = true
+  try {
+    await progress.value?.run(
+      friends.value ? '提交好友申请' : '提交入群申请',
+      rows.value,
+      label,
+      async (t) => {
+        const response = await api(
+          base(aid) + '/requests/submit',
+          'POST',
+          { ids: [t.id], confirmed: true },
+          true,
+        )
+        const r = response.items?.[0]
+        if (!r || r.id !== t.id || r.state === 'uncertain')
+          throw new UnconfirmedOperation(r?.reason || '未收到申请回执')
+        if (!['confirmed', 'submitted'].includes(r.state)) throw new Error(r.reason || '申请未提交')
+        return r.reason
+      },
+      true,
+    )
+  } finally {
+    working.value = false
+    emit('finished')
+  }
+}
+</script>
+<template>
+  <el-dialog
+    append-to-body
+    v-model="visible"
+    width="490px"
+    destroy-on-close
+    :close-on-click-modal="false"
+    :title="friends ? '确认提交好友申请' : '确认提交入群申请'"
+  >
+    <div class="stack">
+      <div class="between">
+        <b>QQ {{ selected?.qq }}</b>
+        <span class="muted">共 {{ rows.length }} 条</span>
+      </div>
+      <div class="review-list">
+        <div v-for="r in rows" :key="r.id">
+          <div class="between">
+            <b class="clamp">{{ label(r) }}</b>
+            <small v-if="friends" class="muted">来自群 {{ r.group }}</small>
+          </div>
+          <p class="break">{{ r.body || '未填写验证消息' }}</p>
+        </div>
+      </div>
+      <div class="terms">
+        <ShieldCheck :size="17" />
+        <span>
+          逐条提交，每分钟最多 {{ selected?.policy?.per_minute }} 条，每日最多
+          {{ selected?.policy?.per_day }}
+          条。遇到拒绝、限额或回执不明将停止后续提交。发出后无法从财宝撤回。
+        </span>
+      </div>
+      <el-checkbox v-model="accepted" class="consent">
+        {{
+          friends
+            ? '已核对名单，所选群友同意接收好友申请'
+            : '已核对群号和入群要求，确认本人申请加入这些群'
+        }}
+      </el-checkbox>
+      <p v-if="!selected?.online" class="note amber">账号离线，请先在账号管理中重新连接。</p>
+    </div>
+    <template #footer>
+      <div class="actions end">
+        <el-button @click="visible = false">暂不提交</el-button>
+        <el-button
+          type="primary"
+          :icon="Send"
+          @click="send"
+          :disabled="!accepted || !selected?.online || working"
+        >
+          确认提交（{{ rows.length }}）
+        </el-button>
+      </div>
+    </template>
+  </el-dialog>
+  <BatchProgress ref="progress" />
+</template>
+<style scoped>
+.review-list {
+  max-height: min(32vh, 300px);
+  overflow: auto;
+  background: var(--pale);
+  border-radius: 12px;
+  padding: 0 14px;
+}
+.review-list > div {
+  padding: 11px 0;
+}
+.review-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.review-list p,
+.terms {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.review-list p {
+  margin-top: 4px;
+}
+.review-list small {
+  white-space: nowrap;
+}
+.terms {
+  display: flex;
+  gap: 9px;
+}
+.terms svg {
+  margin-top: 3px;
+  flex: none;
+  color: var(--accent);
+}
+.consent {
+  height: auto;
+  white-space: normal;
+}
+.consent :deep(.el-checkbox__label) {
+  line-height: 1.6;
+  white-space: normal;
+}
+</style>

@@ -40,6 +40,8 @@ FILES = (
     "requirements-dev.txt",
     "requirements-windows.txt",
     "requirements-postgres.txt",
+    "bridge/package.json",
+    "bridge/package-lock.json",
     "web/package.json",
     "web/package-lock.json",
     "web/index.html",
@@ -49,6 +51,9 @@ FILES = (
 PATTERNS = (
     "app/*.py",
     "tests/*.py",
+    "tests/*.cjs",
+    "bridge/*.cjs",
+    "bridge/test/*.cjs",
     "scripts/*.py",
     "scripts/*.mjs",
     "examples/*.json",

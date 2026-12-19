@@ -142,7 +142,7 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
         </el-select>
       </div>
       <div v-if="kind === 'add_friend'" class="note">
-        请先在 QQ 客户端的群成员资料中提交好友申请。收到通知或同步好友后，已确认的记录会移入
+        Icalingua++ 可在申请中心提交，NapCat 请在 QQ 群成员名片中提交。核验通过后记录会移入
         <button class="text-link" @click="status = 'approved'">已处理</button>
         。
       </div>
@@ -170,7 +170,17 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
         <p v-if="t.result || t.actor" class="note">
           {{ t.actor }} {{ t.result }} {{ t.handled ? fmt(t.handled) : '' }}
         </p>
-        <div v-if="(t.kind === 'join_group' || t.status === 'unknown') && canWrite" class="actions end">
+        <div
+          v-if="
+            (t.kind === 'join_group' ||
+              (t.kind === 'add_friend' &&
+                t.status === 'pending' &&
+                state.accounts.some((a) => a.id === t.account && a.protocol === 'icalingua')) ||
+              t.status === 'unknown') &&
+            canWrite
+          "
+          class="actions end"
+        >
           <el-button
             type="primary"
             @click="
@@ -179,7 +189,15 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
                 open = false
                 router.push({
                   path: '/requests',
-                  query: { tab: t.kind === 'join_group' ? 'groups' : 'review', status: t.status },
+                  query: {
+                    tab:
+                      t.kind === 'join_group'
+                        ? 'groups'
+                        : t.kind === 'add_friend'
+                          ? 'friends'
+                          : 'review',
+                    status: t.status,
+                  },
                 })
               }
             "

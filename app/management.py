@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, case, distinct, func, or_, select
 
-from . import onebot
+from . import icalingua, onebot
 from .auth import admin, current, staff
 from .core import hub, log, one, public_account, require, reveal, seal
 from .db import (
@@ -15,6 +15,7 @@ from .db import (
     TZ,
     Account,
     Contact,
+    IcalinguaBinding,
     Job,
     Knowledge,
     Log,
@@ -42,18 +43,21 @@ async def accounts(u=Depends(current)):
             {
                 **public_account(a, u.role == "admin"),
                 "connected": a.id in onebot.links,
-                "paired": binding is not None,
+                "paired": binding is not None or local is not None,
+                "protocol": "icalingua" if local else "napcat",
                 "qq_version": binding.qq_version if binding else "",
                 "personal_verified": bool(
-                    binding
-                    and binding.configured
+                    (local or (binding and binding.configured))
                     and a.online
                     and a.id in onebot.links
                     and onebot.links[a.id].ready
                 ),
             }
-            for a, binding in db.execute(
-                select(Account, NapCatBinding).outerjoin(NapCatBinding).order_by(Account.id)
+            for a, binding, local in db.execute(
+                select(Account, NapCatBinding, IcalinguaBinding)
+                .outerjoin(NapCatBinding)
+                .outerjoin(IcalinguaBinding)
+                .order_by(Account.id)
             )
         ]
 
@@ -62,10 +66,11 @@ async def accounts(u=Depends(current)):
 async def observations(aid: int, u=Depends(current)):
     with DB() as db:
         one(db, Account, aid)
+        local = db.get(IcalinguaBinding, aid)
     peer = onebot.links.get(aid)
     return [
         {"action": action, **(peer.replies.get(action, {}) if peer else {})}
-        for action in sorted(onebot.ACTIONS)
+        for action in sorted(icalingua.ACTIONS if local else onebot.ACTIONS)
     ]
 
 
@@ -84,7 +89,7 @@ def store_account(data, aid=None):
         if aid:
             a = one(db, Account, aid)
             require(a.qq == data.qq, "不能修改绑定的 QQ 号")
-            if db.get(NapCatBinding, aid):
+            if db.get(NapCatBinding, aid) or db.get(IcalinguaBinding, aid):
                 require(not data.token, "扫码账号由系统管理通信令牌，请通过重新扫码修复连接")
                 require(data.login_url == a.login_url, "扫码账号无需设置外部登录页")
         else:
@@ -125,7 +130,8 @@ async def connection(aid: int, action: Literal["start", "stop", "reconnect"], u=
         a.enabled = action != "stop"
         if action != "start":
             a.online = False
-    if action != "start" and aid in onebot.links:
+    local = await icalingua.control(aid, action)
+    if not local and action != "start" and aid in onebot.links:
         await onebot.links[aid].close()
     log(
         "connection",

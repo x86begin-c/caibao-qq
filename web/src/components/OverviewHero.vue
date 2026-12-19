@@ -52,6 +52,13 @@ watch(date, () => emit('midnight'))
         >
           {{ state.aid ? '新建任务' : '扫码登录 QQ' }}
         </el-button>
+        <el-button
+          v-if="isAdmin && !state.aid"
+          :icon="QrCode"
+          @click="router.push('/accounts?new=icalingua')"
+        >
+          Icalingua++ 扫码
+        </el-button>
         <template v-if="state.aid && canWrite">
           <el-button :icon="Send" class="mass" @click="router.push('/tasks?bulk=user')">
             发起群发

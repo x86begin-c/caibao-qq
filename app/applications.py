@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, or_, select
 from . import onebot
 from .auth import admin, current, staff
 from .core import Problem, account, contact, error_text, hub, log, matches, one, require, terms
-from .db import DB, Account, Contact, Ticket, now, today
+from .db import DB, Account, Contact, IcalinguaBinding, Ticket, now, today
 from .outreach import check_group
 from .people import ReviewUnconfirmed, resolve
 from .schemas import (
@@ -186,7 +186,15 @@ def inbox(
     section: Literal["review", "friends", "groups"] = "review",
     kind: Literal["", "friend_request", "group_request"] = "",
     status: Literal[
-        "", "pending", "approved", "rejected", "prepared", "submitted", "unknown"
+        "",
+        "pending",
+        "approved",
+        "rejected",
+        "prepared",
+        "submitted",
+        "unknown",
+        "uncertain",
+        "failed",
     ] = "pending",
     q: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
@@ -198,7 +206,7 @@ def inbox(
     stmt = select(Ticket).filter_by(account=aid).where(Ticket.kind.in_(types[section]))
     if kind and section == "review":
         stmt = stmt.where(Ticket.kind == kind)
-    if status in ("prepared", "submitted"):
+    if status in ("prepared", "submitted", "uncertain", "failed"):
         stmt = stmt.where(Ticket.status == "pending", Ticket.subtype == status)
     elif status:
         stmt = stmt.where(Ticket.status == status)
@@ -315,6 +323,7 @@ def batch_rows(db, a, data, members, actor):
     friends = data.kind == "add_friend"
     if friends:
         check_group(db, a.id, data.group)
+    direct = db.get(IcalinguaBinding, a.id) is not None
     field = Ticket.qq if friends else Ticket.group
     queued = set(
         db.scalars(
@@ -342,6 +351,8 @@ def batch_rows(db, a, data, members, actor):
         rows.append(row)
         if not onebot.QQ.fullmatch(number):
             row["reason"] = "号码格式不正确"
+        elif direct and not 10000 <= int(number) <= 0xFFFFFFFF:
+            row["reason"] = "号码超出 Icalingua++ 支持范围"
         elif number in seen:
             row["reason"] = "本批重复"
         elif friends and number == a.qq:
@@ -356,6 +367,8 @@ def batch_rows(db, a, data, members, actor):
             row["reason"] = "当前群成员名单内未找到"
         elif len(text) > 100:
             row["reason"] = "替换后的验证消息超过 100 字"
+        elif direct and len(text.encode()) > 255:
+            row["reason"] = "验证消息超过 255 个 UTF-8 字节，请缩短"
         elif not data.preview:
             if friends and not c:
                 c = contact(db, a.id, "user", number, True, source="群成员 · " + data.group)

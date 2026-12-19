@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -280,6 +281,29 @@ class Desktop:
                 process.wait(timeout=4)
 
 
+def check_bridge():
+    node = ROOT / "runtime/node.exe"
+    executable = str(node) if node.is_file() else shutil.which("node")
+    try:
+        if not executable:
+            raise FileNotFoundError
+        subprocess.run(
+            [executable, str(ROOT / "bridge/worker.cjs"), "--check"],
+            cwd=ROOT,
+            check=True,
+            timeout=20,
+            env={
+                k: v
+                for k, v in os.environ.items()
+                if k.upper() in {"SYSTEMROOT", "WINDIR", "TEMP", "TMP"}
+            },
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise kit.RuntimeIssue(
+            "Icalingua++ 组件缺失或启动失败。请完整解压 Windows 运行包，源码版请检查 Node.js 和 bridge 依赖。"
+        ) from None
+
+
 def check(home):
     import importlib
     from importlib.metadata import version
@@ -303,6 +327,8 @@ def check(home):
     print(
         f"Windows x64 / Python {sys.version.split()[0]} / FastAPI {version('fastapi')} / SQLite OK"
     )
+    if (ROOT / "runtime/node.exe").is_file() or (ROOT / "bridge/node_modules").is_dir():
+        check_bridge()
     program = kit.installed(home / "runtime")
     if program:
         edition = sources.identify(program)
@@ -321,7 +347,7 @@ def check(home):
             qq.verify(folder)
             print(f"随包 QQ {qq.VERSION} 与社区核心 4.20.0 校验通过")
     elif not program:
-        print(MISSING)
+        print("NapCat 尚未导入 QQ 运行环境。使用 Icalingua++ 可跳过该步骤。")
     print("检查完成，未启动 QQ 或读取已有会话。")
 
 
@@ -335,9 +361,12 @@ def run(argv):
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--edition", choices=sources.EDITIONS)
     mode.add_argument("--bundle", action="store_true")
+    mode.add_argument("--icalingua", action="store_true")
     parser.add_argument("--slots", type=int, choices=[1, 2, 3])
     args = parser.parse_args(argv)
-    if args.source and (args.install or args.edition or args.bundle or args.check):
+    if args.source and (
+        args.install or args.edition or args.bundle or args.check or args.icalingua
+    ):
         parser.error("选择本地程序时，请勿同时指定其他安装选项。")
     home = Path(
         os.getenv("CAIBAO_WINDOWS_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Caibao"
@@ -369,7 +398,7 @@ def run(argv):
                 program = confirm_edition(store, sources.EDITIONS[args.edition])
                 if not program:
                     return
-            else:
+            elif not args.icalingua:
                 program = select_runtime(
                     store, Path(args.source) if args.source else None, args.install
                 )
@@ -394,6 +423,10 @@ def run(argv):
         os.environ.setdefault("DATA_DIR", str(old if existing else home / "data"))
         with console_socket(home) as sock:
             port = sock.getsockname()[1]
+            if args.icalingua:
+                check_bridge()
+                print("财宝已启用 Icalingua++。请在 QQ 账号管理中扫码登录。", flush=True)
+                return serve(sock, port, icalingua=True)
             edition = sources.identify(program)
             if edition:
                 print("本次运行 QQ", edition.client, edition.label, flush=True)
@@ -413,7 +446,7 @@ def run(argv):
                 hosted.desktop = None
 
 
-def serve(sock, port):
+def serve(sock, port, *, icalingua=False):
     import uvicorn
 
     from app.auth import setup_file
@@ -429,7 +462,7 @@ def serve(sock, port):
             url = f"http://127.0.0.1:{port}/"
             print("财宝管理后台", url, flush=True)
             print("保持这个窗口打开。按 Ctrl+C 停止财宝与本次启动的 QQ。", flush=True)
-            win.show_browser(url)
+            win.show_browser(url + ("#/accounts?new=icalingua" if icalingua else ""))
 
     config = uvicorn.Config(
         app, host="127.0.0.1", port=port, workers=1, access_log=False, ws_max_size=12582912

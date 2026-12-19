@@ -5,7 +5,7 @@
 <h1 align="center">财宝 QQ 机器人</h1>
 
 <p align="center">
-  <strong>个人 QQ 扫码 · 自动审批 · 批量选群友 · 定时群发 · AI 客服</strong>
+  <strong>个人 QQ 双协议扫码 · 群友批量添加 · 批量申请入群 · 定时群发 · AI 客服</strong>
 </p>
 
 [![AI 会员开通与充值 · www.aizc.club · 查看套餐](docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=caibao)
@@ -15,16 +15,17 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.6.0　[申请中心](docs/images/requests.png) · [群友多选](docs/images/request-members.png) · [自动规则](docs/images/rules.png) · [电脑界面](docs/images/overview.png) · [手机界面](docs/images/phone-overview.png)**
+**1.7.0　[Icalingua++ 接入](docs/icalingua.md) · [申请中心](docs/images/requests.png) · [群友多选](docs/images/request-members.png) · [自动规则](docs/images/rules.png) · [电脑界面](docs/images/overview.png) · [手机界面](docs/images/phone-overview.png)**
 
 - 好友自动通过支持关键词、完整验证语和全部通过，可设排除词与每日上限。收到的好友申请、入群申请每批可审核 **50 条**。
-- 群成员跨页勾选、批量导入群号、验证语替换和重复检查，每批最多 **100 个**。主动加好友和加群需在 QQ 内提交，财宝跟踪进度并核验结果。
+- **Icalingua++**　个人 QQ 号首次填写一次，手机扫码，无需密码、令牌或另装 NapCat。群友跨页勾选、批量导入群号、验证语替换、预检去重，每批最多选 **100 项**。确认后逐条提交，收到通知或同步名单后核验。上游对加群接口有风控提示，扫码和申请结果以 QQ 实际反馈为准。
+- **NapCat**　保留原来的扫码、消息、审批和任务。主动加好友、加群在 QQ 内提交，财宝跟踪进度。支持按账号切换接入协议，保留客户、规则和任务。
 - [官方 AI 代充与意见反馈](docs/images/phone-promo.png)　**www.aizc.club**　·　反馈 QQ **3582966805**
 
-**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-160)。
+**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-170)。
 
 ## 服务器配置
 
@@ -42,37 +43,44 @@
 
 ## Windows 使用方法
 
-适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python 和管理界面，无需另装 Docker、Node.js 或 Python。
+适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python、Node.js、Icalingua++ 协议库和管理界面，无需另装 Docker、Node.js 或 Python。
 
-1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
-2. 双击 **启动财宝.cmd**。首次安装核对来源与许可后选 **是**，自动安装小鲸鱼同版 QQ 9.9.31 + NapCat 4.18.42。要用 QQ 9.9.38 + 社区版 4.20.0，可直接双击 **使用新版 QQ 核心.cmd**。
+1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
+2. **Icalingua++** 双击 **启动财宝-Icalingua++.cmd**。**NapCat** 双击 **启动财宝.cmd**，首次使用核对来源与许可后安装 QQ 9.9.31 + NapCat 4.18.42。QQ 9.9.38 + 社区版 4.20.0 可选 **使用新版 QQ 核心.cmd**。
 3. 浏览器会自动打开后台。首次使用启动窗口里的一次性初始化码创建管理员。浏览器未打开时，访问窗口显示的本机地址。
-4. 进入 **QQ 账号管理 → 扫码登录个人 QQ**，用手机 QQ 扫码并确认设备。显示 **个人 QQ 已连接** 后，同步好友和群组。
+4. **QQ 账号管理** 中选 **Icalingua++ 扫码**，首次填写本人的 QQ 号，点 **获取登录二维码**。NapCat 用户选 **扫码登录个人 QQ**。用同一账号的手机 QQ 扫码确认。连接后核对号码和在线状态。
 5. 关掉浏览器后仍可在线。保持电脑和启动窗口运行，按 `Ctrl + C` 停止。升级前先停机备份，默认数据目录为 `%LOCALAPPDATA%\Caibao`。
 
-[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-160) · [iPhone 访问后台](docs/devices.md)
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-170) · [iPhone 访问后台](docs/devices.md)
 
 ## Linux 使用方法
 
-推荐 64 位 Linux 主机。服务器扫码模式需要 Docker Engine、Compose v2 和与 CPU 架构匹配的 QQ 镜像。只运行管理后台也可以使用 Python 3.11+ 原生启动。
+推荐 64 位 Linux 主机。Docker Engine 和 Compose v2 可直接构建 Icalingua++ 运行环境，使用托管 NapCat 时另需准备对应的 QQ 镜像。
 
 ### 1. 下载并校验
 
 登录服务器，在空目录执行以下命令。需安装 `curl`、`unzip` 和 `sha256sum`。
 
 ```sh
-base=https://api.github.com/repositories/1501891307/contents/v1.6.0
-file=caibao-1.6.0.zip
+base=https://api.github.com/repositories/1501891307/contents/v1.7.0
+file=caibao-1.7.0.zip
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
 sha256sum -c "$file.sha256" &&
 unzip -q "$file" &&
-cd caibao-1.6.0
+cd caibao-1.7.0
 ```
 
 ### 2. 选择一种启动方式
 
-**个人 QQ 在服务器上登录**　先用 `docker image ls` 确认已有[获许可、兼容的 NapCat-Docker 本地镜像](docs/server-qq.md#部署人员首次准备)。如果标签与默认值不同，在项目根目录的 `.env` 中加入 `NAPCAT_IMAGE=本机镜像名:实际标签`，替换成已核验的实际值。脚本不会自动拉取 QQ 镜像。
+**Icalingua++ 服务器扫码**　无需额外的 QQ 镜像，首次构建会下载前后端依赖。运行成功后进入第 3 步。
+
+```sh
+docker compose version
+sh start.sh
+```
+
+**NapCat 服务器扫码**　先用 `docker image ls` 确认已有[获许可、兼容的 NapCat-Docker 本地镜像](docs/server-qq.md#部署人员首次准备)。如果标签与默认值不同，在项目根目录的 `.env` 中加入 `NAPCAT_IMAGE=本机镜像名:实际标签`，替换成已核验的实际值。脚本不会自动拉取 QQ 镜像。
 
 ```sh
 docker compose version
@@ -81,7 +89,7 @@ sh start.sh qq
 
 上面启动 1 个账号位置。需要 2 个或 3 个位置时，把最后一行换成 `sh start.sh qq 2` 或 `sh start.sh qq 3`。升级和重启时沿用相同命令与账号数。
 
-**只运行管理后台，另接 QQ 协议端**　Docker 环境执行 `sh start.sh`。原生环境安装 Python 3.11+、venv 和 pip 后执行 `sh start.sh native`，保持终端运行。两种方式都需要连接可用的协议端才能登录个人 QQ。
+**原生运行**　准备 Python 3.11+、venv、pip、Node.js 22.12+ 和 npm，执行 `sh start.sh native`。启动脚本按锁文件安装协议依赖。也可连接已有的外部 NapCat。
 
 ### 3. 登录后台
 
@@ -91,21 +99,22 @@ sh start.sh qq
 ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 ```
 
-打开 [http://127.0.0.1:13000](http://127.0.0.1:13000/)，用服务器首次启动时打印的初始化码创建管理员。进入 **QQ 账号管理 → 扫码登录个人 QQ**，用手机 QQ 扫码确认。服务器保持运行后，可关闭本地电脑。
+打开 [http://127.0.0.1:13000](http://127.0.0.1:13000/)，用服务器首次启动时打印的初始化码创建管理员。进入 **QQ 账号管理**，选择 **Icalingua++ 扫码** 或 NapCat 的 **扫码登录个人 QQ**。核对设备后用手机 QQ 扫码确认。服务器保持运行后，可关闭本地电脑。
 
 以后仍用同一条启动命令和数据目录，避免误建空库。长期使用 iPhone 可配置[私有 HTTPS 访问](docs/devices.md)。建议仅允许管理人员访问后台，避免把 3000 和 6099 端口直接暴露到公网。详见[服务器扫码](docs/server-qq.md)和[备份升级](docs/deployment.md)。
 
-> 公开包不包含 QQ 和 NapCat 程序。Windows 可在确认后自动安装，Linux 服务器扫码需自备兼容镜像。NapCat 许可限制商业使用，涉及商业推广或收费服务须另获授权。见[组件来源与授权范围](docs/qq-components.md)。
+> 公开包不包含 QQ 和 NapCat 程序。Windows 可在确认后自动安装，Linux 的 NapCat 托管模式需自备兼容镜像。NapCat 许可限制商业使用，涉及商业推广或收费服务须另获授权。见[组件来源与授权范围](docs/qq-components.md)。
 
 ## 功能清单
 
 ### 01　个人 QQ 扫码登录与多账号管理
 
-- **Windows 本机扫码**　自动准备个人 QQ 客户端组件，支持复用已有安装，独立管理 1 至 3 个账号的进程、端口、密钥和登录目录。关闭浏览器后保持连接，关闭电脑则离线。
+- **Icalingua++ 扫码**　按账号隔离登录目录和通信进程，Windows 与 Linux 均可运行。首次登记 QQ 号后扫码，重启尝试恢复。登录失效可从账号卡片重新扫码。
+- **Windows 本机 NapCat 扫码**　自动准备个人 QQ 客户端组件，支持复用已有安装，独立管理 1 至 3 个账号的进程、端口、密钥和登录目录。关闭浏览器后保持连接，关闭电脑则离线。
 - **组件管理**　固定版本下载、SHA-256 校验、本机安装、切换与回退。离线打包仅收录已核对的程序，排除账号会话、数据库、插件和个人配置。
-- **服务器扫码登录**　手机 QQ 扫码并确认，首次自动接入。登录窗口无需填写 QQ 号、令牌或连接地址。支持刷新二维码、识别已登录账号和设备验证。
+- **NapCat 服务器扫码登录**　手机 QQ 扫码并确认，首次自动接入。登录窗口无需填写 QQ 号、令牌或连接地址。支持刷新二维码、识别已登录账号和设备验证。
 - **服务器在线与恢复**　关闭浏览器后 QQ 可继续在线。支持独立保存登录状态、重启后尝试恢复、原设备账号迁移。设备验证由 QQ 决定。
-- 自动生成独立通信令牌、配置反向连接、回读设置并核验在线状态。仅支持个人 QQ，无官方机器人登录入口。
+- NapCat 自动生成独立通信令牌、配置反向连接、回读设置并核验在线状态。仅支持个人 QQ，无官方机器人登录入口。
 - 多账号接入与切换，头像、昵称、QQ 号、账号别名、协议端版本、在线状态与最近检查时间。
 - 每个账号独立设置好友规则、群规则、消息限额、任务和 AI 参数。
 - 启用或停止接入、重新连接、异常提醒、接口返回码和响应耗时。支持选择多个 NapCat 实例。
@@ -130,7 +139,8 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 - **批量加好友**　从有权查看的群名单中选择本页或全部筛选结果，跨页保留选择。预检本人、已有好友、失效成员、拒绝联系、退订和重复记录。验证消息支持 `{昵称}`、`{QQ号}`、`{群号}`。
 - **批量申请加群**　粘贴群号或导入 UTF-8 单列 CSV、TXT。预览可登记项和跳过原因，跟踪待提交、待验证、已核验和已停止状态。
 - **群规则**　每批可为 20 个群设置入群审批关键词或群好友口令。已授权群内的成员发送完整口令后，财宝自动登记待添加记录。
-- **提交与核验**　当前核验的 NapCat / OneBot 11 只支持处理收到的申请。主动申请需在 QQ 客户端逐条提交。新增好友通知、本人入群通知或同步名单确认关系，私聊和群发许可单独登记。
+- **提交与核验**　Icalingua++ 支持名单确认、逐项提交、按账号限额、停止后续操作和回执核对。拒绝或回执不明时自动停止。NapCat 继续在 QQ 内提交。只有新增好友通知、本人入群通知或同步名单才能确认关系，私聊和群发许可单独登记。
+- [群友申请确认](docs/images/ica-friends.png) · [入群申请确认](docs/images/ica-groups.png) · [接入手册与接口依据](docs/icalingua.md)
 
 [申请中心操作手册](docs/guide.md#申请中心) · [群友多选](docs/images/request-members.png) · [验证语预览](docs/images/request-verification.png) · [群号预检](docs/images/request-groups.png) · [协议接口核实](docs/research.md#好友与群申请)
 
@@ -223,21 +233,21 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 |项目|支持范围|
 |---|---|
 |操作端|Windows Edge、Chrome，iPhone Safari、主屏幕入口|
-|服务端|Windows 10 / 11 x64 运行包内置 Python。通用版支持 Windows、Linux、Docker Compose，原生部署需 Python 3.11+|
+|服务端|Windows 10 / 11 x64 运行包内置 Python、Node.js 与协议库。通用版支持 Windows、Linux、Docker Compose，原生部署需 Python 3.11+，Icalingua++ 另需 Node.js 22.12+ 和 npm|
 |前后端|Vue 3、TypeScript、Element Plus、FastAPI、WebSocket、APScheduler|
 |数据库|SQLite，支持 PostgreSQL|
-|QQ 协议|Windows 本机扫码支持自动安装或导入获许可的 NapCat Windows Node 组件。服务器扫码版需由部署人员提供获许可的本地 NapCat-Docker 镜像。外接版支持现有的 NapCatQQ 与电脑 QQ。扫码需兼容 WebUI，消息连接仅接受 NapCat.Onebot v11。第三方许可限制见[接口核实](docs/research.md)|
+|QQ 协议|Icalingua++ 使用 [OICQ 1.26.34](docs/icalingua.md) 本机进程。NapCat 支持本机安装、服务器托管及外接模式，公开的反向连接仅接受 NapCat.Onebot v11。详见[协议与许可](docs/research.md)|
 |联系权限|人工消息、定时通知、工作流回复、欢迎语和 AI 回复分别授权。群内定向 @ 同时校验群和成员权限|
 |项目许可|[MIT](LICENSE) · [第三方依赖声明](docs/THIRD-PARTY-NOTICES.txt)|
 
 ## 下载与文档
 
-|财宝 1.6.0|下载|文件校验|说明|
+|财宝 1.7.0|下载|文件校验|说明|
 |---|---|---|---|
-|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
-|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip.sha256)|[服务器扫码与升级](docs/server-qq.md)|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
 
-[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.6.0)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.7.0)
 
 [Windows 本机版](docs/windows.md) · [版本与组件校验](docs/qq-components.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 

@@ -113,6 +113,31 @@ class NapCatBinding(Base):
     configured = Column(Boolean, nullable=False, default=False)
 
 
+class IcalinguaBinding(Base):
+    """Each local worker owns one isolated profile. Never accept a WS for this account."""
+
+    __tablename__ = "icalingua_bindings"
+    account = Column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    profile = Column(String(32), nullable=False, unique=True)
+    # Fingerprints allow recovery of our own stale NapCat row after switching back.
+    former_endpoint = Column(String(64), nullable=False, default="")
+    former_digest = Column(String(64), nullable=False, default="")
+
+
+class RequestAttempt(Base):
+    """A committed claim prevents replay, even after an interrupted write or restart."""
+
+    __tablename__ = "request_attempts"
+    __table_args__ = (Index("ix_request_attempt_account_time", "account", "created"),)
+    ticket = Column(ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True)
+    account = Column(ForeignKey("accounts.id"), nullable=False)
+    kind = Column(String(24), nullable=False)
+    target = Column(String(20), nullable=False)
+    actor = Column(String(64), nullable=False)
+    created = Column(BigInteger, nullable=False, default=now)
+    outcome = Column(String(16), nullable=False, default="sending")
+
+
 class NapCatAccess(Base):
     """Optional encrypted WebUI access, scoped to an operator-configured endpoint."""
 

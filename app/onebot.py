@@ -12,7 +12,16 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy import update
 
 from .core import Problem, account, contact, error_text, hub, log, reveal
-from .db import DB, Account, Contact, NapCatBinding, confirm_friends, confirm_groups, now
+from .db import (
+    DB,
+    Account,
+    Contact,
+    IcalinguaBinding,
+    NapCatBinding,
+    confirm_friends,
+    confirm_groups,
+    now,
+)
 
 ACTIONS = frozenset(
     {
@@ -38,6 +47,9 @@ class ReplyLost(Problem):
 
 
 class Peer:
+    protocol = "napcat"
+    actions = ACTIONS
+
     def __init__(self, ws, a):
         self.ws = ws
         self.aid = a.id
@@ -48,7 +60,7 @@ class Peer:
         self.ready = False
 
     async def rpc(self, action, **params):
-        if action not in ACTIONS:
+        if action not in self.actions:
             raise Problem("不支持的协议动作")
         started = perf_counter()
         response = None
@@ -71,11 +83,18 @@ class Peer:
                 "code": code if isinstance(code, int) else None,
             }
             hub.push("capabilities", self.aid)
-        if response.get("status") != "ok" or response.get("retcode") != 0:
-            code = response.get("retcode")
-            code = code if isinstance(code, int) else "未知"
-            raise Problem(f"协议端拒绝 {action}，返回码 {code}，请检查版本和权限")
+        if (
+            response.get("status") != "ok"
+            or type(response.get("retcode")) is not int
+            or response.get("retcode") != 0
+        ):
+            raise self.failure(action, response)
         return response.get("data")
+
+    def failure(self, action, response):
+        code = response.get("retcode")
+        code = code if isinstance(code, int) else "未知"
+        return Problem(f"协议端拒绝 {action}，返回码 {code}，请检查版本和权限")
 
     def mark(self, online, **fields):
         if links.get(self.aid) is not self:
@@ -190,11 +209,13 @@ async def connect(ws: WebSocket, aid: int):
     with DB() as db:
         a = db.get(Account, aid)
         binding = db.get(NapCatBinding, aid)
+        local = db.get(IcalinguaBinding, aid)
     auth = ws.headers.get("authorization", "")
     role = ws.headers.get("x-client-role", "Universal")
     if (
         not a
         or not a.enabled
+        or local is not None
         or (binding is not None and not binding.configured)
         or not hmac.compare_digest(auth.encode(), ("Bearer " + reveal(a.token)).encode())
         or ws.headers.get("x-self-id") != a.qq

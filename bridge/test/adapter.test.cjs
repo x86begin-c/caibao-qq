@@ -1,0 +1,179 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { dispatch, normalize, sdkName, sdkVersion } = require('../protocol.cjs')
+const { attach } = require('../worker.cjs')
+const ok = (data = null) => ({ status: 'ok', retcode: 0, data })
+const uin = 12345678,
+  uid = 22345678,
+  gid = 33456789
+
+test('pinned public SDK constructs an offline client and reports the expected ABI', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'caibao-offline-'))
+  try {
+    const sdk = require('oicq-icalingua-plus-plus')
+    const bot = sdk.createClient(uin, {
+      data_dir: folder,
+      platform: 64,
+      log_level: 'off',
+      reconn_interval: 0,
+      useNT: true,
+    })
+    for (const name of [
+      'addFriend',
+      'addGroup',
+      'getGroupMemberInfo',
+      'getGroupMemberList',
+      'getLoginInfo',
+      'getVersionInfo',
+      'reloadFriendList',
+      'reloadGroupList',
+      'getFriendList',
+      'getGroupList',
+      'sendPrivateMsg',
+      'sendGroupMsg',
+      'setGroupAddRequest',
+      'setFriendAddRequest',
+      'login',
+      'terminate',
+    ])
+      assert.equal(typeof bot[name], 'function', name)
+    assert.deepEqual((await dispatch(bot, 'get_version_info')).data, {
+      app_name: sdkName,
+      app_version: sdkVersion,
+      protocol_version: 'v11',
+    })
+    assert.equal((await dispatch(bot, 'get_login_info')).data.user_id, uin)
+    assert.deepEqual((await dispatch(bot, 'get_status')).data, { online: false })
+    assert.equal((await dispatch(bot, 'add_group', { group_id: gid, comment: '' })).retcode, 104)
+    bot.terminate()
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+test('outgoing and incoming requests remain distinct, preserving exact argument positions', async () => {
+  const calls = []
+  const bot = { uin, isOnline: () => true }
+  for (const key of ['addFriend', 'addGroup', 'setFriendAddRequest', 'setGroupAddRequest'])
+    bot[key] = (...args) => {
+      calls.push([key, ...args])
+      return ok()
+    }
+  const p = {
+    user_id: uid,
+    group_id: gid,
+    comment: '备注',
+    flag: 'local',
+    sub_type: 'add',
+    approve: false,
+    reason: '已核对',
+  }
+  for (const op of ['add_friend', 'add_group', 'set_friend_add_request', 'set_group_add_request'])
+    assert.deepEqual(await dispatch(bot, op, p), ok())
+  assert.deepEqual(calls, [
+    ['addFriend', gid, uid, '备注'],
+    ['addGroup', gid, '备注'],
+    ['setFriendAddRequest', 'local', false, ''],
+    ['setGroupAddRequest', 'local', false, '已核对'],
+  ])
+  for (const input of [
+    { user_id: uid },
+    { ...p, user_id: uin },
+    { ...p, group_id: 0 },
+    { ...p, comment: '甲'.repeat(86) },
+  ])
+    assert.equal((await dispatch(bot, 'add_friend', input)).retcode, 400)
+  assert.equal((await dispatch(bot, 'arbitrary', {})).retcode, 404)
+  assert.equal(calls.length, 4)
+})
+test('rejects unknown replies, strips error bodies and does not retry', async () => {
+  let calls = 0
+  const bot = {
+    isOnline: () => true,
+    addGroup() {
+      calls++
+      return { retcode: 102, status: 'failed', error: { code: 7, message: 'private' } }
+    },
+  }
+  assert.deepEqual(await dispatch(bot, 'add_group', { group_id: gid, comment: '' }), {
+    retcode: 102,
+    status: 'failed',
+    code: 7,
+  })
+  assert.equal(calls, 1)
+  bot.addGroup = () => null
+  assert.equal((await dispatch(bot, 'add_group', { group_id: gid, comment: '' })).retcode, 100)
+})
+test('lists refresh from the SDK before the local map is read, guards against stale cache', async () => {
+  const bot = {
+    isOnline: () => true,
+    reloadGroupList: () => ok(),
+    getGroupList: () => ok(new Map([[gid, { group_id: gid, group_name: '测试群', secret: 'hidden' }]])),
+  }
+  assert.deepEqual((await dispatch(bot, 'get_group_list')).data, [
+    { group_id: gid, group_name: '测试群', member_count: 0 },
+  ])
+  bot.reloadGroupList = () => ({ retcode: 103, status: 'failed' })
+  assert.equal((await dispatch(bot, 'get_group_list')).retcode, 103)
+})
+test('normalization handles relationship notices and safely limits event contents', () => {
+  const common = { post_type: 'notice', self_id: uin, user_id: uid, sub_type: 'increase' }
+  assert.equal(normalize({ ...common, notice_type: 'friend' }, uin).notice_type, 'friend_add')
+  assert.equal(
+    normalize({ ...common, notice_type: 'group', group_id: gid }, uin).notice_type,
+    'group_increase',
+  )
+  assert.equal(normalize(common, uid), undefined)
+  const e = normalize(
+    {
+      ...common,
+      post_type: 'message',
+      message_type: 'private',
+      message_id: 'AQ1',
+      message: [
+        { type: 'text', data: { text: '你好' } },
+        { type: 'image', data: { file: 'private' } },
+      ],
+    },
+    uin,
+  )
+  assert.equal(e.message[0].data.text, '你好')
+  assert.deepEqual(e.message[1].data, {})
+})
+test('QR image remains session scoped and supplementary challenges stop the flow', () => {
+  const responses = []
+  const bot = Object.assign(new EventEmitter(), {
+    uin,
+    login() {},
+    terminate() {},
+    isOnline: () => false,
+  })
+  const client = attach(bot, (s) => responses.push(s))
+  bot.emit('system.login.qrcode', { image: Buffer.from('89504e470d0a1a0a', 'hex') })
+  bot.emit('system.login.slider', { url: 'https://invalid.test/secret' })
+  bot.emit('system.login.error', { message: 'secret' })
+  client.stop()
+  assert.deepEqual(
+    responses.map((s) => s.kind),
+    ['qr', 'error'],
+  )
+  assert.equal(responses[1].reason, 'verify')
+  assert(!JSON.stringify(responses).includes('secret'))
+})
+
+test('the SDK relationship cache blocks stale selections before adding', async () => {
+  const bot = {
+    uin,
+    fl: new Map([[32109876, {}]]),
+    gl: new Map([[gid, {}]]),
+    isOnline: () => true,
+  }
+  for (const action of ['add_friend', 'add_group']) {
+    const reply = await dispatch(bot, action, { group_id: gid, user_id: 32109876, comment: '' })
+    assert.equal(reply.retcode, 409)
+  }
+})

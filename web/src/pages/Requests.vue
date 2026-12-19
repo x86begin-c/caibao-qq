@@ -42,6 +42,8 @@ import GroupFriends from '../components/GroupFriends.vue'
 import RequestBatch from '../components/RequestBatch.vue'
 import RequestRules from '../components/RequestRules.vue'
 import BatchProgress from '../components/BatchProgress.vue'
+import SubmitRequests from '../components/SubmitRequests.vue'
+const submit = ref<InstanceType<typeof SubmitRequests>>()
 const router = useRouter(),
   route = useRoute()
 const aid = state.aid,
@@ -85,6 +87,8 @@ const states = computed<Row>(() =>
         pending: '未完成',
         prepared: '待提交',
         submitted: '待验证',
+        uncertain: '待核实',
+        failed: '提交失败',
         approved: '已核验',
         rejected: '已停止',
       },
@@ -106,8 +110,25 @@ const filterHint = computed(() =>
     .filter(Boolean)
     .join(' · '),
 )
-const bulk = computed(() => review.value && canWrite.value && status.value === 'pending')
-const visibleRequests = computed<Row[]>(() => list.value.items.filter((t: Row) => t.reviewable))
+const direct = computed(() => !review.value && selected.value?.protocol === 'icalingua')
+const limit = computed(() => (direct.value ? 100 : 50))
+const bulk = computed(
+  () =>
+    canWrite.value &&
+    (review.value
+      ? status.value === 'pending'
+      : direct.value && ['pending', 'prepared'].includes(status.value)),
+)
+function selectable(t: Row) {
+  return review.value
+    ? t.reviewable
+    : direct.value && t.status === 'pending' && t.subtype === 'prepared' && !t.blocked
+}
+const visibleRequests = computed<Row[]>(() => list.value.items.filter(selectable))
+function submitted() {
+  selection.value = []
+  void load()
+}
 const allChecked = computed(
   () => !!visibleRequests.value.length && visibleRequests.value.every((t) => isChecked(t.id)),
 )
@@ -171,7 +192,7 @@ async function load() {
     list.value = d
     if (!busy.value)
       selection.value = selection.value.filter(
-        (r) => !d.items.some((i: Row) => i.id === r.id && !i.reviewable),
+        (r) => !d.items.some((i: Row) => i.id === r.id && !selectable(i)),
       )
     if (focus.value && !prepared.value.some((t) => t.id === focus.value?.id)) focus.value = undefined
   } catch {
@@ -215,17 +236,17 @@ function isChecked(id: number) {
   return selection.value.some((t) => t.id === id)
 }
 function toggle(t: Row) {
-  if (!t.reviewable || busy.value) return
+  if (!selectable(t) || busy.value) return
   if (isChecked(t.id)) selection.value = selection.value.filter((i) => i.id !== t.id)
-  else if (selection.value.length < 50) selection.value.push(t)
-  else warn('每批最多审核 50 条，请先处理当前选择')
+  else if (selection.value.length < limit.value) selection.value.push(t)
+  else warn('每批最多 ' + limit.value + ' 条，请先处理当前选择')
 }
 function flip() {
   const others = selection.value.filter((t) => !visibleRequests.value.some((v) => v.id === t.id))
   if (allChecked.value) selection.value = others
-  else if (others.length + visibleRequests.value.length <= 50)
+  else if (others.length + visibleRequests.value.length <= limit.value)
     selection.value = others.concat(visibleRequests.value)
-  else warn('每批最多审核 50 条，请先处理当前选择')
+  else warn('每批最多 ' + limit.value + ' 条，请先处理当前选择')
 }
 function title(t: Row) {
   return t.kind === 'join_group' ? t.group_name || '群 ' + t.group : t.name || 'QQ ' + t.qq
@@ -243,7 +264,11 @@ function itemLabel(t: Row) {
 }
 function label(t: Row) {
   if (t.status === 'pending')
-    return review.value ? '待审核' : t.subtype === 'submitted' ? '待验证' : '待提交'
+    return review.value
+      ? '待审核'
+      : t.subtype === 'sending'
+        ? '提交中'
+        : states.value[t.subtype] || '待提交'
   return states.value[t.status] || '处理中'
 }
 async function approve(yes: boolean, one?: Row) {
@@ -438,16 +463,23 @@ function viewRules() {
     <div class="inbox-strip" v-if="!review">
       <span class="strip-icon"><ListChecks :size="22" /></span>
       <div class="flex">
-        <b>在 QQ {{ friends ? '群成员名片中添加好友' : '中搜索群号并提交申请' }}</b>
+        <b v-if="direct">Icalingua++ · {{ friends ? '添加群友' : '申请入群' }}</b>
+        <b v-else>在 QQ {{ friends ? '群成员名片中添加好友' : '中搜索群号并提交申请' }}</b>
         <p>
-          登记后等待{{ friends ? '新增好友' : '本人入群' }}通知，也可主动同步核验。{{
+          {{ direct ? '勾选待提交记录，确认后逐条发送。等待' : '登记后等待'
+          }}{{ friends ? '新增好友' : '本人入群' }}通知，也可主动同步核验。{{
             friends ? '好友通过后仍需单独确认私聊许可。' : ''
           }}
         </p>
       </div>
       <div class="actions" v-if="canWrite">
         <el-button :icon="RefreshCw" :loading="busy" @click="sync">同步核验</el-button>
-        <el-button v-if="prepared.length" type="primary" :icon="ArrowRight" @click="focus = prepared[0]">
+        <el-button
+          v-if="prepared.length && !direct"
+          type="primary"
+          :icon="ArrowRight"
+          @click="focus = prepared[0]"
+        >
           逐项处理
         </el-button>
       </div>
@@ -523,12 +555,12 @@ function viewRules() {
             :disabled="!visibleRequests.length || busy"
             @change="flip"
           >
-            本页可审核
+            {{ direct ? '本页可提交' : '本页可审核' }}
           </el-checkbox>
           <span>
             已选
             <b>{{ selection.length }}</b>
-            / 50
+            / {{ limit }}
           </span>
           <button v-if="selection.length" class="text-link" @click="selection = []">清空</button>
         </div>
@@ -538,22 +570,34 @@ function viewRules() {
             <X :size="14" />
           </button>
           <el-button
-            size="small"
-            :disabled="!selection.length || busy"
-            :icon="X"
-            @click="approve(false)"
-          >
-            批量拒绝
-          </el-button>
-          <el-button
+            v-if="direct"
             size="small"
             type="primary"
-            :disabled="!selection.length || blocked || busy"
+            :disabled="!selection.length || busy || !selected?.online"
             :icon="Check"
-            @click="approve(true)"
+            @click="submit?.open(selection)"
           >
-            批量通过
+            提交所选
           </el-button>
+          <template v-else>
+            <el-button
+              size="small"
+              :disabled="!selection.length || busy"
+              :icon="X"
+              @click="approve(false)"
+            >
+              批量拒绝
+            </el-button>
+            <el-button
+              size="small"
+              type="primary"
+              :disabled="!selection.length || blocked || busy"
+              :icon="Check"
+              @click="approve(true)"
+            >
+              批量通过
+            </el-button>
+          </template>
         </div>
       </div>
       <p v-if="blocked" class="blocked warn">已选名单包含拒绝联系或退订的申请人，请先取消勾选。</p>
@@ -601,7 +645,7 @@ function viewRules() {
         <el-checkbox
           v-if="bulk"
           :model-value="isChecked(t.id)"
-          :disabled="!t.reviewable || busy"
+          :disabled="!selectable(t) || busy"
           :aria-label="'选择申请 ' + t.id"
           @change="toggle(t)"
         />
@@ -648,12 +692,22 @@ function viewRules() {
               <span v-else class="muted">请在 QQ 核实</span>
             </template>
             <template v-else>
-              <el-button link :disabled="busy" @click="handoff(t, 'cancel')">停止跟进</el-button>
+              <el-button link :disabled="busy || t.subtype === 'sending'" @click="handoff(t, 'cancel')">
+                停止跟进
+              </el-button>
               <el-button :icon="Copy" @click="copy(t.qq || t.group)">
                 {{ friends ? '复制 QQ' : '复制群号' }}
               </el-button>
               <el-button
-                v-if="t.subtype === 'prepared'"
+                v-if="direct && t.subtype === 'prepared'"
+                type="primary"
+                :disabled="t.blocked || busy || !selected?.online"
+                @click="submit?.open([t])"
+              >
+                提交申请
+              </el-button>
+              <el-button
+                v-else-if="t.subtype === 'prepared'"
                 :disabled="busy || t.blocked"
                 type="primary"
                 @click="focus = t"
@@ -681,7 +735,8 @@ function viewRules() {
     </section>
   </template>
   <GroupFriends v-if="canWrite" ref="members" />
-  <RequestBatch v-if="canWrite" ref="batch" @saved="load" />
+  <RequestBatch v-if="canWrite" ref="batch" @saved="load" @finished="submitted" />
+  <SubmitRequests v-if="canWrite" ref="submit" @finished="submitted" />
   <BatchProgress ref="progress" />
   <el-dialog
     :model-value="!!invited"
