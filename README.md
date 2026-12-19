@@ -6,6 +6,20 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.4
+
+**[Windows 1.8.3 → 1.8.4 增量包 · 1.18 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip.sha256) · [覆盖升级说明](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/windows.md#从-183-覆盖升级)
+
+**[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/windows.md)
+
+**[通用版 · Linux / Docker](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4.zip.sha256) · [服务器配置](https://github.com/x86begin-c/caibao-qq/tree/v1.8.4#服务器配置) · [Linux 启动](https://github.com/x86begin-c/caibao-qq/tree/v1.8.4#linux-使用方法)
+
+[工作台图解](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/workbench.md) · [iPhone 操作](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/devices.md) · [升级备份](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/deployment.md#从旧版本升级到财宝-184)
+
+- **批量申请入群**　使用财宝内置启动器管理的 Windows 个人 QQ，查看群名、核对入群条件并逐群填写答案。确认一次后由电脑按顺序提交，手机可以锁屏。
+- **旧名单继续提交**　打开申请中心，选择申请加群的待提交记录，点 **提交所选**。遇到拒绝、连接异常或回执不明时停止，未提交的申请留在列表里。
+- **结果核验**　收到本人入群通知或同步群名单后显示已入群。群管理员审批和 QQ 安全验证仍由平台处理。仅连接通用 OneBot 时可登记群号。[操作图解与支持范围](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/guide.md#批量申请加群)
+
 ## 财宝 1.8.3
 
 **[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/windows.md)
