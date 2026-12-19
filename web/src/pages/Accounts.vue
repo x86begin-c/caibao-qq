@@ -133,9 +133,9 @@ const selected = computed(() => state.accounts.find((a) => a.id === detail.value
 function address(id: number) {
   return location.origin.replace(/^http/, 'ws') + '/onebot/' + id
 }
-function useScan(a: Row) {
+function useScan(a?: Row, expectedQQ = '') {
   detail.value = 0
-  scan.value?.open(a)
+  scan.value?.open(a, expectedQQ)
 }
 function show(a?: Row) {
   id.value = a?.id || 0
@@ -216,12 +216,7 @@ function openLogin() {
 <template>
   <Heading note="用手机 QQ 扫码登录个人账号，独立管理每个账号的好友规则和发送限额。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
-    <el-button
-      v-if="isAdmin"
-      :icon="QrCode"
-      :type="state.accounts.length ? 'default' : 'primary'"
-      @click="ica?.open()"
-    >
+    <el-button v-if="isAdmin" :icon="QrCode" type="default" @click="ica?.open()">
       Icalingua++ 扫码
     </el-button>
     <el-button
@@ -392,7 +387,7 @@ function openLogin() {
       </span>
     </p>
   </div>
-  <IcaScan v-if="isAdmin" ref="ica" />
+  <IcaScan v-if="isAdmin" ref="ica" @napcat="useScan" />
   <QQScan v-if="isAdmin" ref="scan" @manual="show()" />
   <el-drawer
     v-model="edit"

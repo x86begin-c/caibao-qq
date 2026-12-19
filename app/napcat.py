@@ -35,6 +35,7 @@ class Start(Instance):
     remember: bool = False
     code: str = Field(default="", pattern=r"^(?:[0-9]{6})?$")
     account: int | None = Field(default=None, gt=0)
+    expected_qq: QQ | None = None
 
 
 class Ticket(Form):
@@ -133,6 +134,7 @@ async def instances(account: int | None = None):
                 bound = db.scalar(
                     select(Account.qq).join(NapCatBinding).filter(NapCatBinding.endpoint == key)
                 )
+                setup = hosted.desktop.setup if hosted.desktop else None
                 items.append(
                     {
                         "id": key,
@@ -143,6 +145,8 @@ async def instances(account: int | None = None):
                         "windows": bool(hosted.desktop),
                         "component": hosted.desktop.component if hosted.desktop else "",
                         "needs_install": bool(hosted.desktop and hosted.desktop.needs_install),
+                        "setup_state": setup.setup_state if setup else "",
+                        "setup_progress": setup.setup_progress if setup else None,
                         "issue": hosted.desktop.issue(i + 1) if hosted.desktop else "",
                         "managed": True,
                         "saved": False,
@@ -164,6 +168,26 @@ async def instances(account: int | None = None):
     return items
 
 
+@router.post("/windows-setup")
+async def windows_setup(data: Form, req: Request, user=Depends(admin)):
+    # Only a local, authenticated request may bring up the native launcher.
+    # It accepts no file, URL, credentials, edition or command from the web UI.
+    desktop = hosted.desktop
+    require(desktop and desktop.setup and desktop.needs_install, "当前无需准备本机组件。", 409)
+    require(
+        req.client
+        and req.client.host == "127.0.0.1"
+        and req.url.hostname in {"localhost", "127.0.0.1"},
+        "请在运行财宝的 Windows 电脑上打开本机管理页并确认组件来源。",
+        403,
+    )
+    setup = desktop.setup
+    if setup.setup_state not in {"preparing", "confirming", "installing"}:
+        setup.request_setup()
+        log("connection", "管理员请求在 Windows 本机准备个人 QQ 组件", actor=user.name)
+    return {"state": setup.setup_state}
+
+
 @router.post("/forget")
 async def forget(data: Instance, req: Request):
     base, _ = resolve(data.source)
@@ -183,6 +207,7 @@ async def forget(data: Instance, req: Request):
 async def start(data: Start, req: Request):
     base, env_token = resolve(data.source)
     if hosted.desktop:
+        require(not hosted.desktop.needs_install, "请先在本机确认并准备个人 QQ 组件。", 409)
         issue = hosted.desktop.issue(hosted.endpoints().index(base) + 1)
         require(not issue, issue, 409)
     async with hub.lock("webui", data.source):
@@ -199,11 +224,12 @@ async def start(data: Start, req: Request):
                 409,
             )
             release(scan)
-        expected = ""
+        expected = data.expected_qq or ""
         with DB() as db:
             if data.account:
                 a = one(db, Account, data.account)
                 require(a.enabled or db.get(IcalinguaBinding, a.id), "请先在账号卡片上启用接入")
+                require(not expected or expected == a.qq, "请核对要连接的 QQ 号。", 409)
                 expected = a.qq
             if base in hosted.endpoints():
                 bound = db.scalar(

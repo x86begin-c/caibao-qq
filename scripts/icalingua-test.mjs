@@ -34,10 +34,10 @@ try {
         ? r.continue()
         : r.abort(),
     )
-    const api = async (url, data) => {
+    const api = async (url, data, method = data ? 'POST' : 'GET') => {
       const response = await page.request.fetch(local + '/api' + url, {
         data,
-        method: data ? 'POST' : 'GET',
+        method,
         headers: { 'X-Caibao': '1' },
       })
       assert.equal(response.status(), 200, url + ' ' + (response.ok() ? '' : await response.text()))
@@ -67,6 +67,23 @@ try {
     const scan = page.locator('.ica-scan:visible')
     await scan.locator('#ica-account').waitFor()
     await shot('login')
+    await scan.locator('#ica-account').fill('22998877')
+    await button('获取登录二维码', scan).click()
+    await scan.getByText('ICA-NO-IMAGE').waitFor()
+    await shot('failed')
+    await button('检查登录环境', scan).click()
+    await scan.getByText('解析失败', { exact: true }).waitFor()
+    assert.doesNotMatch(await scan.innerText(), /22998877|never show|private|token=|base64/)
+    await shot('diagnose')
+    if (mobile) {
+      await page.setViewportSize({ width: 320, height: 568 })
+      await shot('diagnose-narrow')
+      await page.setViewportSize({ width: 390, height: 844 })
+    }
+    await scan.locator('.el-dialog__headerbtn').click()
+    await scan.waitFor({ state: 'hidden' })
+    await button('Icalingua++ 扫码').click()
+    await scan.locator('#ica-account').waitFor()
     if (!mobile) {
       await scan.locator('#ica-account').fill('12345678')
       await button('获取登录二维码', scan).click()
@@ -131,6 +148,17 @@ try {
     assert.equal(summary.prepared, 0)
     await shot('waiting')
     if (mobile) {
+      // The desktop runs first and its attempts may be older than 60 s on
+      // slow CI. Set this isolated account's limit against the just-submitted
+      // mobile batch. Never depend on the duration of the entire browser run.
+      await api(
+        '/accounts/' + account.id,
+        {
+          qq: account.qq,
+          policy: { ...account.policy, per_minute: 2 },
+        },
+        'PUT',
+      )
       // Save first, reload the prepared queue, try a selection and verify that
       // cancelling and hitting the account limit both preserve unsent entries.
       await go('/requests?tab=groups')

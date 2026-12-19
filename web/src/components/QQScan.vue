@@ -35,6 +35,7 @@ const {
   qr,
   version,
   target,
+  expected,
   synced,
   step,
   close,
@@ -69,7 +70,12 @@ function manual() {
     <div class="scan-flow">
       <div v-if="instances.length > 1 && phase !== 'connected'" class="source">
         <label for="napcat-source">{{ active?.server ? '登录位置' : '登录实例' }}</label>
-        <el-select id="napcat-source" :model-value="source" :disabled="busy" @change="select">
+        <el-select
+          id="napcat-source"
+          :model-value="source"
+          :disabled="busy || phase === 'installing'"
+          @change="select"
+        >
           <el-option
             v-for="(item, i) in instances"
             :key="item.id"
@@ -181,6 +187,38 @@ function manual() {
         </el-button>
       </form>
 
+      <section v-else-if="phase === 'installing'" class="stage" aria-live="polite">
+        <div class="status-icon"><LoaderCircle class="spin" :size="32" /></div>
+        <h3 v-if="active?.setup_state === 'confirming'">请在 Windows 窗口确认</h3>
+        <h3 v-else-if="active?.setup_state === 'installing'">正在安装个人 QQ 组件</h3>
+        <h3 v-else>正在检查本机组件</h3>
+        <p v-if="active?.setup_state === 'confirming'">核对组件来源和许可，确认后点「是」。</p>
+        <div
+          v-else-if="active?.setup_state === 'installing' && active.setup_progress != null"
+          class="download-progress"
+        >
+          <span>
+            {{ active.setup_progress === 100 ? '正在校验文件并安装' : '下载组件' }} ·
+            {{ active.setup_progress }}%
+          </span>
+          <progress :value="active.setup_progress" max="100" aria-label="组件下载进度"></progress>
+        </div>
+        <p v-else-if="active?.setup_state === 'installing'">
+          正在准备并校验文件，首次安装可能需要几分钟。
+        </p>
+        <p v-else>优先使用这台电脑上已经核验的组件。</p>
+        <p class="sub">财宝会自动启动、配对并显示二维码。</p>
+      </section>
+
+      <section v-else-if="phase === 'localSetup' && active?.setup_state" class="stage">
+        <div class="status-icon"><Monitor :size="32" /></div>
+        <h3>{{ active.setup_state === 'declined' ? '已取消本机安装' : '本机组件尚未就绪' }}</h3>
+        <p v-if="active.setup_state === 'declined'">稍后可以继续，现有账号和数据会保留。</p>
+        <p v-else role="alert">{{ active.issue }}</p>
+        <p class="sub">也可关闭财宝，双击同目录的「启动财宝.cmd」重新准备。</p>
+        <el-button type="primary" :icon="RefreshCw" @click="select(source)">重新准备</el-button>
+      </section>
+
       <section v-else-if="phase === 'localSetup'" class="stage">
         <div class="status-icon"><Monitor :size="32" /></div>
         <h3>{{ active?.needs_install ? '准备 Windows 上的个人 QQ' : '本机 QQ 未能启动' }}</h3>
@@ -217,7 +255,11 @@ function manual() {
           已保存的账号不会被删除。请稍后重试或联系服务器管理员。
         </p>
         <p v-else-if="active?.managed" class="sub">请联系部署人员检查此实例的管理授权。</p>
-        <el-button type="primary" :icon="RefreshCw" @click="source ? select(source) : open(target)">
+        <el-button
+          type="primary"
+          :icon="RefreshCw"
+          @click="source ? select(source) : open(target, expected)"
+        >
           重新连接
         </el-button>
       </section>
@@ -386,7 +428,7 @@ function manual() {
         <div class="security">
           <ShieldCheck :size="16" />
           <span v-if="phase === 'qr'">仅限本人扫码，请勿截图转发</span>
-          <span v-else-if="target">仅接入 QQ {{ target.qq }}</span>
+          <span v-else-if="expected">仅接入 QQ {{ expected }}</span>
           <span v-else>仅接入个人 QQ</span>
           <small v-if="active?.windows" :title="active.component">Windows 本机登录</small>
           <small v-else-if="active?.server">服务器登录</small>
@@ -408,7 +450,7 @@ function manual() {
         </button>
         <span v-else class="sub">{{ active?.address }}</span>
         <button class="dismiss" :disabled="busy" @click="close">
-          {{ phase === 'connecting' ? '稍后查看' : '取消' }}
+          {{ ['connecting', 'installing'].includes(phase) ? '稍后查看' : '取消' }}
         </button>
       </footer>
     </div>
@@ -722,6 +764,19 @@ strong,
 }
 .stage .connecting {
   color: var(--primary);
+}
+.download-progress {
+  width: min(100%, 280px);
+  font-size: 13px;
+  color: var(--muted);
+  display: grid;
+  gap: 10px;
+}
+.download-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+  display: block;
 }
 .spin {
   animation: turn 1s linear infinite;

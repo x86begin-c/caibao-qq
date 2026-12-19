@@ -19,7 +19,33 @@ const friends = new Map()
 const groups = new Map([[gid, { group_id: gid, group_name: '本地测试群', member_count: 28 }]])
 const bot = Object.assign(new EventEmitter(), {
   uin: id,
+  logger: {},
   login() {
+    if (mode === 'silent') return
+    if (mode === 'diagnose')
+      return output({
+        kind: 'diagnostic',
+        sdk: 'ok',
+        storage: 'ok',
+        network: 'dns',
+        private: 'never show',
+      })
+    if (mode === 'malicious')
+      return output({ kind: 'error', reason: 'other private info', extra: 'sensitive' })
+    if (mode === 'invalid') return output({ kind: 'qr', png: '%%%bad' })
+    if (mode === 'already-default') this.logger.mark('connecting to msfwifi.3g.qq.com:8080')
+    if (['transport', 'already-default', 'denied', 'blocked', 'storage'].includes(mode)) {
+      this.logger.error(
+        mode === 'denied'
+          ? '获取二维码失败，请重试。'
+          : mode === 'storage'
+            ? 'EACCES, private path'
+            : mode === 'blocked'
+              ? '[qsign] private details'
+              : 'package timeout',
+      )
+      return this.emit('system.login.error', { message: '获取二维码失败，请重试。', code: -1 })
+    }
     if (mode !== 'resume')
       this.emit('system.login.qrcode', {
         image: Buffer.from(
@@ -28,6 +54,7 @@ const bot = Object.assign(new EventEmitter(), {
         ),
       })
     if (mode === 'wait') return
+    if (mode === 'after-qr') return this.emit('system.offline.network', { message: 'private' })
     setTimeout(
       () => {
         if (mode === 'verify') this.emit('system.login.device', { url: 'https://invalid.test/private' })

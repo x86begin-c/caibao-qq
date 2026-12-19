@@ -38,13 +38,20 @@ async def run(sock, port, webui=None):
 
         from app import icalingua
 
-        async def local_worker(qq, path):
+        async def local_worker(qq, path, *, direct=False):
+            mode = "browser"
+            if qq == "--diagnose":
+                mode = "diagnose"
+            elif webui:
+                mode = "transport"
+            elif qq == "22998877":
+                mode = "denied"
             path.mkdir(parents=True, exist_ok=True)
             return await asyncio.create_subprocess_exec(
                 shutil.which("node"),
                 str(ROOT / "tests/local_worker.cjs"),
                 qq,
-                "browser",
+                mode,
                 cwd=path,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -63,7 +70,7 @@ async def run(sock, port, webui=None):
         if webui:
             init["login"] = webui.url
         print("UI_FIXTURE " + json.dumps(init), flush=True)
-        if ica_mode:
+        if ica_mode and not webui:
             return await task
         while not task.done():
             with DB() as db:

@@ -8,6 +8,7 @@ process.env.UI_TEST_QR = '1'
 process.env.UI_TEST_HOSTED = '1'
 const windows = process.argv.includes('--windows')
 process.env.UI_TEST_WINDOWS = windows ? '1' : '0'
+if (windows) process.env.UI_TEST_ICALINGUA = '1'
 const { ready, results, shutdown } = await import('./test-server.mjs')
 let desktop, mobile, pc, phone
 const errors = []
@@ -88,8 +89,40 @@ try {
         : r.abort(),
     )
     await api(page, 'login', page === phone ? { ...user, code } : user)
-    await page.goto(local)
-    await button(page, '扫码登录 QQ').click()
+    const direct = windows && page === pc
+    await page.goto(local + (direct ? '/#/accounts?new=1' : ''))
+    if (windows && page === phone) {
+      await button(page, 'Icalingua++ 扫码').click()
+      const ica = page.locator('.ica-scan:visible')
+      await ica.locator('#ica-account').fill('12345678')
+      await button(ica, '获取登录二维码').click()
+      await ica.getByText('ICA-NETWORK-TIMEOUT').waitFor()
+      await ica.getByText('已自动改用 QQ 默认地址尝试一次。').waitFor()
+      await button(ica, '用 NapCat 扫码').click()
+      await dialog(page).getByText('请在 Windows 窗口确认').waitFor()
+      await snap(page, 'prepare-windows')
+      assert.doesNotMatch(await dialog(page).innerText(), /token|管理链接|WebUi/i)
+      const simulate = async (answer) =>
+        (await page.request.post(login + '/simulate-windows-confirmation/' + answer)).json()
+      assert.deepEqual(await simulate('no'), { requests: 1 })
+      await dialog(page).getByText('已取消本机安装').waitFor()
+      await button(dialog(page), '重新准备').click()
+      await dialog(page).getByText('请在 Windows 窗口确认').waitFor()
+      assert.deepEqual(await simulate('yes'), { requests: 2 })
+      await dialog(page).getByText('下载组件 · 67%').waitFor()
+      await snap(page, 'installing')
+      assert.equal(await page.locator('.el-notification:visible').count(), 0)
+      // A phone or browser can be backgrounded during the Windows dialog.
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      assert.deepEqual(await simulate('installed'), { requests: 2 })
+      await page.evaluate(() => {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    } else if (!direct) await button(page, '扫码登录 QQ').click()
     await dialog(page).locator('.qr svg').waitFor()
     const body = await dialog(page).innerText()
     assert.ok(body.includes(windows ? '个人 QQ 运行在本机' : '个人 QQ 运行在服务器'))

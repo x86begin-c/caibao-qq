@@ -165,7 +165,7 @@ def verify(path, package):
     return path
 
 
-def transfer(url, package, destination):
+def transfer(url, package, destination, on_progress=None):
     trusted_url(url)
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=ssl.create_default_context()), ReleaseRedirect()
@@ -173,6 +173,8 @@ def transfer(url, package, destination):
     req = urllib.request.Request(
         url, headers={"User-Agent": "Caibao-Windows", "Accept-Encoding": "identity"}
     )
+    if on_progress:
+        on_progress(0)
     with opener.open(req, timeout=40) as response:
         trusted_url(response.geturl())
         if response.status != 200:
@@ -193,6 +195,8 @@ def transfer(url, package, destination):
                     raise kit.RuntimeIssue("下载超出预期大小，已停止。")
                 out.write(chunk)
                 digest.update(chunk)
+                if on_progress:
+                    on_progress(total * 100 // package.size)
                 if total * 10 // package.size > progress:
                     progress = total * 10 // package.size
                     print(f"  {package.name}　{progress * 10}%", flush=True)
@@ -200,7 +204,7 @@ def transfer(url, package, destination):
             raise kit.RuntimeIssue("QQ 组件下载不完整或 SHA-256 不符，未运行。")
 
 
-def acquire(package, root, cache, *, online):
+def acquire(package, root, cache, *, online, on_progress=None):
     """Local bundle wins. A corrupt embedded file never falls back to a download."""
     bundled = root / PACKAGES / package.name
     saved = cache / package.name
@@ -223,7 +227,7 @@ def acquire(package, root, cache, *, online):
         with tempfile.TemporaryDirectory(dir=cache, prefix="fetch-") as temp:
             stage = Path(temp) / "download"
             try:
-                transfer(url, package, stage)
+                transfer(url, package, stage, on_progress)
             except urllib.error.HTTPError as exc:
                 exc.close()
                 continue
@@ -294,7 +298,7 @@ def client_folder(root, store, *, online):
     return qq.unpack(installer, tool, cache)
 
 
-def prepare(edition, root, store, *, online):
+def prepare(edition, root, store, *, online, on_progress=None):
     cache = store.parent / PACKAGES
     active = store / ("program-" + edition.program)
     if active.exists():
@@ -305,7 +309,7 @@ def prepare(edition, root, store, *, online):
         old = store / ("program-" + WHALE.program)
         if old.is_dir() and kit.fingerprint(old) == WHALE.program:
             original = old
-    source = original or acquire(edition.base, root, cache, online=online)
+    source = original or acquire(edition.base, root, cache, online=online, on_progress=on_progress)
     shell = None
     if edition.overlay:
         path = acquire(edition.overlay, root, cache, online=online)

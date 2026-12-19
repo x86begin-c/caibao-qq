@@ -156,11 +156,11 @@ class Hub:
 hub = Hub()
 
 
-def log(area, body, aid=None, level="info", actor="系统"):
+def log(area, body, aid=None, level="info", actor="系统", *, notify=True):
     with DB.begin() as db:
         db.add(Log(area=area, account=aid, body=str(body)[:1000], level=level, actor=actor))
     hub.push("logs", aid)
-    if area in {"connection", "job", "system"} and level in {"warning", "error"}:
+    if notify and area in {"connection", "job", "system"} and level in {"warning", "error"}:
         hub.push("alert", aid, area=area, level=level, message=str(body)[:150])
 
 

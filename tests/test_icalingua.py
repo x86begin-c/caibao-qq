@@ -29,19 +29,23 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def transport(monkeypatch):
-    state = {"mode": "ok", "calls": []}
+    state = {"mode": "ok", "calls": [], "launches": []}
 
-    async def launch(qq, path):
+    async def launch(qq, path, *, direct=False):
+        state["launches"].append((qq, path, direct))
         path.mkdir(parents=True, exist_ok=True)
-        return await asyncio.create_subprocess_exec(
+        proc = await asyncio.create_subprocess_exec(
             shutil.which("node"),
             str(Path(__file__).with_name("local_worker.cjs")),
             qq,
-            state["mode"],
+            state.get("next", state["mode"]) if direct else state["mode"],
             cwd=path,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
         )
+        if qq == "--diagnose":
+            state["probe"] = proc
+        return proc
 
     original = ic.Worker.send_json
 
@@ -374,3 +378,81 @@ def test_two_accounts_crossed_targets_and_independent_limits(admin, transport):
     online = {a["id"]: a["online"] for a in ok(admin.get("/api/accounts"))}
     assert online == {first: False, second: True}
     assert set(ic.workers) == {"23456789"}
+
+
+@pytest.mark.parametrize("first", ["transport", "silent"])
+def test_qr_fetch_retries_only_once_before_display(admin, transport, monkeypatch, first):
+    monkeypatch.setattr(ic, "FIRST_RESPONSE", 1.0)
+    transport.update(mode=first, next="wait")
+    token = ok(admin.post(START, json={"qq": QQ}))["scan"]
+
+    def finished():
+        result = ok(admin.get(STATUS, params={"scan": token}))
+        return result if result["phase"] == "qr" else None
+
+    data = eventually(finished)
+    assert data["image"].startswith("data:image/png;base64,") and data["route"] == "default"
+    path = transport["launches"][0][1]
+    assert transport["launches"] == [(QQ, path, False), (QQ, path, True)]
+    assert ok(admin.post(CANCEL, json={"scan": token}))["ok"]
+    assert QQ not in ic.workers and not path.exists()
+    assert ok(admin.get("/api/accounts")) == []
+
+
+def test_qr_failure_is_bounded_and_can_restart_immediately(admin, transport):
+    transport.update(mode="transport")
+    data = login(admin, "failed")
+    assert data["reason"] == "network_timeout" and data["route"] == "default"
+    assert len(transport["launches"]) == 2
+    transport.update(mode="ok")
+    assert login(admin, fresh=True)
+    assert len(transport["launches"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("mode", "reason"),
+    [
+        ("already-default", "network_timeout"),
+        ("denied", "no_image"),
+        ("blocked", "protocol"),
+        ("invalid", "image_invalid"),
+        ("malicious", "runtime"),
+        ("storage", "storage"),
+        ("verify", "verify"),
+        ("after-qr", "network"),
+    ],
+)
+def test_qr_refusal_storage_and_post_qr_failures_are_not_retried(admin, transport, mode, reason):
+    transport.update(mode=mode)
+    data = login(admin, "failed")
+    assert data["reason"] == reason and "image" not in data
+    assert len(transport["launches"]) == 1 and "private" not in str(data)
+    eventually(lambda: QQ not in ic.workers)
+    assert not transport["launches"][0][1].exists()
+    with DB() as db:
+        assert all("private" not in item.body for item in db.scalars(select(Log)))
+
+
+def test_diagnose_is_account_free_private_and_cleans_up(admin, transport):
+    transport.update(mode="diagnose")
+    assert (
+        admin.post("/api/icalingua/diagnose", json={"host": "test.invalid", "qq": QQ}).status_code
+        == 422
+    )
+    assert not transport["launches"]
+    r = admin.post("/api/icalingua/diagnose", json={})
+    assert r.headers["cache-control"] == "no-store"
+    assert ok(r) == {"sdk": "ok", "storage": "ok", "network": "dns"}
+    assert not ic.workers
+    assert transport["probe"].returncode == 0
+    flag, path, direct = transport["launches"][0]
+    assert flag == "--diagnose" and not path.exists() and not direct
+    transport.update(mode="malicious")
+    assert ok(admin.post("/api/icalingua/diagnose", json={})) == {
+        "sdk": "runtime",
+        "storage": "unchecked",
+        "network": "unchecked",
+    }
+    assert not transport["launches"][1][1].exists()
+    admin.cookies.clear()
+    assert admin.post("/api/icalingua/diagnose", json={}).status_code == 401

@@ -6,6 +6,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 ROOT = Path("/run/caibao")
 MAX_SLOTS = 3
@@ -13,6 +14,13 @@ PRIVATE_REVERSE = "ws://console:3000"
 ADDRESSES = tuple(f"http://qq{i}:6099" for i in range(1, MAX_SLOTS + 1))
 WINDOWS_PORTS = (16609, 16610, 16611)
 WINDOWS_ADDRESSES = tuple(f"http://127.0.0.1:{port}" for port in WINDOWS_PORTS)
+
+
+class NativeSetup(Protocol):
+    setup_state: str
+    setup_progress: int | None
+
+    def request_setup(self) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -26,6 +34,7 @@ class Windows:
     needs_install: bool = False
     username: str = ""
     component: str = ""
+    setup: NativeSetup | None = None
 
 
 desktop: Windows | None = None

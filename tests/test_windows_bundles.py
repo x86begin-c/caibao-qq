@@ -174,7 +174,12 @@ def test_checked_network_transfer(tmp_path, monkeypatch, body, length, ok):
     monkeypatch.setattr(urllib.request, "build_opener", lambda *_: SimpleNamespace(open=download))
     cache = tmp_path / "cache"
     if ok:
-        assert src.acquire(pkg, tmp_path, cache, online=True).read_bytes() == body
+        progress = []
+        assert (
+            src.acquire(pkg, tmp_path, cache, online=True, on_progress=progress.append).read_bytes()
+            == body
+        )
+        assert progress == [0, 0, 100]
         assert src.acquire(pkg, tmp_path, cache, online=False).read_bytes() == body
         assert len(attempts) == 2
     else:

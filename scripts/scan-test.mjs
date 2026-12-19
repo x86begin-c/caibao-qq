@@ -121,11 +121,42 @@ try {
   await phone.setViewportSize({ width: 320, height: 568 })
   await snap(phone, 'qr-narrow')
   await phone.setViewportSize({ width: 390, height: 844 })
-  await button(phone, '刷新二维码').click()
+  // Hold one automatic status response while the user asks to refresh.
+  let releasePoll
+  const held = new Promise((resolve) => {
+    releasePoll = resolve
+  })
+  let sawPoll,
+    heldStatus = false
+  const underway = new Promise((resolve) => {
+    sawPoll = resolve
+  })
+  let refreshes = 0
+  phone.on('request', (request) => {
+    if (request.url().endsWith('/api/napcat/refresh')) refreshes++
+  })
+  await phone.route(
+    '**/api/napcat/status?*',
+    async (route) => {
+      heldStatus = true
+      sawPoll()
+      await held
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await Promise.race([underway, phone.waitForTimeout(5000)])
+  try {
+    assert.ok(heldStatus, 'automatic status poll reached')
+    await button(phone, '刷新二维码').click()
+  } finally {
+    releasePoll()
+  }
   await phone.waitForFunction((old) => {
     const svg = document.querySelector('.qq-login .qr svg')
     return svg && svg.innerHTML !== old
   }, before)
+  assert.equal(refreshes, 1)
   await dialog(phone).getByText('已扫码，等待 QQ 确认').waitFor()
   assert.equal(await dialog(phone).locator('.qr svg').count(), 0)
   await snap(phone, 'scanned')

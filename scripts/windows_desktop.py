@@ -1,6 +1,7 @@
 """Native Windows console plus optional isolated personal QQ processes."""
 
 import argparse
+import asyncio
 import contextlib
 import json
 import os
@@ -8,7 +9,10 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
+import time
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 from app import hosted
@@ -22,7 +26,7 @@ MISSING = "这台电脑还没有导入 QQ 运行环境。"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def confirm_edition(store, edition, *, initial=False):
+def confirm_edition(store, edition, *, initial=False, on_approved=None, on_progress=None):
     offline = sources.ready_offline(edition, ROOT, store)
     label = "使用本机组件，不联网下载" if offline else "优先使用本机文件，缺少时从 GitHub 下载"
     packages = [edition.base] + ([edition.overlay] if edition.overlay else [])
@@ -40,6 +44,8 @@ def confirm_edition(store, edition, *, initial=False):
         if initial
         else "「是」确认切换并启动　「否」退出"
     )
+    if on_approved:
+        choices = "「是」准备组件并打开扫码页　「否」取消本次安装"
     answer = win.ask(
         f"个人 QQ {edition.client}  ·  {edition.label}\n\n"
         f"{label}，核对完整性后启动。\n社区存档来自 {paths}。\n\n"
@@ -48,7 +54,9 @@ def confirm_edition(store, edition, *, initial=False):
         cancel=initial,
     )
     if answer:
-        return sources.prepare(edition, ROOT, store, online=not offline)
+        if on_approved:
+            on_approved()
+        return sources.prepare(edition, ROOT, store, online=not offline, on_progress=on_progress)
     if answer is False and initial:
         return select_runtime(store, replace=True)
     return None
@@ -214,6 +222,10 @@ class Desktop:
         self.issues = {}
         self.processes = {}
         self.group = None
+        self.setup_state = "available" if needs_install else "ready"
+        self.setup_progress = None
+        self.setup_requests = []
+        self.closed = False
         self.mode = hosted.Windows(
             home / "profiles",
             count,
@@ -222,7 +234,89 @@ class Desktop:
             needs_install,
             username=edition.username if edition else "",
             component=f"QQ {edition.client} · {edition.label}" if edition else "",
+            setup=self if needs_install else None,
         )
+
+    def request_setup(self):
+        """The web page can only request this fixed action on the native launcher."""
+        if (
+            self.closed
+            or not self.mode.needs_install
+            or self.setup_state in {"preparing", "confirming", "installing"}
+        ):
+            return
+        current = time.monotonic()
+        self.setup_requests = [t for t in self.setup_requests if current - t < 30]
+        if len(self.setup_requests) >= 3:
+            from app.core import Problem
+
+            raise Problem("已连续请求本机确认，请在 30 秒后重试。")
+        self.setup_requests.append(current)
+        self.setup_progress = None
+        self.setup_state = "preparing"
+        self.issues.clear()
+        loop = asyncio.get_running_loop()
+
+        def approved():
+            self.setup_state = "installing"
+
+        def progress(percent):
+            self.setup_progress = percent
+
+        def prepare():
+            # No GUI, disk hashing or network download on the HTTP event loop.
+            # An unanswered native dialog must not keep the launcher alive on exit.
+            program, issue = None, ""
+            try:
+                store = self.home / "runtime"
+                program = kit.installed(store)
+                if not program and not self.closed:
+                    self.setup_state = "confirming"
+                    program = confirm_edition(
+                        store, sources.WHALE, on_approved=approved, on_progress=progress
+                    )
+            except (OSError, ValueError, zipfile.BadZipFile, kit.RuntimeIssue) as exc:
+                # Keep local paths, URLs and driver diagnostics off the web.
+                print(
+                    str(exc) if isinstance(exc, kit.RuntimeIssue) else "本机 QQ 组件准备失败。",
+                    flush=True,
+                )
+                issue = "组件下载或校验失败，请检查启动窗口、可用空间与网络，再重新准备。"
+            finally:
+                if not self.closed:
+                    with contextlib.suppress(RuntimeError):
+                        loop.call_soon_threadsafe(self.complete_setup, program, issue)
+
+        threading.Thread(target=prepare, name="caibao-qq-setup", daemon=True).start()
+
+    def complete_setup(self, program, issue=""):
+        if self.closed or hosted.desktop is not self.mode or not self.mode.needs_install:
+            return
+        if not program:
+            self.setup_state = "failed" if issue else "declined"
+            if issue:
+                self.issues.update(dict.fromkeys(range(1, self.mode.count + 1), issue))
+            return
+        edition = sources.identify(program)
+        self.mode = replace(
+            self.mode,
+            needs_install=False,
+            setup=None,
+            username=edition.username if edition else "",
+            component=f"QQ {edition.client} · {edition.label}" if edition else "",
+        )
+        hosted.desktop = self.mode
+        self.issues.clear()
+        try:
+            self.start(program)
+            self.setup_state = "ready"
+        except (OSError, ValueError, RuntimeError, kit.RuntimeIssue):
+            self.setup_state = "failed"
+            self.issues.update(
+                dict.fromkeys(
+                    range(1, self.mode.count + 1), "无法启动本机 QQ，请关闭财宝后重新启动。"
+                )
+            )
 
     def issue(self, slot):
         if slot in self.issues:
@@ -274,6 +368,7 @@ class Desktop:
                 self.issues[slot] = "无法启动 Windows QQ，请检查目录权限、可用磁盘和运行包。"
 
     def close(self):
+        self.closed = True
         if self.group:
             self.group.close()
         for process in self.processes.values():
@@ -426,7 +521,6 @@ def run(argv):
             if args.icalingua:
                 check_bridge()
                 print("财宝已启用 Icalingua++。请在 QQ 账号管理中扫码登录。", flush=True)
-                return serve(sock, port, icalingua=True)
             edition = sources.identify(program)
             if edition:
                 print("本次运行 QQ", edition.client, edition.label, flush=True)
@@ -437,13 +531,32 @@ def run(argv):
                 if missing:
                     desktop.issues.update(dict.fromkeys(range(1, count + 1), missing))
                 desktop.start(program)
-                for slot in range(1, count + 1):
-                    issue = desktop.issue(slot)
-                    print(f"QQ {slot}　{issue or '正在启动'}", flush=True)
-                serve(sock, port)
+                if program:
+                    for slot in range(1, count + 1):
+                        issue = desktop.issue(slot)
+                        print(f"QQ {slot}　{issue or '正在启动'}", flush=True)
+                else:
+                    print("需要 NapCat 时，点「扫码登录个人 QQ」，按本机提示确认即可。", flush=True)
+                serve(sock, port, icalingua=args.icalingua)
             finally:
                 desktop.close()
                 hosted.desktop = None
+
+
+def launch_route(icalingua):
+    """Open the personal QQ code directly after the first setup, without prompting twice."""
+    if icalingua:
+        return "#/accounts?new=icalingua"
+    desktop = hosted.desktop
+    if not desktop or desktop.needs_install or desktop.issue(1):
+        return ""
+    # Import only after run() has chosen the user's persistent DATA_DIR.
+    from sqlalchemy import select
+
+    from app.db import DB, Account
+
+    with DB() as db:
+        return "" if db.scalar(select(Account.id).limit(1)) else "#/accounts?new=1"
 
 
 def serve(sock, port, *, icalingua=False):
@@ -462,9 +575,15 @@ def serve(sock, port, *, icalingua=False):
             url = f"http://127.0.0.1:{port}/"
             print("财宝管理后台", url, flush=True)
             print("保持这个窗口打开。按 Ctrl+C 停止财宝与本次启动的 QQ。", flush=True)
-            win.show_browser(url + ("#/accounts?new=icalingua" if icalingua else ""))
+            win.show_browser(url + launch_route(icalingua))
 
     config = uvicorn.Config(
-        app, host="127.0.0.1", port=port, workers=1, access_log=False, ws_max_size=12582912
+        app,
+        host="127.0.0.1",
+        port=port,
+        workers=1,
+        access_log=False,
+        proxy_headers=False,
+        ws_max_size=12582912,
     )
     Server(config).run(sockets=[sock])

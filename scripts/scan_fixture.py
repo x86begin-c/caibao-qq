@@ -38,7 +38,13 @@ class LocalNapCat:
             hosted.endpoints = lambda: (self.url,)
             hosted.PRIVATE_REVERSE = self.target
             if os.getenv("UI_TEST_WINDOWS") == "1":
-                hosted.desktop = hosted.Windows(hosted.ROOT, 1, port, lambda _: "")
+                self.setup_state = "available"
+                self.setup_progress = None
+                self.requests = 0
+                self.ready = hosted.Windows(hosted.ROOT, 1, port, lambda _: "")
+                hosted.desktop = hosted.Windows(
+                    hosted.ROOT, 1, port, lambda _: "待确认", True, setup=self
+                )
         self.web = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
         @self.web.api_route("/api/{path:path}", methods=["GET", "POST"])
@@ -47,6 +53,20 @@ class LocalNapCat:
             return {"code": 0, "message": "success", "data": data}
 
         if self.server_mode:
+
+            @self.web.post("/simulate-windows-confirmation/{answer}")
+            async def approve(answer: str):
+                if answer == "yes":
+                    assert self.setup_state == "confirming"
+                    self.setup_state = "installing"
+                    self.setup_progress = 67
+                elif answer == "installed":
+                    assert self.setup_state == "installing"
+                    hosted.desktop = self.ready
+                    self.setup_state = "ready"
+                else:
+                    self.setup_state = "declined"
+                return {"requests": self.requests}
 
             @self.web.post("/simulate-phone-confirmation")
             async def phone():
@@ -59,6 +79,10 @@ class LocalNapCat:
                     "auto": self.automatic,
                     "connections": len(self.network["websocketClients"]),
                 }
+
+    def request_setup(self):
+        self.requests += 1
+        self.setup_state = "confirming"
 
     async def perform(self, path, request):
         if path == "auth/login":

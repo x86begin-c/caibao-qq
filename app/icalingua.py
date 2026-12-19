@@ -2,6 +2,8 @@
 
 import asyncio
 import base64
+import binascii
+import errno
 import json
 import os
 import re
@@ -15,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field
 from sqlalchemy import select
 
-from . import onebot
+from . import hosted, onebot
 from .auth import admin, session_token
 from .core import Problem, digest, error_text, hub, log, require, reveal, seal
 from .db import (
@@ -43,7 +45,15 @@ EXPIRED = "本次扫码已结束，请重新打开 Icalingua++ 登录。"
 ISSUES = {
     "mismatch": "扫码账号与填写的 QQ 不一致，请切换手机 QQ 后重试。",
     "expired": "扫码已取消或二维码过期，请重新获取。",
-    "qr_error": "QQ 未返回有效二维码，请检查服务器连接，或使用 NapCat。",
+    "dns": "运行财宝的设备无法解析 QQ 登录地址。请检查这台设备的 DNS 和网络。",
+    "network": "到 QQ 的连接被拒绝或中断。请检查本机网络和防火墙对随包 Node.js 的出站设置。",
+    "network_timeout": "连接 QQ 后未在规定时间内收到响应，请检查网络后再试。",
+    "storage": "无法读写登录文件。请检查数据目录权限、路径长度和安全软件的拦截记录。",
+    "disk_full": "保存登录文件的磁盘空间不足。请释放空间后重试，保留财宝数据目录。",
+    "no_image": "QQ 的响应中没有可用的二维码。可改用 NapCat 扫码，稍后再试 Icalingua++。",
+    "image_invalid": "收到的二维码图片无法显示。请核对随包组件，或改用 NapCat。",
+    "qr_error": "Icalingua++ 未能读取二维码。请先检查登录环境，或改用 NapCat 扫码。",
+    "protocol": "Icalingua++ 未通过协议校验。请更新组件或改用 NapCat，不要向陌生服务提供登录资料。",
     "verify": "QQ 要求额外验证，已停止。请在官方 QQ 完成验证，再重新接入。",
     "offline": "QQ 已断开，登录状态未确认。请检查手机 QQ 的设备管理，再重新连接。",
     "version": "Icalingua++ 组件与财宝版本不匹配，请恢复随包组件。",
@@ -51,6 +61,21 @@ ISSUES = {
     "runtime": "Icalingua++ 进程未正常运行，请检查 Node.js 和随包组件。",
     "timeout": "等待 QQ 登录超时，请检查网络或使用 NapCat。",
 }
+
+
+NETWORK_ERRORS = {"network", "network_timeout", "dns"}
+FIRST_RESPONSE = 20
+
+
+class LoginIssue(Problem):
+    def __init__(self, reason, used_default=False):
+        self.reason = reason if isinstance(reason, str) and reason in ISSUES else "runtime"
+        self.used_default = used_default
+        super().__init__(ISSUES[self.reason])
+
+
+def storage_issue(error):
+    return "disk_full" if error.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", -1)} else "storage"
 
 
 class Start(Form):
@@ -84,9 +109,12 @@ def profile_path(identifier):
     return path
 
 
-async def launch(qq, path):
+async def launch(qq, path, *, direct=False):
     exe = runtime()
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError as exc:
+        raise LoginIssue(storage_issue(exc)) from None
     # The application master key, DB URL, AI API keys and arbitrary NODE_OPTIONS
     # must never reach a protocol worker.
     env = {
@@ -99,6 +127,7 @@ async def launch(qq, path):
         exe,
         str(BRIDGE / "worker.cjs"),
         qq,
+        *(["--default-server"] if direct else []),
         cwd=path,
         env=env,
         stdin=subprocess.PIPE,
@@ -107,6 +136,51 @@ async def launch(qq, path):
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         limit=12 * 1024 * 1024,
     )
+
+
+@router.post("/diagnose")
+async def diagnose(data: Form):
+    """Probe only the pinned SDK's default endpoint, with no account or session."""
+    guard = hub.lock("icalingua", "diagnose")
+    require(not guard.locked(), "正在检测登录环境，请等待本次检测结束。", 429)
+    async with guard:
+        result = {"sdk": "runtime", "storage": "unchecked", "network": "unchecked"}
+        identifier = secrets.token_hex(16)
+        proc = None
+        try:
+            directory = profile_path(identifier)
+            proc = await launch("--diagnose", directory)
+            proc.stdin.close()
+            async with asyncio.timeout(9):
+                line = await proc.stdout.readline()
+            # Let a normal child flush and exit before any forced cleanup.
+            # A stuck system DNS resolver can outlive the socket deadline.
+            with suppress(TimeoutError):
+                await asyncio.wait_for(proc.wait(), 1)
+            if len(line) > 512 or not line.endswith(b"\n"):
+                return result
+            report = json.loads(line)
+            if not isinstance(report, dict) or report.get("kind") != "diagnostic":
+                return result
+            for key, choices in (
+                ("sdk", ("ok", "version")),
+                ("storage", ("ok", "storage", "disk_full")),
+                ("network", ("ok", *NETWORK_ERRORS)),
+            ):
+                if report.get(key) in choices:
+                    result[key] = report[key]
+        except LoginIssue as exc:
+            if exc.reason in {"storage", "disk_full"}:
+                result.update(storage=exc.reason, sdk="unchecked")
+        except (Problem, OSError, ValueError, TimeoutError):
+            pass
+        finally:
+            if proc is not None and proc.returncode is None:
+                with suppress(ProcessLookupError):
+                    proc.kill()
+                await proc.wait()
+            remove_profile(identifier)
+        return result
 
 
 class LocalPeer(onebot.Peer):
@@ -138,12 +212,20 @@ class Worker:
         self.token = secrets.token_urlsafe(24)
         self.expires = now() + 180
         self.phase = "preparing"
-        self.image = self.error = ""
+        self.image = self.error = self.reason = ""
+        self.direct = False
         self.peer = self.proc = self.task = None
         self.closing = False
 
     def snapshot(self):
-        data = {"phase": self.phase, "qq": self.qq, "error": self.error}
+        data = {
+            "phase": self.phase,
+            "qq": self.qq,
+            "error": self.error,
+            "reason": self.reason,
+            "route": "default" if self.direct else "auto",
+            "windows_setup": bool(hosted.desktop and hosted.desktop.setup),
+        }
         if self.phase == "qr":
             data.update(image=self.image, remaining=max(0, self.expires - now()))
         if self.phase == "connected":
@@ -268,12 +350,19 @@ class Worker:
         if not isinstance(packet, dict):
             raise Problem(ISSUES["runtime"])
         if packet.get("kind") == "error":
-            raise Problem(ISSUES.get(packet.get("reason"), ISSUES["runtime"]))
+            raise LoginIssue(packet.get("reason"), packet.get("usedDefault") is True)
         return packet
 
     async def login(self):
         while True:
-            packet = await self.read()
+            if self.phase == "preparing" and self.owner:
+                try:
+                    async with asyncio.timeout(FIRST_RESPONSE):
+                        packet = await self.read()
+                except TimeoutError:
+                    raise LoginIssue("network_timeout") from None
+            else:
+                packet = await self.read()
             if packet.get("kind") == "online":
                 await self.activate(packet)
                 return
@@ -282,14 +371,42 @@ class Worker:
             if not self.owner:
                 raise Problem("登录状态已过期，请在账号管理重新扫码。")
             png = packet.get("png")
-            if (
-                not isinstance(png, str)
-                or len(png) > 360000
-                or not base64.b64decode(png, validate=True).startswith(b"\x89PNG\r\n\x1a\n")
-            ):
-                raise Problem(ISSUES["qr_error"])
+            try:
+                valid = (
+                    isinstance(png, str)
+                    and len(png) <= 350_000
+                    and base64.b64decode(png, validate=True).startswith(b"\x89PNG\r\n\x1a\n")
+                )
+            except (ValueError, binascii.Error):
+                valid = False
+            if not valid:
+                raise LoginIssue("image_invalid")
             self.image, self.phase = "data:image/png;base64," + png, "qr"
             self.expires = min(self.expires, now() + 120)
+
+    async def connect(self):
+        self.proc = await launch(self.qq, self.directory)
+        try:
+            await self.login()
+        except LoginIssue as exc:
+            # Only retry a fresh manual login before *any* QR. Never replay
+            # an accepted scan, a verification, an account resume or an RPC.
+            if (
+                not self.owner
+                or self.profile == self.old
+                or self.phase != "preparing"
+                or exc.reason not in NETWORK_ERRORS
+                or exc.used_default
+            ):
+                raise
+            await self.finish()
+            self.proc = None
+            with DB() as db:
+                if self.closing or workers.get(self.qq) is not self or not self.owner_valid(db):
+                    raise Problem(EXPIRED) from None
+            self.direct = True
+            self.proc = await launch(self.qq, self.directory, direct=True)
+            await self.login()
 
     async def pump(self):
         while True:
@@ -298,9 +415,8 @@ class Worker:
     async def run(self):
         tasks = []
         try:
-            self.proc = await launch(self.qq, self.directory)
-            async with asyncio.timeout(165 if self.owner else 60):
-                await self.login()
+            async with asyncio.timeout(175 if self.owner else 60):
+                await self.connect()
             tasks = [asyncio.create_task(f()) for f in (self.pump, self.online, self.peer.consume)]
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
@@ -313,6 +429,11 @@ class Worker:
                 if isinstance(ex, TimeoutError)
                 else (str(ex) if isinstance(ex, Problem) else ISSUES["runtime"])
             )
+            self.reason = (
+                ex.reason
+                if isinstance(ex, LoginIssue)
+                else next((code for code, text in ISSUES.items() if text == self.error), "")
+            )
             self.phase = "failed"
             self.expires = now() + 60
             if not self.closing:
@@ -322,6 +443,9 @@ class Worker:
                     self.peer.aid if self.peer else (self.existing[0] if self.existing else None),
                     "warning",
                     self.actor,
+                    # The active QR dialog already presents a manual failure.
+                    # Keep warnings in the audit trail and notify live disconnects.
+                    notify=bool(self.peer or not self.owner),
                 )
         finally:
             self.closing = True
@@ -422,6 +546,9 @@ async def begin(data: Start, req: Request, user=Depends(admin)):
     owner = digest(session_token(req))
     async with hub.lock("pair", data.qq):
         current = workers.get(data.qq)
+        if current and current.closing and current.owner == owner and not current.peer:
+            await current.stop()
+            current = workers.get(data.qq)
         if (
             current
             and current.owner == owner
@@ -462,7 +589,7 @@ async def cancel(data: ScanKey, req: Request):
     worker = checked(data.scan, req)
     scans.pop(data.scan, None)
     # Closing a successful login dialog must not disconnect the account.
-    if not worker.peer and not worker.closing:
+    if not worker.peer:
         await worker.stop()
     return {"ok": True}
 

@@ -2,12 +2,13 @@
 
 import json
 import stat
+import threading
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import ok
+from conftest import QQ, create, eventually, ok
 from test_napcat import PATH, bind, online, poll
 from test_onebot import connected
 
@@ -310,3 +311,117 @@ def test_windows_package_pins_application_versions():
         assert f"{package.lower().split('[')[0]}=={version} --hash=sha256:" in lock
     for line in lock.splitlines()[1:]:
         assert len(line.split("--hash=sha256:")[1]) == 64
+
+
+def test_windows_on_demand_setup_is_local_single_flight_and_managed(
+    tmp_path, monkeypatch, admin, webui
+):
+    setup = PATH + "windows-setup"
+    assert admin.post(setup, json={}).status_code == 409
+    console = desk.Desktop(tmp_path, 1, 3000, needs_install=True)
+    monkeypatch.setattr(hosted, "desktop", console.mode)
+    hosted.initialize()
+    webui.secret = hosted.access(1)
+
+    def row():
+        return ok(admin.get(PATH + "instances"))[0]
+
+    initial = row()
+    assert initial["setup_state"] == "available" and initial["managed"] and initial["windows"]
+    assert not initial["saved"] and webui.secret not in str(initial)
+    assert admin.post(setup, json={}).status_code == 403
+    monkeypatch.setattr(admin._transport, "client", ("127.0.0.1", 43218))
+    assert admin.post(setup, json={}).status_code == 403
+    admin.headers["host"] = "127.0.0.1:3000"
+    assert admin.post(setup, json={"program": "something.exe"}).status_code == 422
+    assert admin.post(setup, json={"url": "https://invalid.test"}).status_code == 422
+    assert admin.post(setup, json={}, headers={"Origin": "https://invalid.test"}).status_code == 403
+    assert not webui.calls
+    prompts, launches = [], []
+    gate = threading.Event()
+
+    def ask(text, *args, **kwargs):
+        prompts.append(text)
+        return gate.wait(5)
+
+    def start(program):
+        launches.append(program)
+        console.processes[1] = SimpleNamespace(poll=lambda: None, wait=lambda timeout: None)
+
+    program = tmp_path / ("program-" + desk.sources.WHALE.program)
+    monkeypatch.setattr(desk.win, "ask", ask)
+    monkeypatch.setattr(desk.sources, "prepare", lambda *args, **kwargs: program)
+    monkeypatch.setattr(console, "start", start)
+    assert ok(admin.post(setup, json={}))["state"] in {"confirming", "preparing"}
+    eventually(lambda: prompts)
+    assert ok(admin.post(setup, json={}))["state"] == "confirming"
+    assert "许可" in prompts[0] and "NapCat" in prompts[0] and len(prompts) == 1
+    assert not launches and row()["needs_install"]
+    assert admin.post(PATH + "start", json={"source": initial["id"]}).status_code == 409
+    gate.set()
+    eventually(lambda: not row()["needs_install"])
+    assert launches == [program] and not row()["issue"]
+    assert admin.post(setup, json={}).status_code == 409
+    assert row()["component"].startswith("QQ 9.9.31")
+    scan = ok(admin.post(PATH + "start", json={"source": initial["id"], "expected_qq": QQ}))["scan"]
+    assert ok(poll(admin, scan))["phase"] == "qr"
+    webui.info["uin"] = "23456789"
+    webui.state = {"isLogin": True, "loginPhase": "ready"}
+    assert poll(admin, scan).status_code == 409
+    assert not webui.changes and not ok(admin.get("/api/accounts"))
+    console.close()
+
+
+@pytest.mark.parametrize("case", ["declined", "failed", "already_installed", "closed"])
+def test_windows_setup_fail_closed_and_reuse(tmp_path, monkeypatch, admin, case):
+    console = desk.Desktop(tmp_path, 1, 3000, needs_install=True)
+    monkeypatch.setattr(hosted, "desktop", console.mode)
+    hosted.initialize()
+    monkeypatch.setattr(admin._transport, "client", ("127.0.0.1", 43218))
+    admin.headers["host"] = "127.0.0.1:3000"
+    launches = []
+    prompts = []
+    program = tmp_path / "already-checked"
+
+    def ask(*args, **kwargs):
+        prompts.append(True)
+        if case == "failed":
+            raise kit.RuntimeIssue("private local file path")
+        return False
+
+    if case == "already_installed":
+        monkeypatch.setattr(kit, "installed", lambda store: program)
+    monkeypatch.setattr(desk.win, "ask", ask)
+    monkeypatch.setattr(console, "start", launches.append)
+    if case == "closed":
+        console.close()
+        console.complete_setup(program)
+        assert launches == []
+        return
+    ok(admin.post(PATH + "windows-setup", json={}))
+    if case == "already_installed":
+        eventually(lambda: launches == [program])
+        assert not prompts
+    else:
+        eventually(lambda: console.setup_state == case)
+        row = ok(admin.get(PATH + "instances"))[0]
+        assert row["setup_state"] == case and row["needs_install"]
+        assert not launches and len(prompts) == 1 and "private" not in str(row)
+    console.close()
+
+
+def test_windows_first_launch_goes_directly_to_personal_qr_only_when_ready(
+    tmp_path, monkeypatch, admin
+):
+    assert desk.launch_route(True) == "#/accounts?new=icalingua"
+    for mode in [
+        None,
+        hosted.Windows(tmp_path, 1, 3000, lambda _: "", True),
+        hosted.Windows(tmp_path, 1, 3000, lambda _: "busy"),
+    ]:
+        monkeypatch.setattr(hosted, "desktop", mode)
+        assert desk.launch_route(False) == ""
+    monkeypatch.setattr(hosted, "desktop", hosted.Windows(tmp_path, 1, 3000, lambda _: ""))
+    assert desk.launch_route(False) == "#/accounts?new=1"
+    create(admin)
+    assert desk.launch_route(False) == ""

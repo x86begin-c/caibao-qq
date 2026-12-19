@@ -197,3 +197,87 @@ test('the SDK relationship cache blocks stale selections before adding', async (
     assert.equal(reply.retcode, 409)
   }
 })
+
+test('the installed SDK masks a timeout with a generic QR error, but IPC keeps a safe code', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'caibao-qr-'))
+  try {
+    const sdk = require('oicq-icalingua-plus-plus')
+    const bot = sdk.createClient(uin, {
+      data_dir: folder,
+      platform: 64,
+      useNT: true,
+      log_level: 'off',
+      reconn_interval: 0,
+      auto_server: false,
+    })
+    assert.equal(bot.config.auto_server, false)
+    const responses = []
+    const handler = attach(bot, (obj) => responses.push(obj))
+    // Same two public logger / event calls as SDK 1.26.34, without invoking login().
+    bot.logger.mark('connecting to msfwifi.3g.qq.com:8080')
+    bot.logger.error('package timeout')
+    bot.em('system.login.error', { code: -1, message: '获取二维码失败，请重试。' })
+    handler.stop()
+    assert.deepEqual(responses, [{ kind: 'error', reason: 'network_timeout', usedDefault: true }])
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+test('redacts nested SDK failures and never reuses a stale diagnostic', async () => {
+  for (const [message, reason] of [
+    ['getaddrinfo ENOTFOUND sensitive.example', 'dns'],
+    ['connect ECONNREFUSED sensitive.example', 'network'],
+    ['EACCES: permission denied, open private-file', 'storage'],
+    ['ENOSPC: no space left', 'disk_full'],
+    ['获取二维码失败，请重试。', 'no_image'],
+    ['[qsign] raw message', 'protocol'],
+    ['unclassified private error', 'qr_error'],
+    ['stale ETIMEDOUT', 'qr_error'],
+  ]) {
+    const bot = Object.assign(new EventEmitter(), { logger: {}, terminate() {} })
+    const responses = []
+    const client = attach(bot, (packet) => responses.push(packet))
+    bot.logger.error(message)
+    if (message.startsWith('stale')) await new Promise((resolve) => setImmediate(resolve))
+    bot.emit('system.login.error', { code: -1, message: '获取二维码失败，请重试。' })
+    bot.emit('system.offline.network', { message: 'sensitive' })
+    client.stop()
+    assert.deepEqual(responses, [{ kind: 'error', reason }])
+  }
+})
+test('QR diagnostic only opens the fixed TCP endpoint and writes no network data', async () => {
+  const { networkCheck, writable } = require('../worker.cjs')
+  const { readFileSync, writeFileSync, readdirSync } = require('node:fs')
+  for (const [result, expected] of [
+    ['ENOTFOUND', 'dns'],
+    ['ECONNRESET', 'network'],
+    ['ETIMEDOUT', 'network_timeout'],
+    ['connect', 'ok'],
+  ]) {
+    let closes = 0
+    const state = await networkCheck((options) => {
+      assert.deepEqual(options, { host: 'msfwifi.3g.qq.com', port: 8080 })
+      const socket = Object.assign(new EventEmitter(), {
+        destroy() {
+          closes++
+        },
+      })
+      process.nextTick(() =>
+        result === 'connect' ? socket.emit('connect') : socket.emit('error', { code: result }),
+      )
+      return socket
+    })
+    assert.equal(state, expected)
+    assert.equal(closes, 1)
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'caibao-write-'))
+  try {
+    const prior = join(folder, 'device.json')
+    writeFileSync(prior, 'unchanged')
+    writable(folder)
+    assert.equal(readFileSync(prior, 'utf8'), 'unchanged')
+    assert.deepEqual(readdirSync(folder), ['device.json'])
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})

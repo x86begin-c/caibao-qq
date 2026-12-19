@@ -5,6 +5,7 @@ type Phase =
   | 'loading'
   | 'booting'
   | 'localSetup'
+  | 'installing'
   | 'setup'
   | 'otp'
   | 'preparing'
@@ -28,6 +29,8 @@ type Instance = {
   component?: string
   issue?: string
   needs_install?: boolean
+  setup_progress?: number | null
+  setup_state?: 'available' | 'preparing' | 'confirming' | 'installing' | 'declined' | 'failed'
   bound_qq?: string
 }
 
@@ -49,6 +52,7 @@ export function useQQScan() {
   const qr = ref('')
   const version = ref('')
   const target = ref<Row>()
+  const expected = ref('')
   const synced = ref('')
   const step = computed(() =>
     phase.value === 'connected' ? 3 : ['confirm', 'connecting'].includes(phase.value) ? 2 : 1,
@@ -60,6 +64,8 @@ export function useQQScan() {
   let began = 0
   let bootStarted = 0
   let displayedQR = false
+  let queuedRefresh = 0
+  let checkingSetup = 0
 
   function cancel(id: string) {
     if (id) void api('/napcat/cancel', 'POST', { scan: id }, true).catch(() => {})
@@ -75,6 +81,7 @@ export function useQQScan() {
     resume.value = true
     retention.value = ''
     displayedQR = false
+    queuedRefresh = 0
     bootStarted = 0
     personal.value = {}
     began = 0
@@ -88,34 +95,78 @@ export function useQQScan() {
     phase.value = 'failed'
     error.value = message
   }
-  async function open(account?: Row) {
+  function instanceList() {
+    const account = target.value
+    return api<Instance[]>(
+      '/napcat/instances' + (account ? '?account=' + account.id : ''),
+      'GET',
+      undefined,
+      true,
+    )
+  }
+  async function open(account?: Row, expectedQQ = '') {
     clear()
     visible.value = true
     target.value = account
+    expected.value = expectedQQ || account?.qq || ''
     instances.value = []
     source.value = ''
     phase.value = 'loading'
     const run = generation
     try {
-      const list = await api<Instance[]>(
-        '/napcat/instances' + (account ? '?account=' + account.id : ''),
-        'GET',
-        undefined,
-        true,
-      )
+      const list = await instanceList()
       if (generation !== run) return
       instances.value = list
       const initial =
-        list.find((s) => s.preferred) || list.find((s) => s.server && !s.bound_qq) || list[0]
+        list.find((s) => s.preferred) ||
+        list.find((s) => expected.value && s.bound_qq === expected.value) ||
+        list.find((s) => s.server && !s.bound_qq) ||
+        list[0]
       if (!initial) return fail('未配置可用的 NapCat 实例。')
       await select(initial.id)
     } catch (e: any) {
       if (generation === run) fail(e.message)
     }
   }
+  async function checkWindows(run: number) {
+    if (run !== generation || document.hidden || checkingSetup === run) return
+    window.clearTimeout(next)
+    checkingSetup = run
+    try {
+      const list = await instanceList()
+      if (run !== generation || document.hidden) return
+      instances.value = list
+      if (!active.value?.windows) return fail('本机登录环境已变更，请重新打开扫码登录。')
+      if (!active.value.needs_install) return select(source.value)
+      if (['declined', 'failed'].includes(active.value.setup_state || '')) {
+        phase.value = 'localSetup'
+        return
+      }
+      next = window.setTimeout(() => checkWindows(run), 1200)
+    } catch (e: any) {
+      if (run === generation) fail(e.message)
+    } finally {
+      if (checkingSetup === run) checkingSetup = 0
+    }
+  }
+  async function prepareWindows() {
+    const run = generation
+    phase.value = 'installing'
+    try {
+      // The browser passes no URL, file or secret. Windows owns all approvals.
+      const status = await api('/napcat/windows-setup', 'POST', {}, true)
+      if (run !== generation || !active.value) return
+      active.value.setup_state = status.state
+      next = window.setTimeout(() => checkWindows(run), 800)
+    } catch (e: any) {
+      if (run === generation) fail(e.message)
+    }
+  }
   async function select(id: string) {
     clear()
     source.value = id
+    if (active.value?.windows && active.value.needs_install && active.value.setup_state)
+      return prepareWindows()
     if (active.value?.windows && active.value.issue) {
       phase.value = 'localSetup'
       return
@@ -164,6 +215,7 @@ export function useQQScan() {
           code: code.value,
           remember: remember.value,
           account: target.value?.id,
+          expected_qq: expected.value || undefined,
         },
         true,
       )
@@ -248,7 +300,13 @@ export function useQQScan() {
   let polling = 0
   async function poll(refresh = false) {
     const run = generation
-    if (!scan || polling === run) return
+    if (!scan) return
+    if (polling === run) {
+      // The user may press refresh during a slow status request. Coalesce
+      // clicks and recheck the result so an accepted scan is never reset.
+      if (refresh && !busy.value) queuedRefresh = run
+      return
+    }
     window.clearTimeout(next)
     polling = run
     if (refresh) {
@@ -267,6 +325,16 @@ export function useQQScan() {
     } finally {
       if (polling === run) polling = 0
       if (refresh && generation === run) busy.value = false
+      if (queuedRefresh === run) {
+        queuedRefresh = 0
+        if (
+          run === generation &&
+          ticket === scan &&
+          !document.hidden &&
+          ['qr', 'preparing', 'expired', 'offline'].includes(phase.value)
+        )
+          void poll(true)
+      }
     }
   }
   async function bind() {
@@ -314,6 +382,8 @@ export function useQQScan() {
     if (document.hidden) {
       qr.value = ''
       window.clearTimeout(next)
+    } else if (visible.value && phase.value === 'installing') {
+      void checkWindows(generation)
     } else if (visible.value && phase.value === 'booting' && !busy.value) {
       void start()
     } else if (scan && !busy.value && !['confirm', 'expired'].includes(phase.value)) {
@@ -343,6 +413,7 @@ export function useQQScan() {
     qr,
     version,
     target,
+    expected,
     synced,
     step,
     close,
