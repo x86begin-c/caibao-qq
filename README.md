@@ -6,6 +6,21 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.0
+
+**[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.0/docs/windows.md)
+
+**[通用版 · Linux / Docker](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0.zip.sha256) · [服务器配置](https://github.com/x86begin-c/caibao-qq/tree/v1.8.0#服务器配置) · [Linux 启动](https://github.com/x86begin-c/caibao-qq/tree/v1.8.0#linux-使用方法)
+
+[工作台图解](https://github.com/x86begin-c/caibao-qq/blob/v1.8.0/docs/workbench.md) · [iPhone 操作](https://github.com/x86begin-c/caibao-qq/blob/v1.8.0/docs/devices.md) · [升级备份](https://github.com/x86begin-c/caibao-qq/blob/v1.8.0/docs/deployment.md#从旧版本升级到财宝-180)
+
+- **界面**　运营概览、明暗主题、手机收件箱、多账号检索、自定义快捷入口。
+- **运营**　按会话同步已读、通讯录批量整理、35 天排期、工作流模板、撤销与重做、客服本地预检及多轮试答、报表对比和 CSV。
+- **个人 QQ**　保留 Icalingua++ 与 NapCat。Windows 首次使用 Icalingua++ 可双击 **启动财宝-Icalingua++.cmd**，首次登记个人 QQ 号后扫码。NapCat 沿用原入口，需配套 QQ 环境。
+- **升级**　先停机并备份数据库、主密钥及协议资料。保留原数据目录或 Docker 数据卷。旧版待办不会因升级自动提交。
+
+![财宝 · 运营工作台](https://raw.githubusercontent.com/x86begin-c/caibao-qq/v1.8.0/docs/images/overview.png)
+
 ## 财宝 1.7.0
 
 **[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.7.0/docs/windows.md)
