@@ -18,7 +18,7 @@
   <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.6.0　[申请中心](docs/images/requests.png) · [自动规则](docs/images/rules.png) · [电脑界面](docs/images/overview.png) · [手机界面](docs/images/phone-overview.png)**
+**1.6.0　[申请中心](docs/images/requests.png) · [群友多选](docs/images/request-members.png) · [自动规则](docs/images/rules.png) · [电脑界面](docs/images/overview.png) · [手机界面](docs/images/phone-overview.png)**
 
 - 好友自动通过支持关键词、完整验证语和全部通过，可设排除词与每日上限。收到的好友申请、入群申请每批可审核 **50 条**。
 - 群成员跨页勾选、批量导入群号、验证语替换和重复检查，每批最多 **100 个**。主动加好友和加群需在 QQ 内提交，财宝跟踪进度并核验结果。
@@ -50,7 +50,7 @@
 4. 进入 **QQ 账号管理 → 扫码登录个人 QQ**，用手机 QQ 扫码并确认设备。显示 **个人 QQ 已连接** 后，同步好友和群组。
 5. 关掉浏览器后仍可在线。保持电脑和启动窗口运行，按 `Ctrl + C` 停止。升级前先停机备份，默认数据目录为 `%LOCALAPPDATA%\Caibao`。
 
-[Windows 安装、切换版本和离线打包](docs/windows.md) · [iPhone 访问后台](docs/devices.md)
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-160) · [iPhone 访问后台](docs/devices.md)
 
 ## Linux 使用方法
 
@@ -132,7 +132,7 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 - **群规则**　每批可为 20 个群设置入群审批关键词或群好友口令。已授权群内的成员发送完整口令后，财宝自动登记待添加记录。
 - **提交与核验**　当前核验的 NapCat / OneBot 11 只支持处理收到的申请。主动申请需在 QQ 客户端逐条提交。新增好友通知、本人入群通知或同步名单确认关系，私聊和群发许可单独登记。
 
-[申请中心操作手册](docs/guide.md#申请中心) · [协议接口核实](docs/research.md#好友与群申请)
+[申请中心操作手册](docs/guide.md#申请中心) · [群友多选](docs/images/request-members.png) · [验证语预览](docs/images/request-verification.png) · [群号预检](docs/images/request-groups.png) · [协议接口核实](docs/research.md#好友与群申请)
 
 ### 05　实时消息
 

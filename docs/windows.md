@@ -96,3 +96,11 @@
 **组件启动后退出**　检查磁盘空间、完整解压、Windows 版本和运行库。必要时按[微软说明](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist)核对 x64 Visual C++ 运行库。运行包导入完成不等于个人 QQ 已经登录，以上线回执为准。
 
 **出现补充验证**　只在手机 QQ 中完成本人设备验证。电脑页面显示二维码时不要转发、截图或交给第三方。服务器或电脑休眠、网络中断及授权过期都可能需要重新扫码。
+
+## 用 Codex 启动财宝 1.6.0
+
+以下文字可复制到 Windows 本机的 Codex。下载地址和校验值固定对应财宝 1.6.0 的 Windows x64 版。
+
+```text
+请在我的 Windows 10/11 x64 电脑上安装并启动财宝 QQ 机器人 1.6.0，在当前用户权限内操作。先检查现有安装、进程、端口和数据位置。如有旧版，先正常停机并备份，保留全部数据、密钥和组件，不要创建第二个空库。从 https://raw.githubusercontent.com/x86begin-c/caibao-qq/ef6796d3d5233ff76f1a9bd078ebbe980ced1b33/v1.6.0/caibao-1.6.0-windows-x64.zip 下载安装包，用 Get-FileHash 核对 SHA-256 必须为 cc0825c03ff5379cbf41ed5d7a7407351b85122b52aa6117d99eaabc17591e46，不一致则停止。完整解压至用户可写的独立短路径，运行 start-windows.cmd --check 后用“启动财宝.cmd”启动。已有安装沿用原组件版本，新增组件的许可和来源由我本人确认。检查本机 /health 和后台登录页，保留进程并告知本机访问地址。首次创建管理员、个人 QQ 扫码和设备确认由我本人在本机完成。不要在聊天里展示初始化码、令牌或二维码，不要上传本机资料，不要发送任何 QQ 消息或申请。
+```
