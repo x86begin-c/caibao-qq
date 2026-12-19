@@ -26,7 +26,7 @@
 |[OneBot 配置](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/OB11Config.ts) 和[配置结构](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/onebot/config.ts)|`POST /api/OB11Config/GetConfig` 读取配置。确认接入后只追加所需的 `network.websocketClients` 条目，通过 `POST /api/OB11Config/SetConfig` 的 `config` 字符串提交完整配置，再次读取核实。上游没有原子条件写入，配对期间请不要同时编辑配置。|
 |[反向 WS](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-onebot/network/websocket-client.ts) 和[版本回执](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-onebot/action/system/GetVersionInfo.ts)|检查 Bearer、`X-Self-ID`、`get_login_info`、`get_status` 和 `get_version_info`。只接受 `NapCat.Onebot`、`v11` 和非空版本，不使用 QQ 开放平台机器人登录。|
 
-这套校验依赖部署者信任自己的 NapCat 和电脑 QQ。接口返回值无法证明任意第三方服务的真实性，也不构成腾讯官方认证。财宝不接收 QQ 密码，不代过验证码，不保证腾讯的设备验证、风控或后续版本兼容。测试使用隔离的接口服务，未代用户登录真实 QQ。
+这套校验依赖部署者信任自己的 NapCat 和电脑 QQ。接口返回值无法证明任意第三方服务的真实性，也不构成腾讯官方认证。NapCat 接入不接收 QQ 密码，不代过验证码，不保证腾讯的设备验证、风控或后续版本兼容。测试使用隔离的接口服务，未代用户登录真实 QQ。
 
 ## 服务器扫码登录依据
 
@@ -50,6 +50,8 @@
 * 没有 aizc.club 的接口合同，不向猜测的路径发请求。只有管理员明确配置的适配器地址才能调用。Claude、Gemini 等需服务商或网关支持 OpenAI Chat Completions。实际可用模型、平台权限和协议端兼容性需在相应环境验证。
 
 ### 好友与群申请
+
+**1.8.2 增加 Icalingua++ Windows 本机密码登录。** 核对 [1.26.34 登录入口](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L391-L410) 和[登录路径选择](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/wtlogin/login-password.js#L90-L108)，传入 SDK 接受的密码摘要后可以单独走 NT 密码登录。未提供密码且没有有效会话时才取码。`ICA-NO-IMAGE` 源自[上游的取码失败分支](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/wtlogin/login-qrcode.js#L125-L157)，该分支无法区分服务端状态非零或响应缺少图片，不能据此推断具体账号被限制。设备验证处理范围见 [Windows 登录](icalingua.md#windows-本机密码登录)。没有使用真实账号登录，不能保证服务端接受。
 
 **1.7.0 新增独立的 Icalingua++ 协议。** [OICQ 1.26.34 的公开实现](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L601-L616) 包含 `addFriend(group_id, user_id, comment)` 和 `addGroup(group_id, comment)`，对应[群友申请](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/core/troop.js#L461-L486)和[入群申请](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/core/troop.js#L256-L276)。[上游类型声明](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1839-L1842) 对加群标注了风控。财宝仅为本机经核验的 Icalingua++ 进程开放这两项操作。预检不发申请，协议受理仍需 QQ 联系人或群名单核验。详见[范围与测试边界](icalingua.md)。
 

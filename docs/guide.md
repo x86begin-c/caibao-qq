@@ -22,9 +22,11 @@
 
 ## 个人 QQ 扫码登录
 
-### Icalingua++ 扫码
+### Icalingua++ 登录
 
-Windows 运行包双击 **启动财宝-Icalingua++.cmd**，Linux 在通用版目录运行 `sh start.sh`。管理员进入 **QQ 账号管理 → Icalingua++ 扫码**。新账号填一次本人 QQ 号，用同一个 QQ 扫描并确认。自动登录失效时从原账号卡片重新扫码。无需填写协议令牌、地址或 QQ 密码。详见[登录、迁移和协议限制](icalingua.md)。
+Windows 运行包双击 **启动财宝-Icalingua++.cmd**，Linux 在通用版目录运行 `sh start.sh`。管理员进入 **QQ 账号管理 → Icalingua++ 登录**。新账号填一次本人 QQ 号，用同一个 QQ 扫描并确认。自动登录失效时从原账号卡片重新扫码。无需填写协议令牌、地址或 QQ 密码。详见[登录、迁移和协议限制](icalingua.md)。
+
+Windows 本机也可选 **账号密码**，填写本人 QQ 号后，点 **打开本机密码窗口**。密码仅在本机弹出的财宝窗口中输入。出现 `ICA-NO-IMAGE` 时可以直接点 **用账号密码登录**。如果出现设备验证，按本人手机 QQ 的提示处理。[安全边界与验证步骤](icalingua.md#windows-本机密码登录)
 
 ### Windows 本机扫码版
 

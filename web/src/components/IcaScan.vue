@@ -1,162 +1,77 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   CircleAlert,
   CircleCheck,
+  KeyRound,
   LoaderCircle,
+  Monitor,
   QrCode,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
-  UsersRound,
 } from 'lucide-vue-next'
-import { api, choose, loadAccounts, state, type Row } from '../state'
+import { type Row } from '../state'
 import IcaCheck from './IcaCheck.vue'
+import { useIcaLogin } from './icaLogin'
 
 const emit = defineEmits<{ napcat: [account?: Row, expected?: string] }>()
-
-type Phase = 'form' | 'preparing' | 'qr' | 'connected' | 'failed'
-const visible = ref(false),
-  phase = ref<Phase>('form'),
-  qq = ref(''),
-  locked = ref(false)
-const image = ref(''),
-  remaining = ref(0),
-  error = ref(''),
-  adopted = ref(false)
-const reason = ref(''),
-  direct = ref(false),
-  windowsSetup = ref(false)
-const canSwitch = computed(
-  () => !account.value?.online && !['verify', 'mismatch', 'expired'].includes(reason.value),
-)
-const account = computed(() => state.accounts.find((a) => a.qq === qq.value))
-const replace = computed(() => Boolean(account.value && account.value.protocol !== 'icalingua'))
-const valid = computed(() => /^[1-9]\d{4,9}$/.test(qq.value) && Number(qq.value) <= 4294967295)
-let release: Promise<unknown> = Promise.resolve()
-let scan = '',
-  generation = 0,
-  timer = 0
-function cancel(token: string) {
-  if (token) release = api('/icalingua/cancel', 'POST', { scan: token }, true).catch(() => {})
-}
-function clear() {
-  ++generation
-  clearTimeout(timer)
-  cancel(scan)
-  scan = image.value = error.value = ''
-  remaining.value = 0
-}
-function close() {
-  clear()
-  visible.value = false
-}
-let handoff = false
-function napcat() {
-  handoff = true
-  close()
-}
-async function afterClose() {
-  if (!handoff) return
-  handoff = false
-  const current = generation
-  await release
-  if (current === generation) emit('napcat', account.value, valid.value ? qq.value : '')
-}
-function open(a?: Row) {
-  handoff = false
-  clear()
-  reason.value = ''
-  direct.value = windowsSetup.value = false
-  locked.value = !!a
-  qq.value = a?.qq || ''
-  adopted.value = false
-  phase.value = 'form'
-  visible.value = true
-  if (a?.protocol === 'icalingua' && !a.online && a.enabled) void begin(true)
-}
+const {
+  visible,
+  phase,
+  method,
+  localPassword,
+  qq,
+  locked,
+  adopted,
+  image,
+  remaining,
+  error,
+  reason,
+  direct,
+  windowsSetup,
+  account,
+  replace,
+  valid,
+  allowed,
+  guarded,
+  canSwitch,
+  offerPassword,
+  close,
+  napcat,
+  afterClose,
+  form,
+  open,
+  begin,
+  imageFailed,
+  continueDevice,
+} = useIcaLogin((a, expected) => emit('napcat', a, expected))
 defineExpose({ open })
-onBeforeUnmount(clear)
-async function begin(fresh = false) {
-  if (!valid.value || account.value?.online || (replace.value && !adopted.value)) return
-  clear()
-  const current = generation
-  phase.value = 'preparing'
-  reason.value = ''
-  direct.value = false
-  try {
-    await release
-    if (current !== generation) return
-    const result = await api(
-      '/icalingua/start',
-      'POST',
-      { qq: qq.value, replace: replace.value, fresh },
-      true,
-    )
-    if (current !== generation) return cancel(result.scan)
-    windowsSetup.value = !!result.windows_setup
-    scan = result.scan
-    await poll(current)
-  } catch (e: any) {
-    fail(current, e.message)
-  }
-}
-function imageFailed() {
-  if (!visible.value || phase.value !== 'qr' || !image.value) return
-  reason.value = 'image_invalid'
-  fail(generation, '二维码图片无法显示，请重新获取或使用 NapCat。')
-}
-function fail(current: number, message: string) {
-  if (current !== generation) return
-  clear()
-  phase.value = 'failed'
-  error.value = message
-}
-async function poll(current: number) {
-  try {
-    const value = await api('/icalingua/status?scan=' + encodeURIComponent(scan), 'GET', undefined, true)
-    if (current !== generation) return
-    if (value.qq !== qq.value) return fail(current, '账号校验失败，请重新扫码。')
-    direct.value = value.route === 'default'
-    if (value.phase === 'failed') {
-      reason.value = value.reason || ''
-      return fail(current, value.error)
-    }
-    phase.value = value.phase
-    image.value = value.image || ''
-    remaining.value = value.remaining || 0
-    if (value.phase === 'connected') {
-      clearTimeout(timer)
-      await loadAccounts()
-      if (current === generation && state.accounts.some((a) => a.id === value.account))
-        choose(value.account)
-      return
-    }
-    timer = window.setTimeout(() => poll(current), 1200)
-  } catch (e: any) {
-    fail(current, e.message)
-  }
-}
 </script>
+
 <template>
   <el-dialog
     :model-value="visible"
     width="458px"
     class="ica-scan"
     append-to-body
-    title="Icalingua++ 扫码登录"
+    title="Icalingua++ 登录"
+    align-center
     :close-on-click-modal="false"
     destroy-on-close
     @close="visible && close()"
     @closed="afterClose"
   >
-    <form v-if="phase === 'form'" class="stack" @submit.prevent="begin()">
-      <section class="ica-feature">
-        <UsersRound :size="21" />
-        <div>
-          <b>添加群友 · 申请入群</b>
-          <p>使用个人 QQ。支持批量选择、逐条提交和名单核验。</p>
-        </div>
-      </section>
+    <form v-if="phase === 'form'" class="stack" @submit.prevent="begin(method)">
+      <div v-if="localPassword" role="group" aria-label="登录方式" class="ica-modes">
+        <button type="button" :aria-pressed="method === 'qr'" @click="form('qr')">
+          <QrCode :size="16" />
+          手机扫码
+        </button>
+        <button type="button" :aria-pressed="method === 'password'" @click="form('password')">
+          <KeyRound :size="16" />
+          账号密码
+        </button>
+      </div>
       <div>
         <label class="field" for="ica-account">要登录的 QQ 号</label>
         <el-input
@@ -171,22 +86,30 @@ async function poll(current: number) {
           @input="adopted = false"
         />
         <p v-if="qq && !valid" class="danger">请填写有效的 QQ 号（10000 至 4294967295）。</p>
-        <p class="sub" v-else>首次填一次号码，用于核对扫码身份。无需密码和令牌。</p>
+        <p class="sub" v-else-if="method === 'qr'">用这个号码的手机 QQ 扫码确认，无需密码和令牌。</p>
       </div>
       <p v-if="account?.online" class="note amber">该账号已在线。请先在账号卡片上停止接入。</p>
       <div v-else-if="replace" class="note amber">
         <p>请先退出原协议端的 QQ。新连接通过核验后将停用旧令牌，保留原账号的资料和任务。</p>
         <el-checkbox v-model="adopted">确认切换协议并启用该账号</el-checkbox>
       </div>
-      <p class="sub">第三方协议，QQ 可能要求设备验证或限制申请。登录状态保存在运行财宝的设备上。</p>
+      <section class="ica-feature" v-if="method === 'password'">
+        <ShieldCheck :size="20" />
+        <div>
+          <b>仅在本机 Windows 窗口输入</b>
+          <p>核对 QQ 号后，在「财宝 · Icalingua++ 本机登录」窗口填写 QQ 密码。网页不接收密码。</p>
+        </div>
+      </section>
+      <p class="sub">第三方组件会在运行财宝的设备上保存登录状态。QQ 可能要求本人验证。</p>
+      <p v-if="error" role="status" class="sub">{{ error }}</p>
       <el-button
         size="large"
         native-type="submit"
         type="primary"
-        :icon="QrCode"
-        :disabled="!valid || !!account?.online || (replace && !adopted)"
+        :icon="method === 'password' ? Monitor : QrCode"
+        :disabled="!allowed"
       >
-        获取登录二维码
+        {{ method === 'password' ? '打开本机密码窗口' : '获取登录二维码' }}
       </el-button>
       <button v-if="!account?.online" type="button" class="alternate" @click="napcat">
         改用 NapCat 扫码登录
@@ -198,26 +121,66 @@ async function poll(current: number) {
         <div>
           <h3>
             {{
-              reason === 'verify'
-                ? '需要在 QQ 内验证'
+              guarded
+                ? '请在官方 QQ 中处理'
                 : reason === 'expired'
                   ? '本次扫码已结束'
-                  : '暂时无法登录'
+                  : reason === 'no_image'
+                    ? '这次没能获取二维码'
+                    : reason === 'credentials'
+                      ? '请核对账号和密码'
+                      : '暂时无法登录'
             }}
           </h3>
           <p role="alert">{{ error }}</p>
           <p v-if="direct">已自动改用 QQ 默认地址尝试一次。</p>
         </div>
       </div>
-      <IcaCheck :reason="reason" :direct="direct" />
-      <div v-if="canSwitch" class="alternative">
+      <div v-if="offerPassword" class="password-option">
+        <KeyRound :size="19" />
+        <div>
+          <h4>使用同一 QQ 号登录</h4>
+          <p>在 Windows 本机窗口输入密码，继续使用 Icalingua++。网页不接收密码。</p>
+        </div>
+        <el-button type="primary" @click="begin('password')">用账号密码登录</el-button>
+      </div>
+      <IcaCheck
+        v-if="!guarded && !['credentials', 'update', 'window'].includes(reason)"
+        :reason="reason"
+        :direct="direct"
+        :password="method === 'password'"
+      />
+      <p class="switch-note" v-if="offerPassword">改用 NapCat 时，加好友和申请入群需在 QQ 内提交。</p>
+      <div v-else-if="canSwitch" class="alternative">
         <h4>使用 NapCat 登录个人 QQ</h4>
         <p v-if="windowsSetup">财宝会在本机准备组件并自动配对。首次使用请在 Windows 窗口确认来源。</p>
         <p>主动加好友和申请入群需在 QQ 内提交。已有账号切换前会再次确认。</p>
       </div>
     </section>
     <div v-else class="ica-center" aria-live="polite">
-      <template v-if="phase === 'preparing'">
+      <template v-if="phase === 'prompt'">
+        <span class="screen-icon"><Monitor :size="29" /></span>
+        <h3>请在 Windows 窗口输入 QQ 密码</h3>
+        <p>核对 QQ {{ qq }} 后，点击窗口里的「登录 QQ」。</p>
+        <p>按 Alt + Tab 可切换至「财宝 · Icalingua++ 本机登录」。窗口会在 2 分钟后自动关闭。</p>
+      </template>
+      <template v-else-if="phase === 'authenticating'">
+        <LoaderCircle class="spin" :size="32" />
+        <h3>等待 QQ 确认登录</h3>
+        <p>正在核对个人账号 {{ qq }} 的登录状态…</p>
+      </template>
+      <template v-else-if="phase === 'device'">
+        <div class="row">
+          <ShieldCheck :size="18" />
+          <b>QQ 需要验证这台电脑</b>
+        </div>
+        <div class="ica-code">
+          <img :src="image" alt="QQ 设备验证二维码" draggable="false" @error="imageFailed" />
+        </div>
+        <p>请用手机 QQ {{ qq }} 扫码，核对设备后完成验证。</p>
+        <p>剩余 {{ remaining }} 秒 · 请勿转发验证二维码</p>
+      </template>
+      <template v-else-if="phase === 'preparing'">
         <LoaderCircle class="spin" :size="32" />
         <h3>正在连接个人 QQ</h3>
         <p v-if="direct">首次连接未成功，正在尝试 QQ 默认地址…</p>
@@ -244,23 +207,92 @@ async function poll(current: number) {
     <template #footer v-if="phase !== 'form'">
       <div class="actions end" :class="{ 'failure-actions': phase === 'failed' }">
         <template v-if="phase === 'failed'">
-          <el-button v-if="!locked && reason === 'mismatch'" @click="phase = 'form'">
-            修改 QQ 号
-          </el-button>
-          <el-button :type="canSwitch ? 'default' : 'primary'" :icon="RefreshCw" @click="begin(true)">
-            重新接入
-          </el-button>
-          <el-button v-if="canSwitch" type="primary" :icon="QrCode" @click="napcat">
-            用 NapCat 扫码
+          <el-button v-if="guarded" type="primary" @click="close">知道了</el-button>
+          <template v-else>
+            <el-button v-if="method === 'password' || reason === 'mismatch'" @click="form(method)">
+              返回登录
+            </el-button>
+            <el-button
+              v-else
+              :type="canSwitch ? 'default' : 'primary'"
+              :icon="RefreshCw"
+              @click="begin('qr', true)"
+            >
+              重新取码
+            </el-button>
+            <el-button
+              v-if="canSwitch"
+              :type="offerPassword ? 'default' : 'primary'"
+              :icon="QrCode"
+              @click="napcat"
+            >
+              用 NapCat 扫码
+            </el-button>
+          </template>
+        </template>
+        <template v-else-if="phase !== 'connected'">
+          <el-button @click="close">取消</el-button>
+          <el-button v-if="phase === 'device'" type="primary" @click="continueDevice">
+            已验证，继续登录
           </el-button>
         </template>
-        <el-button v-else-if="phase !== 'connected'" @click="close">取消</el-button>
         <el-button v-else-if="phase === 'connected'" type="primary" @click="close">完成</el-button>
       </div>
     </template>
   </el-dialog>
 </template>
 <style scoped>
+.ica-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.ica-modes button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 0;
+  color: var(--muted);
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-weight: 600;
+}
+.ica-modes button[aria-pressed='true'] {
+  box-shadow: 0 1px 5px #14204416;
+  color: var(--accent);
+  background: var(--el-bg-color);
+}
+.password-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  padding: 17px;
+  background: var(--pale);
+  border: 1px solid color-mix(in srgb, var(--accent) 17%, transparent);
+  color: var(--accent);
+  border-radius: 14px;
+}
+.password-option .el-button {
+  grid-column: 1/-1;
+}
+.screen-icon {
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: var(--pale);
+  border-radius: 18px;
+  margin-bottom: 10px;
+}
 .ica-failed {
   display: grid;
   gap: 18px;
@@ -282,6 +314,10 @@ async function poll(current: number) {
   line-height: 1.65;
   font-size: 13px;
   color: var(--muted);
+}
+.ica-failed .switch-note {
+  margin: 0;
+  font-size: 12px;
 }
 .failure-head {
   display: flex;
@@ -367,10 +403,10 @@ async function poll(current: number) {
   margin: 10px 0;
 }
 .ica-code img {
+  image-rendering: pixelated;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  image-rendering: pixelated;
 }
 .spin {
   color: var(--accent);

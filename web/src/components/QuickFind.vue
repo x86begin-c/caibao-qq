@@ -60,10 +60,10 @@ const actions = computed(() => {
         words: '个人 QQ 扫码登录 二维码',
       },
       {
-        label: '扫码登录 · Icalingua++',
+        label: '个人 QQ 登录 · Icalingua++',
         path: '/accounts?new=icalingua',
         icon: QrCode,
-        words: '个人 QQ 扫码登录 二维码',
+        words: '个人 QQ 扫码登录 二维码 账号密码 本机登录',
       },
     )
   if (state.aid) {

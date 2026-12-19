@@ -128,7 +128,13 @@ def bridge_runtime(cache: Path, dest: Path, source: zipfile.ZipFile):
 
     bridge = dest.parent / "bridge"
     bridge.mkdir()
-    for name in ("package.json", "package-lock.json", "worker.cjs", "protocol.cjs"):
+    for name in (
+        "package.json",
+        "package-lock.json",
+        "worker.cjs",
+        "protocol.cjs",
+        "windows-login.cjs",
+    ):
         (bridge / name).write_bytes(source.read(NAME + "/bridge/" + name))
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if not npm:

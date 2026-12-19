@@ -4,6 +4,7 @@ const net = require('node:net')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const readline = require('node:readline')
+const { prompt, deviceImage } = require('./windows-login.cjs')
 const { dispatch, failure, normalize, valid, sdkName, sdkVersion } = require('./protocol.cjs')
 
 // Only closed diagnostics leave the process. In particular never forward a
@@ -32,6 +33,11 @@ function cause(value) {
 
 function diagnosis(e, hint = '') {
   const s = String(e?.message || '')
+  // Public SDK error codes (lib/ntlogin/index.js). Never expose the raw text.
+  if (e?.code === 140022013) return 'credentials'
+  if (e?.code === 140022004) return 'update'
+  if ([140022005, 140022007, 150022021, 150022030, 237].includes(e?.code)) return 'protected'
+  if ([140022008, 140022010, 140022011].includes(e?.code)) return 'verify'
   if (/不符|不一致/.test(s)) return 'mismatch'
   if (/验证|保护|设备锁/.test(s)) return 'verify'
   if (/过期|失效|扫码设备取消|二维码超时/.test(s)) return 'expired'
@@ -44,7 +50,9 @@ function diagnosis(e, hint = '') {
   return 'login_error'
 }
 
-function attach(bot, write, onQr = () => {}) {
+function attach(bot, write, onQr = () => {}, askPassword = null) {
+  const promptControl = new AbortController()
+  let step = 'new'
   let timer,
     ended = false,
     online = false,
@@ -71,13 +79,43 @@ function attach(bot, write, onQr = () => {}) {
     clearInterval(timer)
     timer = undefined
   }
+  function releasePassword() {
+    if (!askPassword) return
+    promptControl.abort()
+    if (Buffer.isBuffer(bot.password_md5)) {
+      bot.password_md5.fill(0)
+      bot.password_md5 = undefined
+    }
+  }
   function fail(reason) {
     if (ended) return
     ended = true
+    releasePassword()
     stopPolling()
     write({ kind: 'error', reason, ...(usedDefault ? { usedDefault: true } : {}) })
   }
+  async function localLogin() {
+    if (step !== 'new' || ended) return
+    step = 'prompt'
+    let digest
+    try {
+      digest = await askPassword(promptControl.signal)
+      if (ended) return
+      if (digest === null) return fail('cancelled')
+      if (!Buffer.isBuffer(digest) || digest.length !== 16) return fail('window')
+      step = 'submitted'
+      write({ kind: 'authenticating' })
+      // Client.login makes a synchronous copy before connecting.
+      bot.login(digest)
+    } catch (error) {
+      fail(step === 'prompt' ? 'window' : cause(error) || 'login_error')
+    } finally {
+      if (Buffer.isBuffer(digest)) digest.fill(0)
+    }
+  }
   function login() {
+    if (ended || online) return
+    if (askPassword) return localLogin()
     try {
       bot.login()
     } catch (error) {
@@ -92,6 +130,7 @@ function attach(bot, write, onQr = () => {}) {
       return fail(cause(error) || 'storage')
     }
     if (ended || online) return
+    if (askPassword) return fail('login_error')
     if (
       !Buffer.isBuffer(image) ||
       image.length > 256 * 1024 ||
@@ -111,18 +150,32 @@ function attach(bot, write, onQr = () => {}) {
   bot.on('system.offline.network', () =>
     fail(online ? 'offline' : ['dns', 'network_timeout'].includes(hint) ? hint : 'network'),
   )
-  for (const method of ['slider', 'auth', 'device'])
-    bot.on('system.login.' + method, () => fail('verify'))
+  bot.on('system.login.slider', () => fail(askPassword ? 'slider' : 'verify'))
+  bot.on('system.login.auth', () => fail('verify'))
+  bot.on('system.login.device', (event) => {
+    if (ended || online) return
+    if (!askPassword || step !== 'submitted') return fail('verify')
+    try {
+      const png = deviceImage(event?.url)
+      if (!png) return fail('verify')
+      step = 'device'
+      write({ kind: 'device', png: png.toString('base64') })
+    } catch {
+      fail('verify')
+    }
+  })
   bot.on('system.offline', () => fail('offline'))
   bot.on('system.online', () => {
     stopPolling()
     if (ended || online) return
+    if (askPassword && !['submitted', 'continued'].includes(step)) return fail('verify')
     const info = bot.getLoginInfo().data
     const v = bot.getVersionInfo().data
     if (info?.user_id !== bot.uin || !bot.isOnline()) return fail('mismatch')
     if (v?.app_name !== sdkName || v.app_version !== sdkVersion || v.protocol_version !== 'v11')
       return fail('version')
     online = true
+    releasePassword()
     write({
       kind: 'online',
       qq: String(info.user_id),
@@ -140,8 +193,20 @@ function attach(bot, write, onQr = () => {}) {
     })
   return {
     login,
+    continueDevice() {
+      // Same in-memory client as Icalingua++ reLoginAfterNtVerify. Never
+      // handle a second challenge, repeat a password or assume success.
+      if (step !== 'device' || ended || online || !askPassword) return
+      step = 'continued'
+      try {
+        bot.login()
+      } catch (error) {
+        fail(cause(error) || 'login_error')
+      }
+    },
     stop() {
       ended = true
+      releasePassword()
       stopPolling()
       bot.terminate()
     },
@@ -232,7 +297,9 @@ function main() {
   function clearQr() {
     fs.rmSync(path.join(folder, String(uin), 'qrcode.png'), { force: true })
   }
-  const client = attach(bot, write, clearQr)
+  const askPassword =
+    process.argv[3] === '--windows-login' ? (signal) => prompt(uin, process.argv[4], signal) : null
+  const client = attach(bot, write, clearQr, askPassword)
   const lines = readline.createInterface({ input: process.stdin, terminal: false, crlfDelay: Infinity })
   function finish() {
     try {
@@ -251,6 +318,7 @@ function main() {
       return finish()
     }
     if (packet?.kind === 'stop') return finish()
+    if (packet?.kind === 'continue_device') client.continueDevice()
     if (packet?.kind === 'call') void client.request(packet)
   })
   lines.on('close', finish)
@@ -269,6 +337,9 @@ function check() {
 if (require.main === module) {
   if (process.argv[2] === '--check') {
     check()
+    require('qrcode-terminal/vendor/QRCode')
+    require('qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel')
+    require('pngjs')
     console.log('Node.js ' + process.version + ' / Icalingua++ OICQ ' + sdkVersion + ' OK')
   } else main()
 }

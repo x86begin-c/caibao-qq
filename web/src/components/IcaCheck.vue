@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { Check, Clipboard, LoaderCircle, Stethoscope, TriangleAlert } from 'lucide-vue-next'
 import { api, copy } from '../state'
 
-const props = defineProps<{ reason: string; direct: boolean }>()
+const props = defineProps<{ reason: string; direct: boolean; password: boolean }>()
 const busy = ref(false)
 const failure = ref('')
 const fields = { sdk: '协议组件', storage: '目录读写', network: 'QQ 默认地址' } as const
@@ -28,7 +28,7 @@ const code = computed(
 const summary = computed(() =>
   [
     code.value,
-    props.direct ? '默认连接已重试' : '自动连接',
+    props.password ? '本机密码登录' : props.direct ? '默认连接已重试' : '自动连接',
     ...checks.value.map((row) => row.name + ' ' + labels[row.code]),
   ].join(' · '),
 )
@@ -40,7 +40,9 @@ const suggestion = computed(() => {
   if (network?.code === 'dns') return '请在运行财宝的设备上检查 DNS 连接。'
   if (network?.code !== 'ok')
     return '默认地址暂时连不上。请检查启动财宝的设备能否联网，自动选择的登录地址可能不同。'
-  return '本机检查通过。QQ 是否下发二维码仍取决于实际登录响应。'
+  return props.password
+    ? '本机检查通过。此检查不验证账号与密码。'
+    : '本机检查通过。QQ 是否下发二维码仍取决于实际登录响应。'
 })
 async function check() {
   busy.value = true

@@ -414,6 +414,7 @@ def check(home):
         "argon2",
         "cryptography.fernet",
         "sqlite3",
+        "scripts.windows_login",
     ):
         importlib.import_module(library)
     ZoneInfo("Asia/Shanghai")

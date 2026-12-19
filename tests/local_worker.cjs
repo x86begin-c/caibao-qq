@@ -20,14 +20,26 @@ const groups = new Map([[gid, { group_id: gid, group_name: '本地测试群', me
 const bot = Object.assign(new EventEmitter(), {
   uin: id,
   logger: {},
-  login() {
+  login(input) {
+    if (mode.startsWith('local-')) {
+      if (mode === 'local-device' && input)
+        return this.emit('system.login.device', {
+          url: 'https://ti.qq.com/safe/verify?test=private&is_nt=1',
+          phone: 'private',
+        })
+      if (mode === 'local-error')
+        return this.emit('system.login.error', { code: 140022013, message: 'private' })
+      if (mode === 'local-verify') return this.emit('system.login.slider', { url: 'private' })
+      if (mode === 'local-network') return this.emit('system.offline.network')
+      return this.emit('system.online')
+    }
     if (mode === 'silent') return
-    if (mode === 'diagnose')
+    if (mode === 'diagnose' || mode === 'diagnose-ok')
       return output({
         kind: 'diagnostic',
         sdk: 'ok',
         storage: 'ok',
-        network: 'dns',
+        network: mode === 'diagnose' ? 'dns' : 'ok',
         private: 'never show',
       })
     if (mode === 'malicious')
@@ -65,7 +77,8 @@ const bot = Object.assign(new EventEmitter(), {
   },
   isOnline: () => true,
   terminate() {},
-  getLoginInfo: () => ok({ user_id: mode === 'wrong' ? id + 1 : id, nickname: '本地测试' }),
+  getLoginInfo: () =>
+    ok({ user_id: ['wrong', 'local-wrong'].includes(mode) ? id + 1 : id, nickname: '本地测试' }),
   getVersionInfo: () => ok({ app_name: sdkName, app_version: sdkVersion, protocol_version: 'v11' }),
   reloadFriendList: () => ok(),
   reloadGroupList: () => ok(),
@@ -102,11 +115,18 @@ function submit(comment) {
   if (mode === 'reject') return { status: 'failed', retcode: 102, error: { code: 9, message: 'secret' } }
   return ok()
 }
-const client = attach(bot, output)
+async function localPrompt() {
+  if (mode === 'local-wait') return new Promise(() => {})
+  if (mode === 'local-cancel') return null
+  if (mode === 'local-window') throw Error('private')
+  return Buffer.alloc(16, 23)
+}
+const client = attach(bot, output, undefined, mode.startsWith('local-') ? localPrompt : null)
 const io = rl.createInterface({ input: process.stdin, terminal: false })
 io.on('line', (s) => {
   const packet = JSON.parse(s)
   if (packet.kind === 'stop') process.exit(0)
+  if (packet.kind === 'continue_device') return client.continueDevice()
   void client.request(packet)
 })
 io.on('close', () => process.exit(0))

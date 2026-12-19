@@ -214,10 +214,10 @@ function openLogin() {
 }
 </script>
 <template>
-  <Heading note="用手机 QQ 扫码登录个人账号，独立管理每个账号的好友规则和发送限额。">
+  <Heading note="接入个人 QQ，独立管理每个账号的好友规则和发送限额。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
     <el-button v-if="isAdmin" :icon="QrCode" type="default" @click="ica?.open()">
-      Icalingua++ 扫码
+      Icalingua++ 登录
     </el-button>
     <el-button
       v-if="isAdmin && state.accounts.length"
@@ -383,7 +383,7 @@ function openLogin() {
       <Info :size="16" />
       <span>
         扫码登录默认使用 NapCat。需要从财宝提交群友或入群申请，可选择 Icalingua++
-        扫码。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
+        登录。切换协议前请先停止接入并退出原设备上的 QQ，同一号码同时只使用一种协议。
       </span>
     </p>
   </div>

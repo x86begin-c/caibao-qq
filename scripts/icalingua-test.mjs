@@ -63,10 +63,11 @@ try {
     }
     await api('/login', { name: 'admin', password: 'local-browser-check', ...(mobile ? {} : { code }) })
     await go(mobile ? '/accounts' : '/')
-    await button('Icalingua++ 扫码').click()
+    await button('Icalingua++ 登录').click()
     const scan = page.locator('.ica-scan:visible')
     await scan.locator('#ica-account').waitFor()
     await shot('login')
+    assert.equal(await button('账号密码', scan).count(), 0)
     await scan.locator('#ica-account').fill('22998877')
     await button('获取登录二维码', scan).click()
     await scan.getByText('ICA-NO-IMAGE').waitFor()
@@ -82,7 +83,7 @@ try {
     }
     await scan.locator('.el-dialog__headerbtn').click()
     await scan.waitFor({ state: 'hidden' })
-    await button('Icalingua++ 扫码').click()
+    await button('Icalingua++ 登录').click()
     await scan.locator('#ica-account').waitFor()
     if (!mobile) {
       await scan.locator('#ica-account').fill('12345678')

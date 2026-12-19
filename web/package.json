@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.8.1",
+  "version": "1.8.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "test:workbench": "node ../scripts/workbench-test.mjs",
     "test:appearance": "node ../scripts/appearance-test.mjs",
     "test:icalingua": "node ../scripts/icalingua-test.mjs",
+    "test:password": "node ../scripts/password-test.mjs",
     "test:requests": "node ../scripts/requests-test.mjs",
     "test:promo": "node ../scripts/promo-test.mjs",
     "test:scan": "node ../scripts/scan-test.mjs",

@@ -31,7 +31,10 @@ pytestmark = pytest.mark.skipif(
 def transport(monkeypatch):
     state = {"mode": "ok", "calls": [], "launches": []}
 
-    async def launch(qq, path, *, direct=False):
+    async def launch(qq, path, *, direct=False, local_password=False):
+        if local_password:
+            assert not direct
+            state["local"] = True
         state["launches"].append((qq, path, direct))
         path.mkdir(parents=True, exist_ok=True)
         proc = await asyncio.create_subprocess_exec(
@@ -456,3 +459,158 @@ def test_diagnose_is_account_free_private_and_cleans_up(admin, transport):
     assert not transport["launches"][1][1].exists()
     admin.cookies.clear()
     assert admin.post("/api/icalingua/diagnose", json={}).status_code == 401
+
+
+CONTINUE = "/api/icalingua/continue-device"
+OPTIONS = "/api/icalingua/options"
+LOCAL = {"qq": QQ, "method": "password"}
+ADDRESS = "127.0.0.1:3845"
+
+
+@pytest.fixture
+def desktop(admin, monkeypatch):
+    monkeypatch.setattr(ic, "desktop_port", lambda: 3845)
+    monkeypatch.setattr(admin._transport, "client", ("127.0.0.1", 45678))
+    admin.headers.update({"host": ADDRESS, "origin": "http://" + ADDRESS})
+    return admin
+
+
+def test_password_mode_unavailable_on_remote_admin_or_unhosted_server(admin, transport):
+    assert ok(admin.get(OPTIONS)) == {"local_password": False}
+    assert admin.post(START, json=LOCAL).status_code == 403
+    admin.cookies.clear()
+    assert admin.get(OPTIONS).status_code == 401
+    assert admin.post(START, json=LOCAL).status_code == 401
+    assert not transport["launches"]
+
+
+def test_local_password_requires_exact_desktop_and_refuses_secret_fields(
+    desktop, transport, monkeypatch
+):
+    c = desktop
+    assert ok(c.get(OPTIONS)) == {"local_password": True}
+    for headers in [
+        {"host": "localhost:3845", "origin": "http://localhost:3845"},
+        {"host": "127.0.0.1:3820", "origin": "http://127.0.0.1:3820"},
+        {"host": "public.test", "origin": "http://public.test"},
+        {"origin": ""},
+        {"origin": "https://public.test"},
+        {"sec-fetch-site": "cross-site"},
+        {"forwarded": "for=127.0.0.1"},
+        {"x-forwarded-host": "proxy.test"},
+        {"x-forwarded-for": "127.0.0.1"},
+    ]:
+        assert c.post(START, json=LOCAL, headers=headers).status_code == 403
+    for field in ("password", "digest", "url", "helper", "otp", "ticket"):
+        response = c.post(START, json={**LOCAL, field: "private-login-secret"})
+        assert response.status_code == 422 and "private-login-secret" not in response.text
+    monkeypatch.setattr(c._transport, "client", ("192.0.2.88", 48775))
+    assert not ok(c.get(OPTIONS))["local_password"]
+    assert c.post(START, json=LOCAL).status_code == 403
+    assert not transport["launches"]
+    with DB() as db:
+        assert all("private-login-secret" not in row.body for row in db.scalars(select(Log)))
+
+
+def test_local_password_explicit_challenge_bound_to_session_and_one_shot(desktop, transport):
+    c = desktop
+    transport.update(mode="local-device")
+    result = ok(c.post(START, json=LOCAL))
+    assert result["phase"] == "prompt"
+    key = {"scan": result["scan"]}
+
+    def current():
+        return ok(c.get(STATUS, params=key))
+
+    eventually(lambda: current()["phase"] == "device")
+    assert transport["local"] and len(transport["launches"]) == 1
+    d = current()
+    assert d["image"].startswith("data:image/png;base64,") and d["remaining"] <= 120
+    assert "private" not in str(d) and "ti.qq.com" not in str(d)
+    assert not ok(c.get("/api/accounts"))
+    assert c.post(START, json=LOCAL).status_code == 409
+    assert c.post(START, json={"qq": QQ}).status_code == 409
+    assert c.post(START, json={**LOCAL, "qq": "22334455"}).status_code == 409
+    assert c.get(STATUS, params=key, headers={"via": "proxy"}).status_code == 403
+    assert c.post(CONTINUE, json=key, headers={"via": "proxy"}).status_code == 403
+    old = c.cookies.get(COOKIE)
+    c.cookies.clear()
+    ok(c.post("/api/login", json={"name": "admin", "password": "a-secure-test-password"}))
+    assert c.get(STATUS, params=key).status_code == 410
+    assert c.post(CONTINUE, json=key).status_code == 410
+    c.cookies.clear()
+    c.cookies.set(COOKIE, old)
+    assert c.post(CONTINUE, json={**key, "code": "private"}).status_code == 422
+    ok(c.post(CONTINUE, json=key))
+    assert c.post(CONTINUE, json=key).status_code == 409
+    eventually(lambda: current()["phase"] == "connected")
+    assert "image" not in current()
+    account = ok(c.get("/api/accounts"))[0]
+    assert account["qq"] == QQ and account["online"] and account["protocol"] == "icalingua"
+    ok(c.post(CANCEL, json=key))
+    assert QQ in ic.workers
+    assert all(not a.startswith("add_") for a, _ in transport["calls"])
+
+
+@pytest.mark.parametrize(
+    ("mode", "reason"),
+    [
+        ("local-cancel", "cancelled"),
+        ("local-window", "window"),
+        ("local-error", "credentials"),
+        ("local-network", "network"),
+        ("local-verify", "slider"),
+        ("local-wrong", "mismatch"),
+    ],
+)
+def test_password_failures_never_replayed_or_accepted(desktop, transport, mode, reason):
+    transport.update(mode=mode)
+    result = login(desktop, "failed", method="password")
+    assert result["reason"] == reason and "image" not in result
+    assert "private" not in str(result)
+    assert result["route"] == "auto" and len(transport["launches"]) == 1
+    eventually(lambda: QQ not in ic.workers)
+    assert not transport["launches"][0][1].exists()
+    assert not ok(desktop.get("/api/accounts"))
+    with DB() as db:
+        assert all("private" not in row.body for row in db.scalars(select(Log)))
+
+
+@pytest.mark.parametrize("cause", ["cancel", "logout", "abandoned"])
+def test_unattended_password_dialog_reaped(desktop, transport, cause):
+    transport.update(mode="local-wait")
+    key = {"scan": ok(desktop.post(START, json=LOCAL))["scan"]}
+    worker = ic.scans[key["scan"]]
+    eventually(lambda: worker.proc is not None)
+    assert desktop.post(CONTINUE, json=key).status_code == 409
+    if cause == "cancel":
+        ok(desktop.post(CANCEL, json=key))
+    elif cause == "logout":
+        ok(desktop.post("/api/logout", json={}))
+    else:
+        worker.last_seen -= 31
+        assert desktop.get(STATUS, params=key).status_code == 410
+    desktop.portal.call(ic.expire)
+    assert not worker.directory.exists() and worker.proc.returncode is not None
+    assert not ic.workers and not ic.scans
+
+
+def test_password_login_stages_new_profile_and_preserves_old_binding_on_error(desktop, transport):
+    c = desktop
+    aid = login(c)
+    old = ic.workers[QQ].directory
+    ok(c.post(f"/api/accounts/{aid}/connection/stop"))
+    transport.update(mode="local-error")
+    assert login(c, "failed", method="password")["reason"] == "credentials"
+    eventually(lambda: QQ not in ic.workers)
+    assert transport["launches"][-1][1] != old and old.exists()
+    with DB() as db:
+        assert db.get(IcalinguaBinding, aid).profile == old.name
+    transport.update(mode="local-success")
+    assert login(c, method="password") == aid
+    assert ic.workers[QQ].directory != old and not old.exists()
+    ok(c.post(f"/api/accounts/{aid}/connection/stop"))
+    transport.update(mode="resume", local=False)
+    ok(c.post(f"/api/accounts/{aid}/connection/start"))
+    eventually(lambda: ok(c.get("/api/accounts"))[0]["online"])
+    assert not transport["local"]

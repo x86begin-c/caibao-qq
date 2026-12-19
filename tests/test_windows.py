@@ -425,3 +425,21 @@ def test_windows_first_launch_goes_directly_to_personal_qr_only_when_ready(
     assert desk.launch_route(False) == "#/accounts?new=1"
     create(admin)
     assert desk.launch_route(False) == ""
+
+
+def test_local_login_template_only_displays_valid_account_and_masked_edit():
+    import struct
+
+    from scripts import windows_login as login
+
+    layout = login.template("4294967295")
+    assert "个人 QQ  ·  4294967295".encode("utf-16-le") in layout
+    assert "财宝 · Icalingua++ 本机登录".encode("utf-16-le") in layout
+    # One edit control, ES_PASSWORD is required. No default value.
+    field = struct.pack("<HHHH", login.SECRET, 0xFFFF, 0x81, 0)
+    assert layout.count(field) == 1
+    offset = layout.index(field) - 16
+    assert offset % 4 == 0 and struct.unpack_from("<I", layout, offset)[0] & 0x20
+    for invalid in ["0", "9999", "12345\n", "12345\0", "012345", "4294967296", "not a number"]:
+        with pytest.raises(ValueError):
+            login.template(invalid)

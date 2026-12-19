@@ -1,4 +1,4 @@
-"""Per-account Icalingua++ workers with private pipes and session-bound QR images."""
+"""Per-account Icalingua++ workers with session-bound QR and native Windows login."""
 
 import asyncio
 import base64
@@ -10,7 +10,9 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 from contextlib import suppress
+from typing import Literal
 
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, Request
@@ -41,7 +43,8 @@ BRIDGE = ROOT / "bridge"
 STORAGE = DATA / "icalingua"
 workers = {}
 scans = {}
-EXPIRED = "本次扫码已结束，请重新打开 Icalingua++ 登录。"
+EXPIRED = "本次登录已结束，请重新打开 Icalingua++ 登录。"
+LOCAL_ONLY = "账号密码仅限在运行财宝的 Windows 电脑上使用。请从启动窗口打开本机后台。"
 ISSUES = {
     "mismatch": "扫码账号与填写的 QQ 不一致，请切换手机 QQ 后重试。",
     "expired": "扫码已取消或二维码过期，请重新获取。",
@@ -50,7 +53,13 @@ ISSUES = {
     "network_timeout": "连接 QQ 后未在规定时间内收到响应，请检查网络后再试。",
     "storage": "无法读写登录文件。请检查数据目录权限、路径长度和安全软件的拦截记录。",
     "disk_full": "保存登录文件的磁盘空间不足。请释放空间后重试，保留财宝数据目录。",
-    "no_image": "QQ 的响应中没有可用的二维码。可改用 NapCat 扫码，稍后再试 Icalingua++。",
+    "no_image": "QQ 未返回可用图片。可以选择其他方式登录。",
+    "credentials": "QQ 提示账号或密码有误。请核对自己的 QQ 号和密码，财宝不会自动重试。",
+    "protected": "QQ 限制了本次登录。请停止尝试，在官方 QQ 内查看账号安全提示。",
+    "update": "QQ 要求更新登录组件。请使用受支持的新版组件或官方 QQ。",
+    "slider": "QQ 要求滑块验证，当前组件无法在财宝内完成。请在官方 QQ 查看登录提示。",
+    "cancelled": "本机密码窗口已取消或超时，未提交密码。",
+    "window": "无法打开本机密码窗口。请确认正在 Windows 桌面运行完整解压包。",
     "image_invalid": "收到的二维码图片无法显示。请核对随包组件，或改用 NapCat。",
     "qr_error": "Icalingua++ 未能读取二维码。请先检查登录环境，或改用 NapCat 扫码。",
     "protocol": "Icalingua++ 未通过协议校验。请更新组件或改用 NapCat，不要向陌生服务提供登录资料。",
@@ -82,10 +91,39 @@ class Start(Form):
     qq: QQ
     replace: bool = False
     fresh: bool = False
+    method: Literal["qr", "password"] = "qr"
 
 
 class ScanKey(Form):
     scan: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
+
+
+def desktop_port():
+    return hosted.desktop.port if os.name == "nt" and hosted.desktop else None
+
+
+def local_request(req: Request):
+    """The native launcher binds IPv4 loopback with proxy headers disabled."""
+    port = desktop_port()
+    address = f"127.0.0.1:{port}"
+    return bool(
+        port
+        and req.client
+        and req.client.host == "127.0.0.1"
+        and req.url.scheme == "http"
+        and req.headers.get("host") == address
+        and (req.method == "GET" or req.headers.get("origin") == f"http://{address}")
+        and req.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+        and not any(
+            key in {"forwarded", "via", "x-real-ip"} or key.startswith("x-forwarded-")
+            for key in req.headers
+        )
+    )
+
+
+@router.get("/options")
+async def options(req: Request):
+    return {"local_password": local_request(req)}
 
 
 def runtime():
@@ -109,7 +147,9 @@ def profile_path(identifier):
     return path
 
 
-async def launch(qq, path, *, direct=False):
+async def launch(qq, path, *, direct=False, local_password=False):
+    if local_password and (not desktop_port() or direct):
+        raise Problem(LOCAL_ONLY)
     exe = runtime()
     try:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -128,6 +168,7 @@ async def launch(qq, path, *, direct=False):
         str(BRIDGE / "worker.cjs"),
         qq,
         *(["--default-server"] if direct else []),
+        *(["--windows-login", sys.executable] if local_password else []),
         cwd=path,
         env=env,
         stdin=subprocess.PIPE,
@@ -203,15 +244,20 @@ class LocalPeer(onebot.Peer):
 
 
 class Worker:
-    def __init__(self, qq, owner, actor, a, binding, fresh=False):
+    def __init__(self, qq, owner, actor, a, binding, fresh=False, *, local_password=False):
         self.qq, self.owner, self.actor = qq, owner, actor
         self.existing = (a.id, digest(a.token), a.enabled) if a else None
         self.old = binding.profile if binding else ""
-        self.profile = self.old if self.old and not fresh else secrets.token_hex(16)
+        self.local_password = local_password
+        self.last_seen = now()
+        # An explicit password login must not silently use a saved token.
+        self.profile = (
+            self.old if self.old and not (fresh or local_password) else secrets.token_hex(16)
+        )
         self.directory = profile_path(self.profile)
         self.token = secrets.token_urlsafe(24)
-        self.expires = now() + 180
-        self.phase = "preparing"
+        self.expires = now() + (300 if local_password else 180)
+        self.phase = "prompt" if local_password else "preparing"
         self.image = self.error = self.reason = ""
         self.direct = False
         self.peer = self.proc = self.task = None
@@ -226,7 +272,7 @@ class Worker:
             "route": "default" if self.direct else "auto",
             "windows_setup": bool(hosted.desktop and hosted.desktop.setup),
         }
-        if self.phase == "qr":
+        if self.phase in {"qr", "device"}:
             data.update(image=self.image, remaining=max(0, self.expires - now()))
         if self.phase == "connected":
             data.update(account=self.peer.aid)
@@ -235,6 +281,8 @@ class Worker:
     def owner_valid(self, db):
         if not self.owner:
             return True
+        if self.local_password and not self.peer and now() - self.last_seen > 30:
+            return False
         return (
             self.expires > now()
             and db.scalar(
@@ -353,20 +401,41 @@ class Worker:
             raise LoginIssue(packet.get("reason"), packet.get("usedDefault") is True)
         return packet
 
+    async def continue_device(self):
+        require(
+            self.local_password and self.phase == "device" and not self.closing,
+            "未等待设备验证，或已继续登录。",
+            409,
+        )
+        self.phase, self.image = "authenticating", ""
+        self.expires = now() + 35
+        try:
+            self.proc.stdin.write(b'{"kind":"continue_device"}\n')
+            await self.proc.stdin.drain()
+        except (OSError, RuntimeError):
+            await self.stop()
+            raise Problem(ISSUES["offline"]) from None
+
     async def login(self):
         while True:
-            if self.phase == "preparing" and self.owner:
+            if self.phase in {"preparing", "authenticating"} and self.owner:
                 try:
-                    async with asyncio.timeout(FIRST_RESPONSE):
+                    async with asyncio.timeout(30 if self.local_password else FIRST_RESPONSE):
                         packet = await self.read()
                 except TimeoutError:
                     raise LoginIssue("network_timeout") from None
             else:
                 packet = await self.read()
-            if packet.get("kind") == "online":
+            kind = packet.get("kind")
+            if self.local_password and self.phase == "prompt" and kind == "authenticating":
+                self.phase = "authenticating"
+                continue
+            if self.local_password and self.phase != "authenticating":
+                raise LoginIssue("verify")
+            if kind == "online":
                 await self.activate(packet)
                 return
-            if packet.get("kind") != "qr":
+            if kind != ("device" if self.local_password else "qr"):
                 raise Problem(ISSUES["runtime"])
             if not self.owner:
                 raise Problem("登录状态已过期，请在账号管理重新扫码。")
@@ -381,10 +450,14 @@ class Worker:
                 valid = False
             if not valid:
                 raise LoginIssue("image_invalid")
-            self.image, self.phase = "data:image/png;base64," + png, "qr"
+            self.image, self.phase = "data:image/png;base64," + png, kind
             self.expires = min(self.expires, now() + 120)
 
     async def connect(self):
+        if self.local_password:
+            self.proc = await launch(self.qq, self.directory, local_password=True)
+            await self.login()
+            return
         self.proc = await launch(self.qq, self.directory)
         try:
             await self.login()
@@ -415,7 +488,7 @@ class Worker:
     async def run(self):
         tasks = []
         try:
-            async with asyncio.timeout(175 if self.owner else 60):
+            async with asyncio.timeout(295 if self.local_password else (175 if self.owner else 60)):
                 await self.connect()
             tasks = [asyncio.create_task(f()) for f in (self.pump, self.online, self.peer.consume)]
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -535,11 +608,18 @@ async def expire():
 def checked(token, req):
     w = scans.get(token)
     require(w and w.owner == digest(session_token(req)) and w.expires > now(), EXPIRED, 410)
+    if w.local_password:
+        require(local_request(req), LOCAL_ONLY, 403)
+        require(w.peer or now() - w.last_seen <= 30, EXPIRED, 410)
+        w.last_seen = now()
     return w
 
 
 @router.post("/start")
 async def begin(data: Start, req: Request, user=Depends(admin)):
+    local_password = data.method == "password"
+    if local_password:
+        require(local_request(req), LOCAL_ONLY, 403)
     require(10000 <= int(data.qq) <= 0xFFFFFFFF, "Icalingua++ 要求有效的个人 QQ 号。", 422)
     runtime()
     await expire()
@@ -556,9 +636,21 @@ async def begin(data: Start, req: Request, user=Depends(admin)):
             and not current.peer
             and not current.closing
             and not data.fresh
+            and not local_password
+            and not current.local_password
         ):
-            return {"scan": current.token, **current.snapshot()}
+            return {
+                "scan": current.token,
+                "local_password": local_request(req),
+                **current.snapshot(),
+            }
         require(not current, "这个 QQ 正在连接或已登录，请先结束原连接。", 409)
+        if local_password:
+            require(
+                not any(w.local_password and not w.peer for w in workers.values()),
+                "请先结束另一个本机密码登录。",
+                409,
+            )
         require(
             sum(not w.peer for w in workers.values()) < 8, "有多个登录正在进行，请稍后重试。", 429
         )
@@ -573,15 +665,24 @@ async def begin(data: Start, req: Request, user=Depends(admin)):
                 )
                 require(a.enabled or data.replace or binding, "此 QQ 已停止接入，请先启用。", 409)
                 require(binding or data.replace, "请先确认从 NapCat 切换到 Icalingua++。", 409)
-            worker = Worker(data.qq, owner, user.name, a, binding, data.fresh)
+            worker = Worker(
+                data.qq, owner, user.name, a, binding, data.fresh, local_password=local_password
+            )
         start(worker)
         scans[worker.token] = worker
-        return {"scan": worker.token, **worker.snapshot()}
+        return {"scan": worker.token, "local_password": local_request(req), **worker.snapshot()}
 
 
 @router.get("/status")
 async def status(scan: str, req: Request):
     return checked(scan, req).snapshot()
+
+
+@router.post("/continue-device")
+async def continue_device(data: ScanKey, req: Request):
+    worker = checked(data.scan, req)
+    await worker.continue_device()
+    return {"ok": True}
 
 
 @router.post("/cancel")

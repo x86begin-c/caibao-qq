@@ -5,7 +5,7 @@
 <h1 align="center">财宝 QQ 机器人</h1>
 
 <p align="center">
-  <strong>个人 QQ 双协议扫码 · 群友批量添加 · 批量申请入群 · 定时群发 · AI 客服</strong>
+  <strong>个人 QQ 双协议扫码 · Windows 本机密码登录 · 群友批量添加 · 批量申请入群 · 定时群发 · AI 客服</strong>
 </p>
 
 [![AI 会员开通与充值 · www.aizc.club · 查看套餐](docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=caibao)
@@ -15,10 +15,10 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.8.1　Windows 扫码登录**　财宝自动准备 QQ 组件、启动 NapCat 并完成本机配对。首次安装在电脑上确认来源，随后用手机 QQ 扫码。Icalingua++ 没出码时可直接改用 NapCat。[Windows 说明](docs/windows.md) · [登录故障排查](docs/icalingua.md#取码失败)
+**1.8.2　Windows 账号密码登录**　Icalingua++ 支持在本机窗口输入 QQ 密码。遇到 `ICA-NO-IMAGE` 可沿用当前号码切换。保留手机扫码与 NapCat 自动配对。密码登录也可能需要本人验证。[Windows 说明](docs/windows.md) · [登录故障排查](docs/icalingua.md#取码失败)
 
 **[新版工作台](docs/workbench.md) · [会话收件箱](docs/images/inbox.png) · [排期日历](docs/images/calendar.png) · [工作流画布](docs/images/flow.png) · [数据对比](docs/images/report.png) · [手机界面](docs/images/mobile.png)**
 
@@ -35,7 +35,7 @@
 - **NapCat**　保留原来的扫码、消息、审批和任务。主动加好友、加群在 QQ 内提交，财宝跟踪进度。支持按账号切换接入协议，保留客户、规则和任务。
 - [官方 AI 代充与意见反馈](docs/images/phone-promo.png)　**www.aizc.club**　·　反馈 QQ **3582966805**
 
-**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-181)。
+**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-182)。
 
 ## 服务器配置
 
@@ -55,15 +55,17 @@
 
 适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python、Node.js、Icalingua++ 协议库和管理界面，无需另装 Docker、Node.js 或 Python。
 
-1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
+1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
 2. 双击 **启动财宝.cmd**。首次使用核对组件来源和许可，确认后选择 **是**。财宝自动下载、校验并启动 QQ 与 NapCat，已安装的版本会直接复用。
 3. 浏览器会自动打开后台。首次用启动窗口的一次性初始化码创建管理员，已有用户直接登录。
 4. 首次准备完成且暂无账号时，登录后台后自动打开扫码页。也可点 **扫码登录个人 QQ**，用手机 QQ 扫码确认。财宝自动配对，网页无需填写管理链接、令牌或连接地址。请核对登录的 QQ 号和在线状态。
 5. 关掉浏览器后仍可在线。保持电脑和启动窗口运行，按 `Ctrl + C` 停止。升级前先停机备份，默认数据目录为 `%LOCALAPPDATA%\Caibao`。
 
-**Icalingua++ 入口**　双击 **启动财宝-Icalingua++.cmd**，填写本人 QQ 号获取二维码。没有收到二维码时，可点 **检查登录环境** 或 **用 NapCat 扫码**。在 Windows 版内切换无需重启财宝。主动添加群友和申请入群由 Icalingua++ 提交，使用 NapCat 时需在 QQ 内提交。
+**Icalingua++ 本机登录**　双击 **启动财宝-Icalingua++.cmd**，进入 **QQ 账号管理 → Icalingua++ 登录**。选择 **手机扫码** 或 **账号密码**。密码方式填写本人 QQ 号后点 **打开本机密码窗口**，在 Windows 窗口核对号码并登录。请勿在网页、聊天或反馈群中提供 QQ 密码。[图文说明](docs/icalingua.md#windows-本机密码登录)
 
-[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-181) · [iPhone 访问后台](docs/devices.md)
+若遇到 `ICA-NO-IMAGE`，点 **用账号密码登录** 即可保留 Icalingua++。也可点 **用 NapCat 扫码**，在本机确认组件来源后自动配对。Icalingua++ 支持从申请中心提交好友和入群申请，NapCat 账号需在 QQ 内提交。
+
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-182) · [iPhone 访问后台](docs/devices.md)
 
 ## Linux 使用方法
 
@@ -74,13 +76,13 @@
 登录服务器，在空目录执行以下命令。需安装 `curl`、`unzip` 和 `sha256sum`。
 
 ```sh
-base=https://api.github.com/repositories/1501891307/contents/v1.8.1
-file=caibao-1.8.1.zip
+base=https://api.github.com/repositories/1501891307/contents/v1.8.2
+file=caibao-1.8.2.zip
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
 sha256sum -c "$file.sha256" &&
 unzip -q "$file" &&
-cd caibao-1.8.1
+cd caibao-1.8.2
 ```
 
 ### 2. 选择一种启动方式
@@ -111,7 +113,7 @@ sh start.sh qq
 ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 ```
 
-打开 [http://127.0.0.1:13000](http://127.0.0.1:13000/)，用服务器首次启动时打印的初始化码创建管理员。进入 **QQ 账号管理**，选择 **Icalingua++ 扫码** 或 NapCat 的 **扫码登录个人 QQ**。核对设备后用手机 QQ 扫码确认。服务器保持运行后，可关闭本地电脑。
+打开 [http://127.0.0.1:13000](http://127.0.0.1:13000/)，用服务器首次启动时打印的初始化码创建管理员。进入 **QQ 账号管理**，选择 **Icalingua++ 登录** 或 NapCat 的 **扫码登录个人 QQ**。核对设备后用手机 QQ 扫码确认。服务器保持运行后，可关闭本地电脑。
 
 以后仍用同一条启动命令和数据目录，避免误建空库。长期使用 iPhone 可配置[私有 HTTPS 访问](docs/devices.md)。建议仅允许管理人员访问后台，避免把 3000 和 6099 端口直接暴露到公网。详见[服务器扫码](docs/server-qq.md)和[备份升级](docs/deployment.md)。
 
@@ -119,9 +121,10 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 
 ## 功能清单
 
-### 01　个人 QQ 扫码登录与多账号管理
+### 01　个人 QQ 登录与多账号管理
 
-- **Icalingua++ 扫码**　按账号隔离登录目录和通信进程，Windows 与 Linux 均可运行。首次登记 QQ 号后扫码，重启尝试恢复。取码前的网络故障最多自动切换一次登录地址。支持组件、目录与网络检查，检查结果可脱敏复制。
+- **Icalingua++ 登录**　按账号隔离登录目录和通信进程，Windows 与 Linux 均可运行。首次登记 QQ 号后扫码，重启尝试恢复。取码前的网络故障最多自动切换一次登录地址。支持组件、目录与网络检查，检查结果可脱敏复制。
+- **Windows 本机密码窗口**　Icalingua++ 可在运行财宝的 Windows 电脑上通过本人账号密码登录。支持部分 QQ NT 设备扫码确认。密码不经过管理网页，密码登录失败不会自动重试。Linux 和远程管理端保留扫码方式。
 - **Windows 本机 NapCat 扫码**　自动准备个人 QQ 客户端组件，支持复用已有安装，独立管理 1 至 3 个账号的进程、端口、密钥和登录目录。关闭浏览器后保持连接，关闭电脑则离线。
 - **组件管理**　固定版本下载、SHA-256 校验、本机安装、切换与回退。离线打包仅收录已核对的程序，排除账号会话、数据库、插件和个人配置。
 - **NapCat 服务器扫码登录**　手机 QQ 扫码并确认，首次自动接入。登录窗口无需填写 QQ 号、令牌或连接地址。支持刷新二维码、识别已登录账号和设备验证。
@@ -263,12 +266,12 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 
 ## 下载与文档
 
-|财宝 1.8.1|下载|文件校验|说明|
+|财宝 1.8.2|下载|文件校验|说明|
 |---|---|---|---|
-|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
-|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
 
-[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.1) · [新版工作台](docs/workbench.md)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.2) · [新版工作台](docs/workbench.md)
 
 [Windows 本机版](docs/windows.md) · [版本与组件校验](docs/qq-components.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 

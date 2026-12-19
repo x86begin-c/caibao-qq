@@ -92,7 +92,7 @@ try {
     const direct = windows && page === pc
     await page.goto(local + (direct ? '/#/accounts?new=1' : ''))
     if (windows && page === phone) {
-      await button(page, 'Icalingua++ 扫码').click()
+      await button(page, 'Icalingua++ 登录').click()
       const ica = page.locator('.ica-scan:visible')
       await ica.locator('#ica-account').fill('12345678')
       await button(ica, '获取登录二维码').click()

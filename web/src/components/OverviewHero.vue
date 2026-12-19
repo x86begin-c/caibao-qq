@@ -114,7 +114,7 @@ watch(date, () => emit('midnight'))
           :icon="QrCode"
           @click="router.push('/accounts?new=icalingua')"
         >
-          Icalingua++ 扫码
+          Icalingua++ 登录
         </el-button>
         <template v-if="state.aid && canWrite">
           <el-button :icon="Send" class="mass" @click="router.push('/tasks?bulk=user')">

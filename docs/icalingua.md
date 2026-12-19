@@ -6,7 +6,7 @@
 
 |选择|Icalingua++|NapCat|
 |---|---|---|
-|首次登录|填写本人 QQ 号，用手机 QQ 扫码确认|托管模式用手机 QQ 扫码，外接模式首次配对需 WebUI 授权|
+|首次登录|手机 QQ 扫码，Windows 本机另支持账号密码|托管模式用手机 QQ 扫码，外接模式首次配对需 WebUI 授权|
 |运行环境|财宝托管独立 Node.js 进程，无需装桌面 QQ 或 NapCat|QQ 客户端和适配的 NapCat 组件|
 |批量选择群友、导入群号、预检、核验|支持|支持|
 |主动加群友、申请入群|操作员确认后调用客户端接口，可能被 QQ 限制|在 QQ 客户端提交并回财宝登记|
@@ -29,12 +29,32 @@ node bridge/worker.cjs --check
 
 ## 扫码与协议切换
 
-1. 管理员进入 **QQ 账号管理 → Icalingua++ 扫码**，填写自己的 QQ 号，点 **获取登录二维码**。上游 [createClient](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.js#L31-L36) 在生成二维码前需要号码。已有账号可从卡片发起重新扫码，号码自动带入。无需提供 QQ 密码、OneBot 令牌或网络地址。
+1. 管理员进入 **QQ 账号管理 → Icalingua++ 登录**，填写自己的 QQ 号，点 **获取登录二维码**。上游 [createClient](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.js#L31-L36) 在生成二维码前需要号码。已有账号可从卡片发起重新扫码，号码自动带入。无需提供 QQ 密码、OneBot 令牌或网络地址。
 2. 建议先在电脑浏览器显示二维码，用同一账号的手机 QQ 扫描，核对登录设备后确认。完成后可用 iPhone Safari 管理。二维码仅在发起扫码的管理员会话中可见，约两分钟后失效。避免转发二维码、拍屏发给他人或在公用设备登录。
 3. 只有客户端报告在线、账号和版本核对成功后才会建立连接。首次连接自动同步好友、群组。进入 **连接日志** 查看结果。QQ 可能要求同一网络、设备验证或限制第三方登录，按官方客户端提示核实，遇到阻拦请停止尝试。
 4. 运行主机保持在线即可关闭浏览器。重启后台会尝试恢复已启用的账号。若本地会话失效，在对应账号卡片重新扫码。**停止接入** 会断开财宝连接并保留资料。彻底撤销设备授权请在手机 QQ 的登录设备管理中操作。
 
 **同一 QQ 只使用一种接入方式。** 切换前先停止该账号，退出原客户端，核对将要登录的号码。在账号卡片点 **切至 Icalingua++** 或 **切至 NapCat**，按提示确认。切换到 NapCat 需有可用的兼容实例。成功后保留财宝账号 ID、联系人、跟进、申请记录、限额和任务。此前停用的账号将重新启用，请先核对待执行任务。旧反向连接令牌失效，切回 NapCat 后本地 Icalingua++ 登录资料会移除。只会更新能核对原实例、地址、名称及旧令牌的财宝连接，遇到第三方配置冲突时停止。不同 QQ 可分别使用不同协议。
+
+## Windows 本机密码登录
+
+财宝 1.8.2 支持在 **Windows 10 / 11 x64 本机**通过 Icalingua++ 登录个人 QQ。密码方式不需要先取登录二维码。QQ 仍可能另外要求使用手机验证设备。建议优先扫码，在自己控制的电脑上按需使用密码方式。
+
+|首次选择登录方式|取码失败后沿用当前 QQ 号|
+|---|---|
+|[![Windows 本机密码入口](images/ica-password-form.png)](images/ica-password-form.png)|[![三项检查正常时的取码失败提示](images/ica-password-option.png)](images/ica-password-option.png)|
+
+界面截图来自隔离测试环境，示例号码没有用于登录。
+
+1. 双击 **启动财宝-Icalingua++.cmd**，用启动窗口打开的本机地址进入管理员后台。正在使用 **启动财宝.cmd** 的用户也能从同一后台进入。
+2. 在 **QQ 账号管理 → Icalingua++ 登录** 选 **账号密码**，填本人的 QQ 号，点 **打开本机密码窗口**。若刚遇到 `ICA-NO-IMAGE`，直接点 **用账号密码登录**。如需切换协议，请先核对账号并明确确认。
+3. 在电脑的 **财宝 · Icalingua++ 本机登录** 窗口核对 QQ 号，输入本人的 QQ 密码，点 **登录 QQ**。窗口在两分钟后关闭。若被浏览器遮住，按 `Alt + Tab` 切换。没有主动发起登录、显示的号码不对或来源不明时请取消。网页、反馈群及客服均不应索要 QQ 密码。
+4. 若页面显示 **QQ 需要验证这台电脑**，请用对应的手机 QQ 扫码，核对设备并完成验证后，点 **已验证，继续登录**。只有 QQ 确认在线并核对身份成功后才会接入。点击继续本身不会将账号标为在线。
+5. 登录过程中请保持网页打开。取消、错误、超时或中途失去管理会话时，未完成的登录会终止。已有账号在新连接核验成功前保留旧绑定。成功后由协议组件保存登录会话，重启会尝试恢复，无需另存密码。
+
+**适用范围**　入口只对 Windows 桌面启动器提供的本地地址 `http://127.0.0.1:端口` 和管理员会话开放。使用 iPhone、Linux、Docker 或反向代理时请用扫码，或先在这台 Windows 电脑上登录再用手机管理。不要把后台转发到不可信网络。普通桌面软件无法保护已受恶意程序控制的电脑。
+
+**未通过验证**　账号或密码错误时先核对号码。提示账号保护、滑块、需要额外验证、版本过旧或无法识别的设备验证地址时，停止尝试并在官方 QQ 检查账号状态。财宝不会代做验证、向外部服务提交验证资料或自动重试密码。
 
 ## 取码失败
 
@@ -45,7 +65,7 @@ node bridge/worker.cjs --check
 |`ICA-NETWORK-TIMEOUT`、`ICA-NETWORK`|检查电脑联网及防火墙的出站规则。默认地址检查只测试建立连接。无需开放任何入站端口。|
 |`ICA-DNS`|确认运行财宝的电脑能解析 QQ 域名，检查网络和 DNS 设置。|
 |`ICA-STORAGE`、`ICA-DISK-FULL`|检查数据盘空间、写入权限及安全软件拦截记录。在可写的短路径完整解压，保留既有数据与密钥。|
-|`ICA-NO-IMAGE`|QQ 的响应没有可用的二维码。先用 NapCat 登录，稍后再试 Icalingua++。|
+|`ICA-NO-IMAGE`|本次响应未提供可用图片，即使三项本机检查全通过仍可能出现。Windows 本机可点 **用账号密码登录**，也可选 **用 NapCat 扫码**。|
 |`ICA-QR-ERROR`、`ICA-IMAGE-INVALID`|协议组件未能读取可用的图片。核对最新运行包并检查登录环境。|
 |`ICA-VERSION`、`ICA-RUNTIME`|核对安装包完整性。Windows 在解压目录运行 `start-windows.cmd --check`，源码安装核对 Node.js 和依赖。|
 |`ICA-PROTOCOL`、`ICA-VERIFY`|停止尝试，按 QQ 提示在官方客户端完成安全验证。不要把账号资料交给第三方代验证。|
@@ -83,6 +103,8 @@ node bridge/worker.cjs --check
 
 ## 运行和接口边界
 
+- Windows 本机密码登录使用原协议库的 [Client.login](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1699-L1706) 及 [NT 设备验证事件](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/ntlogin/index.js#L643-L668)，参考 Icalingua++ [显示设备验证](https://github.com/Icalingua-plus-plus/Icalingua-plus-plus/blob/1c86a9fca9a29f1d0be1443ac2f9982951b6d66a/icalingua/src/renderer/views/LoginView.vue#L156-L164)及[手动继续](https://github.com/Icalingua-plus-plus/Icalingua-plus-plus/blob/1c86a9fca9a29f1d0be1443ac2f9982951b6d66a/icalingua/src/renderer/views/LoginView.vue#L576-L583)的交互。只处理受信任的 `https://ti.qq.com/safe/` 路径下带 `is_nt=1` 的设备验证事件，使用本地 `qrcode-terminal` 和 `pngjs` 生成图片。二维码同样包含敏感验证内容，不要截图外传。
+- 密码框由单独的 Windows 进程创建，按 SDK 接口生成 16 字节登录摘要，经专用匿名管道仅交给该账号的协议进程。该摘要具有凭证效力。网页、管理 API、命令行、日志和数据库均不接收密码或其摘要。关闭窗口、登录完成或失败时释放临时凭据。请妥善保护本机账户和登录会话文件。
 - 使用未修改的 [oicq-icalingua-plus-plus 1.26.34](https://www.npmjs.com/package/oicq-icalingua-plus-plus/v/1.26.34)，采用 [MPL 2.0](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/LICENSE)。[对应源代码](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/tree/47f294be99d58ea46fc57eb516c309bcea6e7290) 和 [原始 npm 包](https://registry.npmjs.org/oicq-icalingua-plus-plus/-/oicq-icalingua-plus-plus-1.26.34.tgz) 可单独获取。Windows 包保留库源码和许可，Node 许可见 `runtime/Node-LICENSE.txt`。财宝的 MIT 授权只覆盖自有代码。
 - 财宝 1.8.0 在 `bridge/package.json` 中用 npm `overrides` 固定该 SDK 的三个间接依赖。Axios 为 1.22.0，probe-image-size 为 7.5.0，ws 为 7.5.16。安装时遵守 `bridge/package-lock.json`，不要直接复制旧版 `node_modules`。可用 `npm test --prefix bridge` 验证实际解析到的版本、图像解析和离线协议功能。
 - 按上游 [扫码示例](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/README.md#L38-L47) 和 [客户端接口](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L601-L616) 接入。主动申请使用 `addFriend(group_id, user_id, comment)` 和 `addGroup(group_id, comment)`。上游[类型说明](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1839-L1842) 明示加群接口有风控。具体扫码、送达和通过情况以 QQ 实际返回与名单为准。请遵守平台约定，不要向无意愿的账号发送申请。

@@ -38,10 +38,20 @@ async def run(sock, port, webui=None):
 
         from app import icalingua
 
-        async def local_worker(qq, path, *, direct=False):
+        if os.getenv("UI_TEST_LOCAL_LOGIN") == "1":
+            icalingua.desktop_port = lambda: port
+
+        async def local_worker(qq, path, *, direct=False, local_password=False):
             mode = "browser"
             if qq == "--diagnose":
-                mode = "diagnose"
+                mode = "diagnose-ok" if os.getenv("UI_TEST_LOCAL_LOGIN") == "1" else "diagnose"
+            elif local_password:
+                mode = {
+                    "22998877": "local-device",
+                    "33998877": "local-cancel",
+                    "44998877": "local-error",
+                    "55998877": "local-verify",
+                }.get(qq, "local-wait")
             elif webui:
                 mode = "transport"
             elif qq == "22998877":
