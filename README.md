@@ -6,6 +6,18 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.2
+
+**[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/windows.md)
+
+**[通用版 · Linux / Docker](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2.zip.sha256) · [服务器配置](https://github.com/x86begin-c/caibao-qq/tree/v1.8.2#服务器配置) · [Linux 启动](https://github.com/x86begin-c/caibao-qq/tree/v1.8.2#linux-使用方法)
+
+[工作台图解](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/workbench.md) · [iPhone 操作](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/devices.md) · [升级备份](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/deployment.md#从旧版本升级到财宝-182)
+
+- **Windows 账号密码登录**　双击 **启动财宝-Icalingua++.cmd**，登录后台后选 **账号密码**，填本人 QQ 号，点 **打开本机密码窗口**。QQ 密码只在这台电脑的财宝窗口输入，网页不接收密码。
+- **取码失败**　显示 `ICA-NO-IMAGE` 时直接点 **用账号密码登录**。收到设备确认时使用本人手机 QQ 核对。登录结果由 QQ 决定。[图文说明](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/icalingua.md#windows-本机密码登录)
+- **升级**　先关闭旧版，备份数据和密钥，解压到新目录。使用原 Windows 用户和数据位置。保留原来的 NapCat 自动配对及双协议扫码。公开包不含 QQ 和 NapCat 程序。
+
 ## 财宝 1.8.1
 
 **[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.1/docs/windows.md)
