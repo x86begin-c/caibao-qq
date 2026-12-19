@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.5.1",
+  "version": "1.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "test:ui": "node ../scripts/browser-test.mjs",
     "test:phone": "node ../scripts/phone-test.mjs",
     "test:appearance": "node ../scripts/appearance-test.mjs",
+    "test:requests": "node ../scripts/requests-test.mjs",
     "test:promo": "node ../scripts/promo-test.mjs",
     "test:scan": "node ../scripts/scan-test.mjs",
     "test:hosted": "node ../scripts/hosted-test.mjs",
@@ -31,6 +32,7 @@
     "playwright": "^1.55.1",
     "prettier": "^3.6.2",
     "typescript": "~5.9.3",
+    "unplugin-vue-components": "32.1.0",
     "vite": "^7.1.7",
     "vue-tsc": "^3.1.1"
   }

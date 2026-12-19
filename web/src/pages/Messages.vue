@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   api,
   base,
   listen,
+  refreshUnread,
   query,
   ok,
   warn,
@@ -22,6 +23,7 @@ import {
   Send,
   Search,
   Headset,
+  CheckCheck,
   Pause,
   Play,
   MessageSquare,
@@ -48,6 +50,40 @@ const compose = ref(false),
   targets = ref<Target[]>([]),
   body = ref(''),
   image = ref('')
+const aid = state.aid
+const onlyUnread = computed(() => route.query.unread === '1')
+const marking = ref(false)
+function view(unread: boolean) {
+  status.value = ''
+  source.value = ''
+  q.value = ''
+  router.replace({ path: '/messages', query: unread ? { unread: '1' } : {} })
+}
+async function mark() {
+  const snapshot = state.unread
+  if (!snapshot?.count || marking.value || paused.value) return
+  const uid = state.user?.id,
+    qq = selected.value?.qq
+  marking.value = true
+  try {
+    if (
+      !(await confirm(
+        `仅为当前登录用户标记 QQ ${qq} 的 ${snapshot.count} 条未读消息（含全部会话）。新到消息仍保留未读，QQ 客户端不受影响。`,
+        '全部标为已读',
+      ))
+    )
+      return
+    if (state.aid !== aid || state.user?.id !== uid || route.path !== '/messages') return
+    await api(base(aid) + '/read', 'POST', { through: snapshot.through })
+    await refreshUnread()
+    if (state.aid === aid) {
+      ok('已更新阅读进度')
+      filter()
+    }
+  } finally {
+    marking.value = false
+  }
+}
 let seq = 0
 async function load() {
   const s = ++seq
@@ -59,18 +95,22 @@ async function load() {
         target: route.query.target,
         q: q.value,
         page: page.value,
-        status: status.value,
+        status: onlyUnread.value ? undefined : status.value,
+        unread: onlyUnread.value || undefined,
         source: source.value,
         size: 30,
       }),
   )
-  if (seq === s) data.value = d
+  if (seq === s) {
+    if (page.value > 1 && !d.items.length) page.value = Math.max(1, Math.ceil(d.total / 30))
+    else data.value = d
+  }
 }
 function filter() {
   if (page.value === 1) load()
   else page.value = 1
 }
-listen(['messages'], () => {
+listen(['messages', 'reads'], () => {
   if (!paused.value) load()
 })
 watch(page, load)
@@ -145,6 +185,22 @@ function clearFilters() {
       </button>
       <h4>{{ route.query.kind === 'group' ? '群聊' : '好友' }} {{ route.query.target }}</h4>
     </div>
+    <div v-if="!route.query.target" class="message-tabs">
+      <button :aria-pressed="!onlyUnread" @click="view(false)">全部消息</button>
+      <button :aria-pressed="onlyUnread" @click="view(true)">
+        仅看未读
+        <span v-if="state.unread">{{ state.unread.count }}</span>
+      </button>
+      <button
+        v-if="state.unread?.count"
+        class="text-link mark"
+        :disabled="marking || paused || state.offline"
+        @click="mark"
+      >
+        <CheckCheck :size="16" />
+        全部标为已读
+      </button>
+    </div>
     <div class="toolbar">
       <div class="actions">
         <el-input
@@ -155,10 +211,10 @@ function clearFilters() {
           @keyup.enter="filter"
           @clear="filter"
         />
-        <el-select v-model="source" placeholder="全部来源" clearable>
+        <el-select v-if="!onlyUnread" v-model="source" placeholder="全部来源" clearable>
           <el-option v-for="(v, k) in sources" :key="k" :label="v" :value="k" />
         </el-select>
-        <el-select v-model="status" placeholder="全部状态" clearable>
+        <el-select v-if="!onlyUnread" v-model="status" placeholder="全部状态" clearable>
           <el-option label="已接收" value="received" />
           <el-option label="已发送" value="sent" />
           <el-option label="发送失败" value="failed" />
@@ -183,12 +239,14 @@ function clearFilters() {
     </div>
     <Empty
       v-if="!data.total"
-      :title="q || status || source ? '没有匹配的消息' : '暂无消息'"
+      :title="q || status || source ? '没有匹配的消息' : onlyUnread ? '暂无未读消息' : '暂无消息'"
       :icon="MessageSquare"
       :note="
         q || status || source
           ? '更改关键词或清除来源和状态筛选。'
-          : '这个账号的收发记录和协议回执会显示在这里。'
+          : onlyUnread
+            ? '新收到的好友消息和群消息会显示在这里。'
+            : '这个账号的收发记录和协议回执会显示在这里。'
       "
     >
       <el-button v-if="q || status || source" @click="clearFilters">清除筛选</el-button>
@@ -202,6 +260,12 @@ function clearFilters() {
       <div class="flex stack">
         <div class="between">
           <div class="inline who">
+            <i
+              class="new-dot"
+              v-if="state.unread && m.direction === 'in' && m.id > state.unread.last"
+              aria-label="未读"
+              title="未读"
+            ></i>
             <b class="clamp">{{ m.direction === 'in' ? m.name || m.sender : '我' }}</b>
             <span v-if="m.direction === 'in'">{{ m.sender }}</span>
             <component
@@ -255,6 +319,73 @@ function clearFilters() {
   </el-drawer>
 </template>
 <style scoped>
+.message-tabs {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.message-tabs button[aria-pressed] {
+  min-height: 50px;
+  color: var(--muted);
+  font-weight: 540;
+  border-bottom: 2px solid transparent;
+}
+.message-tabs button[aria-pressed='true'] {
+  color: var(--primary);
+  border-color: currentColor;
+}
+.message-tabs span {
+  display: inline-block;
+  padding: 2px 6px;
+  margin-left: 2px;
+  font-size: 12px;
+  background: var(--soft);
+  border-radius: 7px;
+  color: var(--primary);
+}
+.mark {
+  margin-left: auto;
+  min-height: 36px;
+  font-size: 13px;
+}
+.mark:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.new-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--primary);
+  border-radius: 50%;
+}
+@media (max-width: 540px) {
+  .message-tabs {
+    gap: 0 11px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .mark {
+    font-size: 12px;
+  }
+  .message-tabs span {
+    margin: 0;
+    padding: 2px 4px;
+  }
+}
+@media (max-width: 365px) {
+  .mark svg {
+    display: none;
+  }
+  .message-tabs {
+    padding-inline: 10px;
+    gap: 0 8px;
+  }
+}
+
 .toolbar .actions {
   width: 100%;
 }

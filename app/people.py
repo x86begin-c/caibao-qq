@@ -1,16 +1,17 @@
+import asyncio
 import csv
 import io
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 
 from . import onebot
 from .auth import admin, current, staff
-from .core import Problem, account, contact, error_text, hub, log, one, require, reveal
-from .db import DB, Contact, Message, Ticket, close_contact_requests, now
+from .core import Problem, account, contact, error_text, hub, log, one, require, reveal, terms
+from .db import DB, Contact, Message, MessageRead, Ticket, close_contact_requests, now
 from .delivery import send
-from .schemas import QQ, ContactIn, ContactPolicy, Decision, Kind, SendIn, TicketIn
+from .schemas import QQ, ContactIn, ContactPolicy, Decision, Kind, MessageMark, SendIn, TicketIn
 
 router = APIRouter(prefix="/api")
 
@@ -127,8 +128,13 @@ def save_contact(aid, cid, data, u):
                 403,
             )
             require(
-                not data.policy.auto_approve or data.policy.keywords,
+                not data.policy.auto_approve or terms(data.policy.keywords),
                 "自动审批需要关键词",
+            )
+            require(
+                not data.policy.friend_trigger
+                or (data.policy.automation and terms(data.policy.friend_trigger)),
+                "启用群好友口令需要开启群自动化并填写有效口令",
             )
         c.policy = data.policy.model_dump() if c.kind == "group" else {"scopes": data.policy.scopes}
         if c.stage != data.stage:
@@ -137,6 +143,19 @@ def save_contact(aid, cid, data, u):
             setattr(c, k, v)
         if c.kind == "user" and c.consent in ("blocked", "unsubscribed"):
             if close_contact_requests(db, aid, c.qq):
+                hub.push("tickets", aid)
+        if c.kind == "group" and c.consent in ("blocked", "unsubscribed"):
+            changed = db.execute(
+                update(Ticket)
+                .where(
+                    Ticket.account == aid,
+                    Ticket.status == "pending",
+                    Ticket.group == c.qq,
+                    Ticket.kind.in_(("join_group", "add_friend")),
+                )
+                .values(status="rejected", actor="系统", result="来源群已拒绝联系", handled=now())
+            )
+            if changed.rowcount:
                 hub.push("tickets", aid)
     if change:
         log("consent", change, aid, actor=u.name)
@@ -176,8 +195,51 @@ async def members(aid: int, gid: QQ, u=Depends(staff)):
         qq = str(m.get("user_id", ""))
         if onebot.QQ.fullmatch(qq):
             item = {k: m.get(k) for k in ("user_id", "nickname", "card", "role", "join_time")}
-            rows.append({**item, "relation": states.get(qq, "available")})
+            # Preserve long QQ identifiers across JavaScript's safe integer boundary.
+            rows.append({**item, "user_id": qq, "relation": states.get(qq, "available")})
     return rows
+
+
+def read_position(db, user_id, aid):
+    position = db.get(MessageRead, (user_id, aid))
+    return position.last_id if position else 0
+
+
+@router.get("/accounts/{aid}/unread")
+def unread_summary(aid: int, u=Depends(current)):
+    account(aid)
+    with DB() as db:
+        last = read_position(db, u.id, aid)
+        count, through = db.execute(
+            select(func.count(Message.id), func.max(Message.id)).where(
+                Message.account == aid, Message.direction == "in", Message.id > last
+            )
+        ).one()
+    return {"count": count, "through": through or last, "last": last}
+
+
+@router.post("/accounts/{aid}/read")
+async def mark_read(aid: int, data: MessageMark, u=Depends(current)):
+    """Advance the current user's local cursor, never the remote QQ read state."""
+    with DB.begin() as db:
+        message = one(db, Message, data.through)
+        require(message.account == aid and message.direction == "in", "请核对接收消息的账号和方向")
+        if db.get_bind().dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert
+        else:
+            from sqlalchemy.dialects.sqlite import insert
+        # Another device may already have moved further while the dialog was open.
+        stmt = insert(MessageRead).values(user_id=u.id, account=aid, last_id=data.through)
+        changed = db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["user_id", "account"],
+                set_={"last_id": data.through},
+                where=MessageRead.last_id < data.through,
+            )
+        ).rowcount
+    if changed:
+        hub.push("reads", aid)
+    return unread_summary(aid, u)
 
 
 @router.get("/messages")
@@ -190,6 +252,7 @@ async def messages(
     source: str = "",
     status: str = "",
     run_id: int | None = None,
+    unread: bool = False,
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
     u=Depends(current),
@@ -224,6 +287,9 @@ async def messages(
             )
         )
     with DB() as db:
+        if unread:
+            require(aid is not None, "查看未读消息需选择一个 QQ 账号")
+            stmt = stmt.where(Message.direction == "in", Message.id > read_position(db, u.id, aid))
         return listing(db, stmt, page, size)
 
 
@@ -378,23 +444,36 @@ async def new_ticket(aid: int, data: TicketIn, u=Depends(staff)):
     return add_ticket(aid, **data.model_dump()).fields("flag")
 
 
+class ReviewUnconfirmed(Problem):
+    """Don't resubmit requests which might have been processed remotely."""
+
+
 async def process_request(t, approve):
+    if t.kind not in ("friend_request", "group_request"):
+        return
+    require(t.flag, "缺少 QQ 申请凭据，请在 QQ 中核实")
+    params = {"flag": reveal(t.flag), "approve": approve}
     if t.kind == "friend_request":
-        await onebot.call(t.account, "set_friend_add_request", flag=reveal(t.flag), approve=approve)
-    elif t.kind == "group_request":
+        action = "set_friend_add_request"
+    else:
+        require(t.subtype in ("add", "invite"), "无法识别入群申请类型")
         if t.subtype == "add":
             await onebot.member_info(t.account, t.group, account(t.account).qq, True)
-        if approve:
-            with DB() as db:
-                g = contact(db, t.account, "group", t.group)
-                require(not g or g.consent != "blocked", "群在黑名单中")
-        await onebot.call(
-            t.account,
-            "set_group_add_request",
-            flag=reveal(t.flag),
-            sub_type=t.subtype,
-            approve=approve,
-        )
+        action = "set_group_add_request"
+        params["sub_type"] = t.subtype
+    if approve:
+        with DB() as db:
+            for kind, qq in [("user", t.qq), ("group", t.group)]:
+                if qq:
+                    record = contact(db, t.account, kind, qq)
+                    require(
+                        not record or record.consent not in ("blocked", "unsubscribed"),
+                        "该群或申请人已拒绝联系",
+                    )
+    try:
+        await onebot.call(t.account, action, **params)
+    except (TimeoutError, onebot.ReplyLost) as ex:
+        raise ReviewUnconfirmed("未收到审批回执，请先在 QQ 核实结果") from ex
 
 
 async def resolve(tid, approve, note, actor):
@@ -406,6 +485,9 @@ async def resolve(tid, approve, note, actor):
             require(t.status == "pending", "工单已处理或正在处理中", 409)
             require(
                 not approve or t.kind != "add_friend", "请等待新增好友通知或同步好友名单核验", 409
+            )
+            require(
+                not approve or t.kind != "join_group", "请等待本人入群通知或同步群列表核验", 409
             )
             if approve and t.qq and t.kind in ("friend_request", "group_request", "invite"):
                 c = contact(db, t.account, "user", t.qq)
@@ -431,14 +513,20 @@ async def resolve(tid, approve, note, actor):
             await process_request(t, approve)
             if t.kind == "review":
                 await resume_flow(t.run_id, approve)
-        except Exception as ex:
+        except (asyncio.CancelledError, Exception) as ex:
+            # A disconnected OneBot peer may cancel an automatic decision mid-flight.
+            cancelled = isinstance(ex, asyncio.CancelledError)
+            uncertain = isinstance(ex, ReviewUnconfirmed) or (
+                cancelled and t.kind in ("friend_request", "group_request")
+            )
+            reason = "审批中断，请先在 QQ 核实结果" if cancelled and uncertain else error_text(ex)
             with DB.begin() as db:
                 row = one(db, Ticket, tid)
-                row.status = "pending"
-                row.result = error_text(ex)
+                row.status = "unknown" if uncertain else "pending"
+                row.result = reason
             log(
                 "review",
-                f"工单 #{tid} · " + error_text(ex),
+                f"工单 #{tid} · " + reason,
                 t.account,
                 "warning",
                 actor,

@@ -44,14 +44,26 @@
 ## 接口边界
 
 * OneBot 端启用反向 Universal WebSocket、JSON 数组消息、独立 Bearer Token，绑定预期 QQ。通过 get_login_info 核验身份、get_status 确认在线、get_version_info 记录实际报告版本。未知状态不算在线。通过 get_friend_list、get_group_list 拉取名单。get_group_member_list 只按需读取。get_group_member_info 核实群管理员角色或目标群成员身份。
-* request 事件携带 flag，用 set_friend_add_request(flag, approve) 及 set_group_add_request(flag, sub_type, approve) 处理。只自动同意关键词匹配的好友申请和有管理权且明确启用、匹配规则的群 add。invite 表示邀请登录号入群，必须人工处理。friend_add、group_increase 通知触发欢迎逻辑。
+* request 事件携带 flag，用 set_friend_add_request(flag, approve) 及 set_group_add_request(flag, sub_type, approve) 处理。好友申请按管理员设置的关键词、完整匹配或全部通过策略处理，可配置排除词和每日上限。群 add 仅在有管理权、已授权且明确开启、关键词匹配时自动同意。invite 表示邀请登录号入群，必须人工处理。friend_add、group_increase 通知触发欢迎逻辑。
 * send_private_msg(user_id,message)、send_group_msg(group_id,message) 仅发送数组段 text、image 或 at，图片使用 base64://。链接、活动和商品是文本内容。群友定向使用群内 @，对方和群均须授权。私信不会因群成员身份自动开放。成功要求实际 message_id 回执。拒绝、超时、权限不足按实际结果记录，不伪造送达或已读。
-* OneBot 11 没有标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。扫码由上述独立的 NapCat WebUI 提供。QQ 登录凭证由 QQ 客户端管理，相关二次验证需本人完成。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示首字。
+* OneBot 11 没有标准 QQ 扫码、强制登录退出、主动申请加群、主动拉人入群接口。扫码由上述独立的 NapCat WebUI 提供。QQ 登录凭证由 QQ 客户端管理，相关二次验证需本人完成。群号收藏、邀请、加群由人工工单跟踪，操作者在 QQ 客户端执行并登记结果。头像来自腾讯公开 CDN，网络不可达时显示名称首字或号码末两位。
 * 没有 aizc.club 的接口合同，不向猜测的路径发请求。只有管理员明确配置的适配器地址才能调用。Claude、Gemini 等需服务商或网关支持 OpenAI Chat Completions。实际可用模型、平台权限和协议端兼容性需在相应环境验证。
+
+### 好友与群申请
+
+财宝 1.6.0 交叉检查了兼容组件 4.18.42、4.20.0 提供的 OneBot 动作和[公开动作路由快照](https://github.com/laowumdzz/NapCatQQ-Latest/blob/d98dfaeaa0c2ec2a6ec09aab84caf319d4930e1c/packages/napcat-onebot/action/router.ts)。该快照仅供核对，不能代替部署版本的真实回执。未在这些动作中找到凭 QQ 号发出加好友申请或凭群号主动申请入群的接口。`set_group_add_option` 用于设置入群方式，不能代替加入群聊。申请中心不调用猜测的扩展动作。
+
+|场景|实际动作与核验|
+|---|---|
+|收到好友申请|在 `request.friend` 事件取得的 `flag` 上调用 `set_friend_add_request`。规则与名单都通过才允许自动同意|
+|收到群申请|用 `get_group_member_info` 实时核验管理角色，再使用申请原始 `flag` 和 `sub_type=add` 调用 `set_group_add_request`。`invite` 只接受单独人工操作|
+|群内选择好友|用 `get_group_member_list` 获取有权查看的名单，选人后预检并在登记时再次核实。由本人在 QQ 群名片提交，`friend_add` 或 `get_friend_list` 核验|
+|申请加群|批量导入、预检和跟进在管理端完成。本人在 QQ 搜索群号并提交。仅本人 `group_increase` 通知或 `get_group_list` 返回的真实成员关系可核验|
+|处理超时|未确认的审批进入待核实状态，人工核实只保存结果，不重发旧凭据|
 
 ### 群成员添加好友与群发
 
-再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。财宝只从合法可见成员中逐个选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
+再次比对 OneBot 11 [公开动作清单](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/api/public.md)、[好友新增通知](https://github.com/botuniverse/onebot-11/blob/d4456ee706f9ada9c2dfde56a2bcfc69752600e4/event/notice.md)、隐藏动作和 QQBot 的连接、申请处理源码。`set_friend_add_request` 的 `flag` 必须来自已收到的申请事件，没有以目标 QQ 号直接发起好友请求的标准动作。群内可见成员和对方允许加好友是两种不同权限。财宝支持从合法可见成员中单选或批量选择，核对身份、复制号码和验证内容，由操作者在 QQ 群名片提交。收到 `friend_add` 或 `get_friend_list` 实际查到后才核验成功。退订、重复待办、已在名单、本人会被拦截。
 
 群发由调度器逐对象执行标准发送，并保留每个目标的成功、失败、未知状态和回执。账号范围、用途、群权限、当前名单与退订都在后端再次验证。群发不会自动把成员名单扩展成私聊对象。
 

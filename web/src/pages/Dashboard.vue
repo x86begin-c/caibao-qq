@@ -16,6 +16,7 @@ import {
   RefreshCw,
 } from 'lucide-vue-next'
 import OverviewHero from '../components/OverviewHero.vue'
+import OverviewActions from '../components/OverviewActions.vue'
 import TaskMeter from '../components/TaskMeter.vue'
 import MetricIcon from '../components/MetricIcon.vue'
 import Trend from '../components/Trend.vue'
@@ -159,6 +160,7 @@ const lines: Row = {
         <MetricIcon :kind="c.kind" />
       </button>
     </div>
+    <OverviewActions v-if="!detail" />
     <div class="cards" v-if="detail">
       <div v-for="v in more" :key="String(v[0])" class="panel mini row">
         <span class="tile" :class="v[3]"><component :is="v[2]" :size="19" /></span>
@@ -313,7 +315,7 @@ const lines: Row = {
   gap: var(--space);
 }
 .kpi {
-  padding: 19px 22px 17px;
+  padding: 17px 21px 16px;
   text-align: left;
   position: relative;
   isolation: isolate;
@@ -355,7 +357,7 @@ const lines: Row = {
   position: absolute;
   top: 50%;
   right: 7.5%;
-  width: clamp(49px, 4.6vw, 75px);
+  width: clamp(40px, 3.45vw, 52px);
   transform: translateY(-50%);
   transition: transform 0.24s;
   z-index: -1;
@@ -527,7 +529,7 @@ const lines: Row = {
     padding: 13px;
   }
   .kpi .metric-art {
-    width: 56px;
+    width: 43px;
     right: 7%;
   }
 }
@@ -536,7 +538,7 @@ const lines: Row = {
     padding: 13px 14px;
   }
   .kpi .metric-art {
-    width: 41px;
+    width: 34px;
     right: 6%;
     top: 47%;
   }
@@ -593,7 +595,7 @@ const lines: Row = {
     padding: 12px;
   }
   .kpi .metric-art {
-    width: 37px;
+    width: 32px;
   }
   .cards {
     gap: 10px;
@@ -620,6 +622,16 @@ const lines: Row = {
   }
   .major h3 {
     font-size: 14px;
+  }
+}
+@media (max-width: 355px) {
+  .kpi .metric-art {
+    top: 51%;
+    right: 9px;
+    width: 28px;
+  }
+  .kpi small {
+    font-size: 10.5px;
   }
 }
 </style>

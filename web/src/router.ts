@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import {
   LayoutDashboard,
+  Inbox,
   Users,
   MessagesSquare,
   MessageCircleMore,
@@ -34,6 +35,12 @@ export const sections = [
       },
       { path: '/friends', label: '好友管理', icon: ContactRound, component: people },
       { path: '/groups', label: '群组管理', icon: Users, component: people },
+      {
+        path: '/requests',
+        label: '申请中心',
+        icon: Inbox,
+        component: () => import('./pages/Requests.vue'),
+      },
       {
         path: '/messages',
         label: '实时消息',

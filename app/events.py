@@ -4,6 +4,7 @@ import re
 
 from sqlalchemy import select
 
+from .applications import auto_friend, group_opt_in
 from .core import (
     Problem,
     account,
@@ -16,7 +17,7 @@ from .core import (
     seal,
     unique_event,
 )
-from .db import DB, Message, Ticket, close_contact_requests, confirm_friends, now
+from .db import DB, Message, Ticket, close_contact_requests, confirm_friends, confirm_groups, now
 from .delivery import authorized, send
 from .integrations import answer, sensitive
 from .jobs import dispatch
@@ -105,16 +106,16 @@ async def process(aid, data):
                     "text": text,
                 },
             )
-            auto = matches(a.policy.get("friend_keywords"), text)
-        else:
-            auto = (
-                sub == "add"
-                and g
-                and g.listed
-                and g.consent == "allowed"
-                and g.policy.get("auto_approve")
-                and matches(g.policy.get("keywords"), text)
-            )
+            await auto_friend(aid, ticket)
+            return
+        auto = (
+            sub == "add"
+            and g
+            and g.listed
+            and g.consent == "allowed"
+            and g.policy.get("auto_approve")
+            and matches(g.policy.get("keywords"), text)
+        )
         if auto:
             await resolve(ticket.id, True, "自动审批 · 关键词匹配", "系统")
     elif post == "notice":
@@ -147,13 +148,19 @@ async def process(aid, data):
                     key=key,
                 )
         elif group:
+            confirmed = 0
             with DB.begin() as db:
                 g = contact(db, aid, "group", group, qq == a.qq)
                 if g and qq == a.qq:
                     g.listed = kind == "group_increase"
+                    if g.listed:
+                        confirmed = confirm_groups(db, aid, group)
                 if g and g.listed and g.members:
                     g.members = max(0, g.members + (1 if kind == "group_increase" else -1))
                 c = contact(db, aid, "user", qq)
+            if confirmed:
+                hub.push("tickets", aid)
+                log("review", f"本人入群通知已核验群 {group}", aid)
             hub.push("contacts", aid)
             if (
                 not g
@@ -235,12 +242,17 @@ async def inbound(a, qq, group, data, key):
             if optout and close_contact_requests(db, aid, qq):
                 hub.push("tickets", aid)
         g = contact(db, aid, "group", group) if group else None
+        prepared = bool(group and not optout and group_opt_in(db, aid, g, c, text))
         human = db.scalar(
             select(Ticket.id)
             .filter_by(account=aid, kind="human", qq=qq, group=group, status="pending")
             .limit(1)
         )
     hub.push("messages", aid)
+    if prepared:
+        hub.push("tickets", aid)
+        hub.push("contacts", aid)
+        log("review", "群成员发送好友口令，已登记待添加", aid)
     if optout or optin:
         log("consent", f"{qq} 联系状态 {c.consent}", aid)
         hub.push("contacts", aid)

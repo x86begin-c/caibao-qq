@@ -4,7 +4,13 @@ import { computed, ref, watch } from 'vue'
 const props = defineProps<{ qq: string; name?: string; group?: boolean; size?: number }>()
 const failed = ref(false)
 const hue = computed(() => Number(props.qq.slice(-2)) % 4)
-const initial = computed(() => Array.from(props.name || props.qq || 'Q')[0])
+const initial = computed(() => {
+  const label = props.name?.trim()
+  return props.qq &&
+    (!label || label === props.qq || label === 'QQ ' + props.qq || label === '群 ' + props.qq)
+    ? props.qq.slice(-2)
+    : Array.from(label || 'Q')[0]
+})
 watch(
   () => props.qq,
   () => (failed.value = false),

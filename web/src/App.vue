@@ -19,6 +19,7 @@ import {
   MessagesSquare,
   Clock3,
   CheckCircle2,
+  Gem,
   WifiOff,
 } from 'lucide-vue-next'
 import { sections } from './router'
@@ -41,6 +42,7 @@ import Appearance from './components/Appearance.vue'
 import QuickFind from './components/QuickFind.vue'
 import Tickets from './components/Tickets.vue'
 import PromoFloat from './components/PromoFloat.vue'
+const promo = ref<InstanceType<typeof PromoFloat>>()
 const route = useRoute(),
   router = useRouter()
 const slim = ref(localStorage.sidebar === 'slim'),
@@ -49,9 +51,17 @@ const slim = ref(localStorage.sidebar === 'slim'),
 const noAccount = computed(
   () =>
     !state.aid &&
-    ['/friends', '/groups', '/messages', '/crm', '/ai', '/site', '/workflows', '/tasks'].includes(
-      route.path,
-    ),
+    [
+      '/friends',
+      '/groups',
+      '/requests',
+      '/messages',
+      '/crm',
+      '/ai',
+      '/site',
+      '/workflows',
+      '/tasks',
+    ].includes(route.path),
 )
 const menuButton = ref<HTMLButtonElement>(),
   closeButton = ref<HTMLButtonElement>()
@@ -77,6 +87,7 @@ watch(
 )
 onMounted(() => desktop.addEventListener('change', viewport))
 onUnmounted(() => desktop.removeEventListener('change', viewport))
+const unread = computed(() => ((state.unread?.count || 0) > 99 ? '99+' : state.unread?.count))
 const favorites = [
   { path: '/', icon: LayoutDashboard, label: '概览' },
   { path: '/friends', icon: ContactRound, label: '好友' },
@@ -153,6 +164,7 @@ onMounted(start)
             >
               <component :is="item.icon" :size="18" :stroke-width="1.85" />
               <span>{{ item.label }}</span>
+              <span v-if="item.path === '/messages' && unread" class="unread-count">{{ unread }}</span>
             </router-link>
           </template>
         </div>
@@ -262,13 +274,25 @@ onMounted(start)
           />
         </router-view>
       </main>
-      <PromoFloat :small="small" />
+      <PromoFloat ref="promo" :small="small || slim" />
     </div>
     <nav class="mobile-tabs" aria-label="快捷导航" :inert="mobile">
-      <router-link v-for="item in favorites" :key="item.path" :to="item.path">
-        <i><component :is="item.icon" :size="21" :stroke-width="1.9" /></i>
+      <router-link v-for="item in favorites" :key="item.path" :to="item.path" :aria-label="item.label">
+        <i>
+          <component :is="item.icon" :size="21" :stroke-width="1.9" />
+          <b v-if="item.path === '/messages' && unread" class="unread-count">{{ unread }}</b>
+        </i>
         <span>{{ item.label }}</span>
       </router-link>
+      <button
+        class="mobile-gem"
+        aria-label="展开 AI 代充与意见反馈"
+        :aria-expanded="promo?.expanded || false"
+        @click="promo?.toggle($event)"
+      >
+        <i><Gem :size="21" :stroke-width="1.9" /></i>
+        <span>AI 代充</span>
+      </button>
     </nav>
     <Tickets />
   </div>

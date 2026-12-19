@@ -61,7 +61,16 @@ try {
   const theme = () => page.getByTitle('切换外观').click()
   const layout = async (width, height) => {
     await page.setViewportSize({ width, height })
-    // Observe the layout only once both the media-query change and Vue's next paint have completed.
+    // On narrow screens the desktop column must disappear on the first frame, even
+    // when reduced motion is requested and the page was just 1920 pixels wide.
+    if (width <= 980) {
+      const offset = await page.evaluate(() => {
+        const workspace = document.querySelector('.workspace')
+        return workspace ? workspace.getBoundingClientRect().left : 0
+      })
+      assert.equal(offset, 0, page.url() + ' @' + width + ' 仍预留桌面侧栏')
+    }
+    // Inspect the rest of the controls after the media query and Vue's next paint.
     await page.evaluate(async () => {
       await document.fonts.ready
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -120,7 +129,7 @@ try {
   await query.fill('备份')
   await query.press('Enter')
   await page.waitForURL('**/#/settings')
-  const tones = { bay: '海湾蓝', iris: '暮紫', pine: '松绿' }
+  const tones = { tide: '深海青', bay: '海湾蓝', iris: '暮紫', pine: '松绿' }
   const colors = new Set()
   const loginColors = new Set()
   for (const [tone, label] of Object.entries(tones)) {
@@ -148,9 +157,9 @@ try {
     await snap(tone + '-dark')
     await theme()
   }
-  assert.equal(colors.size, 3)
-  assert.equal(loginColors.size, 3)
-  console.log('品牌、首次登录、快捷搜索、折叠菜单、三种配色与明暗偏好持久化通过')
+  assert.equal(colors.size, Object.keys(tones).length)
+  assert.equal(loginColors.size, Object.keys(tones).length)
+  console.log('品牌、首次登录、快捷搜索、折叠菜单、四种配色与明暗偏好持久化通过')
   await go('/settings')
   await button('海湾蓝').click()
   await go('/')
@@ -252,7 +261,8 @@ try {
   await page.locator('.profile').getByText(viewer.name).waitFor()
   await page.locator('.sidebar .nav-link[href="#/"]').click()
   await page.locator('.dash').waitFor()
-  assert.equal(await page.locator('.sidebar .nav-link').count(), 13)
+  assert.equal(await page.locator('.sidebar .nav-link').count(), 14)
+  await page.locator('.sidebar .nav-link[href="#/requests"]').waitFor()
   assert.equal(await button('发起群发').count(), 0)
   await button('搜索功能').click()
   await query.fill('模型')

@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 export type Row = Record<string, any>
 export type Target = { kind: 'user' | 'group'; qq: string; member?: string }
 export const palettes = [
+  { key: 'tide', label: '深海青', color: '#08776f' },
   { key: 'bay', label: '海湾蓝', color: '#3664ed' },
   { key: 'iris', label: '暮紫', color: '#7855ca' },
   { key: 'pine', label: '松绿', color: '#197966' },
@@ -15,10 +16,11 @@ export const state = reactive({
   live: false,
   offline: !navigator.onLine,
   dark: localStorage.theme === 'dark',
-  palette: palettes.find((p) => p.key === localStorage.palette)?.key || 'bay',
+  palette: palettes.find((p) => p.key === localStorage.palette)?.key || 'tide',
   accounts: [] as Row[],
   aid: Number(localStorage.aid) || 0,
   pending: 0,
+  unread: null as { count: number; through: number; last: number } | null,
   drawer: '',
   ticketKind: '',
   confirmation: '',
@@ -93,6 +95,7 @@ export const areas: Row = {
 }
 export const ticketTypes: Row = {
   add_friend: '添加群好友',
+  join_group: '申请加群',
   friend_request: '好友申请',
   group_request: '加群请求',
   human: '转人工',
@@ -209,6 +212,7 @@ export async function confirm(text: string, title = '确认操作') {
 // A response from before a network change does not establish that the new link works.
 let networkGeneration = 0
 let networkPaused = false
+export class UnconfirmedOperation extends Error {}
 export async function api<T = any>(path: string, method = 'GET', data?: any, quiet = false): Promise<T> {
   const generation = networkGeneration
   try {
@@ -222,16 +226,21 @@ export async function api<T = any>(path: string, method = 'GET', data?: any, qui
     if (res.status === 401 && path != '/login') clearSession()
     if (!networkPaused && generation === networkGeneration) state.offline = false
     const json = await res.json().catch(() => {
-      if (res.ok) throw new Error('未收到有效的后台响应，请先核对登录和操作记录')
+      if (res.ok) throw new UnconfirmedOperation('未收到有效的后台响应，请先核对登录和操作记录')
       return null
     })
-    if (!res.ok) throw new Error(json?.detail || '请求失败 · HTTP ' + res.status)
+    if (!res.ok) {
+      const message = json?.detail || '请求失败 · HTTP ' + res.status
+      if (method !== 'GET' && (res.status >= 500 || res.status === 408))
+        throw new UnconfirmedOperation(message)
+      throw new Error(message)
+    }
     return json
   } catch (e: any) {
     const network = e instanceof TypeError
     if (network && !navigator.onLine) state.offline = true
     const error = network
-      ? new Error(
+      ? new UnconfirmedOperation(
           method === 'GET'
             ? '网络连接中断，请检查后台服务'
             : '连接中断，操作结果未知。请先核对记录，避免重复提交',
@@ -253,6 +262,21 @@ export async function refreshPending() {
   const d = await api('/tickets?status=pending&size=1', 'GET', undefined, true)
   state.pending = d.total
 }
+let readRequest = 0
+export async function refreshUnread() {
+  const request = ++readRequest
+  if (!selected.value || !state.user) return
+  const data = await api(base() + '/unread', 'GET', undefined, true)
+  if (request === readRequest) state.unread = data
+}
+watch(
+  [() => selected.value?.id, () => state.user?.id],
+  () => {
+    state.unread = null
+    refreshUnread().catch(() => {})
+  },
+  { flush: 'sync' },
+)
 let ws: WebSocket | undefined
 let lastLive = 0
 let connectingAt = 0
@@ -266,6 +290,7 @@ function flush() {
   liveTimer = 0
   if (!state.user) return
   topics.forEach((k) => (state.events[k] = (state.events[k] || 0) + 1))
+  if (topics.includes('messages') || topics.includes('reads')) refreshUnread().catch(() => {})
   if (topics.includes('accounts')) loadAccounts().catch(() => {})
   if (topics.includes('tickets')) refreshPending().catch(() => {})
 }

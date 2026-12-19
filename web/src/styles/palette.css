@@ -237,3 +237,105 @@ html.dark[data-tone='pine'] {
   --hero-body: #b4d3c9;
   --chart-second: #91a9ff;
 }
+
+/* The scene uses an ink background and a shared warm light, independent of UI brightness. */
+:root {
+  --mast: #103246;
+  --mist: #c7ebe8;
+  --cta: #e0f2ff;
+  --caption: #c1d7e5;
+  --sidebar: var(--card);
+}
+html[data-tone='pine'] {
+  --mast: #0e352f;
+  --cta: #c8ffda;
+  --caption: #c6ddce;
+}
+html[data-tone='iris'] {
+  --mast: #27213e;
+  --cta: #f2e5ff;
+  --caption: #d7d2ef;
+}
+html[data-tone='tide'] {
+  --mast: #0c3038;
+  --mist: #8ae6d3;
+  --caption: #bedad8;
+  --cta: #beefdb;
+  --paper: #f4f6f7;
+  --card: #fff;
+  --glass: #ffffffef;
+  --ink: #152930;
+  --body: #43575e;
+  --muted: #63767e;
+  --faint: #8899a0;
+  --line: #e5ebec;
+  --stroke: #dbe3e6;
+  --fog: #f5f8f8;
+  --primary: #08736c;
+  --hover: #06524f;
+  --accent: #08776f;
+  --soft: #e0f3ed;
+  --pale: #eff9f5;
+  --focus: #16858024;
+  --active-fill: linear-gradient(117deg, #108278, #086962);
+  --violet: #7451be;
+  --amber: #a25b16;
+  --blue: #3868b4;
+  --green: #067e60;
+  --meter-start: #0b776e;
+  --meter-end: #63c8a7;
+  --chart-second: #6383da;
+  --shadow: 0 2px 4px #1b373e03, 0 4px 12px -8px #0b414816;
+  --raised: 0 10px 28px -12px #144a4e26, 0 1px 3px #2038340a;
+  --floating: 0 20px 55px -15px #092f3b36, 0 2px 10px #1436410e;
+}
+html.dark[data-tone='tide'] {
+  --paper: #0d181d;
+  --card: #152329;
+  --glass: #152329f2;
+  --ink: #eef6f6;
+  --body: #c6d6d9;
+  --muted: #9ab2ba;
+  --faint: #789099;
+  --line: #27383e;
+  --stroke: #364c52;
+  --fog: #1c2e34;
+  --primary: #7bdcc3;
+  --hover: #b1f4e4;
+  --accent: #08786c;
+  --soft: #18413f;
+  --pale: #163433;
+  --focus: #6bffe923;
+  --active-fill: linear-gradient(117deg, #0c8275, #087064);
+  --violet: #bba9fd;
+  --amber: #f6b36f;
+  --blue: #9cbfff;
+  --green: #71d9b4;
+  --meter-start: #54c3ab;
+  --meter-end: #a2e5c7;
+  --chart-second: #98acff;
+  --shadow: 0 2px 9px #01080b12;
+  --raised: 0 9px 28px -8px #02090a70;
+  --floating: 0 20px 60px -15px #000505b3;
+}
+html.dark .shell {
+  --mast: color-mix(in srgb, #000 12%, var(--scene-base, #0c3038));
+}
+html.dark[data-tone='iris'] .shell {
+  --scene-base: #27213e;
+}
+html.dark[data-tone='pine'] .shell {
+  --scene-base: #0e352f;
+}
+html.dark[data-tone='bay'] .shell {
+  --scene-base: #103246;
+}
+:root {
+  --radius: 16px;
+  --control-radius: 9px;
+}
+@media (max-width: 720px) {
+  :root {
+    --radius: 14px;
+  }
+}

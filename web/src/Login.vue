@@ -21,20 +21,22 @@ async function submit() {
 </script>
 <template>
   <main class="signin">
-    <div class="vista"><Seascape wide /></div>
+    <div class="vista">
+      <Seascape wide />
+      <div class="intro">
+        <h2>QQ 运营中心</h2>
+        <p>
+          多账号管理
+          <span />
+          消息自动化
+          <span />
+          AI 智能客服
+        </p>
+      </div>
+    </div>
     <div class="sign-top">
       <Brand />
       <Appearance />
-    </div>
-    <div class="intro">
-      <h2>财宝 QQ 运营中心</h2>
-      <p>
-        多账号管理
-        <span />
-        消息自动化
-        <span />
-        AI 智能客服
-      </p>
     </div>
     <section class="signin-panel">
       <form @submit.prevent="submit">
@@ -106,232 +108,244 @@ async function submit() {
 </template>
 <style scoped>
 .signin {
-  --side: clamp(40px, 7vw, 160px);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  --gutter: clamp(22px, 2.2vw, 48px);
+  --sign-inset: clamp(38px, 4.3vw, 104px);
+  display: grid;
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
-  position: relative;
   isolation: isolate;
-  padding: 106px max(var(--side), calc((100vw - 1470px) / 2)) 80px var(--side);
+  grid-template-columns: minmax(0, 1.15fr) minmax(440px, 1fr);
+  padding: var(--gutter);
+  background: var(--card);
 }
 .vista {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
+  position: relative;
+  border-radius: 28px;
   overflow: hidden;
-  background: var(--hero-mid);
-}
-.dark .vista {
-  background: var(--hero-mid);
+  isolation: isolate;
+  background: var(--mast);
+  min-height: 625px;
 }
 .vista .seascape {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  z-index: -2;
+}
+.vista:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--mast), transparent 60%);
+  z-index: -1;
 }
 .sign-top {
   position: absolute;
-  top: clamp(24px, 5vh, 55px);
-  inset-inline: clamp(32px, 4.75vw, 110px);
+  top: calc(var(--gutter) + var(--sign-inset) * 0.68);
+  inset-inline: calc(var(--gutter) + var(--sign-inset)) calc(var(--gutter) + 2vw);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-.sign-top :deep(.appearance) {
-  background: var(--glass);
-  border-color: transparent;
-  box-shadow: var(--shadow);
+.sign-top :deep(.wordmark) {
+  color: white;
 }
-.sign-top :deep(.wordmark strong) {
-  font-size: 24px;
+.sign-top :deep(.wordmark img) {
+  background: #ffffff15;
+  box-shadow: 0 0 0 1px #ffffff40;
+  border-radius: 11px;
+}
+.sign-top :deep(.wordmark span) {
+  color: var(--caption);
 }
 .intro {
   position: absolute;
   top: 23%;
-  left: max(var(--side), calc((100vw - 1470px) / 2));
-  color: var(--hero-ink);
+  left: var(--sign-inset);
+  color: white;
+  max-width: 90%;
 }
 .intro h2 {
-  letter-spacing: -0.01em;
-  font-size: clamp(35px, 3.35vw, 70px);
-  font-weight: 750;
-  line-height: 1.35;
+  font-size: clamp(36px, 3.25vw, 72px);
+  font-weight: 660;
+  letter-spacing: 0.007em;
+  line-height: 1.3;
 }
 .intro p {
   display: flex;
   align-items: center;
-  gap: 15px;
-  margin-top: 17px;
-  font-size: clamp(14px, 1.11vw, 20px);
-  letter-spacing: 0.065em;
-  color: var(--hero-body);
+  font-size: clamp(14px, 1.05vw, 20px);
+  gap: 16px;
+  letter-spacing: 0.06em;
+  margin-top: 16px;
+  color: var(--caption);
 }
 .intro p span {
-  width: 4px;
-  height: 4px;
+  display: block;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0.55;
-}
-.dark .intro {
-  color: #f5f9ff;
-}
-.dark .intro p {
-  color: #bdcdeb;
 }
 .signin-panel {
-  width: clamp(408px, 33.5vw, 500px);
-  padding: clamp(32px, 3vw, 54px) clamp(34px, 3.1vw, 52px) 33px;
-  background: linear-gradient(135deg, #fffffffc, #ffffffed);
-  border-radius: 28px;
-  border: 1px solid #ffffffc2;
-  box-shadow:
-    0 30px 80px -13px #0e36662b,
-    0 4px 14px #26497c08;
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 88px 40px 55px;
 }
-.dark .signin-panel {
-  background: linear-gradient(140deg, var(--glass), var(--card));
-  border-color: #a1b3e029;
-  box-shadow: 0 25px 85px #0b132659;
+.signin-panel form {
+  width: clamp(352px, 27.5vw, 456px);
+  max-width: 100%;
+  margin-inline: auto;
 }
 .sign-heading {
-  margin-bottom: 30px;
+  margin-bottom: 32px;
 }
 .sign-heading h1 {
-  font-size: 29px;
-  font-weight: 700;
-  letter-spacing: 0.015em;
+  font-size: clamp(28px, 2.15vw, 35px);
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+  font-weight: 680;
 }
 .sign-heading p {
-  margin-top: 8px;
+  margin-top: 9px;
+  color: var(--muted);
   font-size: 14px;
 }
 .field {
-  margin: 19px 0;
+  margin: 22px 0;
 }
 .field label {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
-  font-weight: 550;
+  justify-content: space-between;
   font-size: 14px;
+  font-weight: 550;
+  margin-bottom: 9px;
 }
 .field :deep(.el-input__wrapper) {
-  height: 48px;
-  padding: 0 15px;
-  border-radius: 12px;
+  height: 49px;
+  padding: 0 16px;
+  border-radius: 11px;
+  background: var(--card);
 }
 .field :deep(.el-input__inner) {
   font-size: 14px;
 }
 .field :deep(.el-input__prefix .el-icon) {
-  margin-right: 11px;
+  margin-right: 12px;
   color: var(--muted);
   font-size: 17px;
 }
 .enter.el-button {
-  width: 100%;
   margin-top: 10px;
+  width: 100%;
   height: 49px;
-  font-size: 15px;
-  border-radius: 12px;
-  font-weight: 600;
+  border-radius: 11px;
   background-image: var(--active-fill);
-  box-shadow: 0 6px 17px -6px var(--accent-shadow);
+  box-shadow: 0 7px 15px -8px var(--accent-shadow);
+  font-size: 15px;
+  font-weight: 580;
 }
 .enter.el-button:hover {
   filter: brightness(1.06);
 }
 .enter svg {
   margin-left: 5px;
-  transition: transform 0.16s;
+  transition: transform 0.18s;
 }
 .enter:hover svg {
-  transform: translateX(3px);
+  transform: translateX(4px);
 }
 .secure-line {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 23px;
   gap: 7px;
+  margin-top: 25px;
   color: var(--muted);
   font-size: 12px;
 }
-@media (min-width: 1850px) {
+@media (max-width: 1030px) {
   .signin {
-    padding-right: 10vw;
+    grid-template-columns: minmax(0, 1fr) minmax(415px, 1fr);
   }
-  .intro {
-    left: 10vw;
-  }
-}
-@media (max-width: 1100px) {
-  .signin {
-    --side: 5vw;
-  }
-  .intro h2 {
-    font-size: 32px;
+  .signin-panel {
+    padding-inline: 34px 16px;
   }
   .intro p {
-    font-size: 13px;
     gap: 9px;
+    font-size: 13px;
+  }
+  .intro h2 {
+    font-size: 33px;
   }
 }
 @media (max-width: 875px) {
   .signin {
-    padding: calc(clamp(200px, 30dvh, 365px) + var(--safe-t)) max(16px, var(--safe-r))
-      calc(22px + var(--safe-b)) max(16px, var(--safe-l));
-    align-items: flex-start;
-    justify-content: center;
-    background: var(--paper);
+    display: block;
+    padding: 0;
+    --gutter: max(23px, var(--safe-l));
+    --mast-tall: calc(clamp(194px, 30dvh, 310px) + var(--safe-t));
   }
   .sign-top {
-    inset-inline: max(22px, var(--safe-l)) max(22px, var(--safe-r));
-    top: calc(22px + var(--safe-t));
+    top: calc(23px + var(--safe-t));
+    inset-inline: var(--gutter) max(22px, var(--safe-r));
   }
   .sign-top :deep(.wordmark strong) {
     font-size: 21px;
   }
   .sign-top :deep(.wordmark img) {
-    width: 33px;
-    height: 33px;
+    width: 32px;
+    height: 32px;
   }
-  .sign-top :deep(.wordmark span) {
-    font-size: 12px;
+  .sign-top :deep(.appearance) {
+    background: var(--glass);
+    border-color: transparent;
+    box-shadow: var(--shadow);
   }
   .vista {
-    height: calc(clamp(200px, 30dvh, 365px) + 132px + var(--safe-t));
-    mask-image: linear-gradient(#000 68%, transparent 87%);
+    height: calc(var(--mast-tall) + 30px);
+    min-height: 0;
+    border-radius: 0;
   }
   .vista .seascape {
-    width: 145%;
-    max-width: none;
-    margin-left: -16%;
-    transform: translateY(-13%);
+    top: auto;
+    left: auto;
+    right: -7%;
+    bottom: 30px;
+    width: max(108%, 520px);
+    height: max(100%, 55vw, 288px);
+  }
+  .vista:before {
+    background:
+      linear-gradient(#071d2ca6, transparent 70%), linear-gradient(90deg, #071c2e6b, transparent 76%);
   }
   .intro {
     display: none;
   }
   .signin-panel {
-    width: min(100%, 465px);
-    padding: 29px clamp(20px, 5.8vw, 40px) 25px;
-    border-radius: 23px;
+    position: relative;
     background: var(--card);
-    box-shadow: 0 10px 35px -12px #344b7a21;
+    border-radius: 25px 25px 0 0;
+    z-index: 1;
+    margin-top: -31px;
+    padding: 32px max(var(--gutter), var(--safe-r)) calc(20px + var(--safe-b));
+  }
+  .signin-panel form {
+    width: min(100%, 455px);
   }
   .sign-heading {
     margin-bottom: 24px;
   }
   .sign-heading h1 {
-    font-size: 25px;
+    font-size: 26px;
   }
   .sign-heading p {
     font-size: 13px;
+    margin-top: 6px;
   }
   .field {
     margin: 16px 0;
@@ -343,55 +357,54 @@ async function submit() {
     font-size: 14px;
   }
   .secure-line {
-    margin-top: 17px;
+    margin-top: 18px;
   }
 }
 @media (max-width: 875px) and (max-height: 745px) {
   .signin {
-    padding-top: calc(162px + var(--safe-t));
-  }
-  .vista {
-    height: calc(255px + var(--safe-t));
-  }
-  .vista .seascape {
-    transform: translateY(-11%);
+    --mast-tall: calc(157px + var(--safe-t));
   }
   .signin-panel {
-    padding-block: 23px 19px;
+    padding-top: 21px;
   }
   .sign-heading {
-    margin-bottom: 18px;
+    margin-bottom: 15px;
   }
   .field {
-    margin: 12px 0;
+    margin: 11px 0;
   }
   .field :deep(.el-input__wrapper) {
     height: 43px;
   }
+  .field label {
+    margin-bottom: 6px;
+  }
+  .enter.el-button {
+    height: 46px;
+    margin-top: 8px;
+  }
+  .sign-top {
+    top: calc(15px + var(--safe-t));
+  }
 }
-@media (min-width: 876px) and (max-height: 790px) {
+@media (max-height: 510px) and (max-width: 875px) {
   .signin {
-    padding-block: 78px 44px;
+    --mast-tall: calc(72px + var(--safe-t));
+  }
+  .sign-top {
+    top: calc(10px + var(--safe-t));
+  }
+  .vista .seascape {
+    display: none;
   }
   .signin-panel {
-    padding-block: 27px;
+    padding-top: 18px;
   }
-  .sign-heading {
-    margin-bottom: 22px;
+  .sign-heading h1 {
+    font-size: 20px;
   }
-  .field {
-    margin: 16px 0;
-  }
-  .sign-top {
-    top: 24px;
-  }
-}
-@media (max-height: 520px) {
-  .signin {
-    padding-top: calc(85px + var(--safe-t));
-  }
-  .sign-top {
-    top: calc(18px + var(--safe-t));
+  .sign-heading p {
+    display: none;
   }
 }
 </style>

@@ -56,6 +56,25 @@ try {
     }
     const inBounds = async () => {
       await paint()
+      if (phone && !(await promo.isVisible())) {
+        assert.ok(
+          await open.evaluate((el) => {
+            const nav = el.closest('nav').getBoundingClientRect()
+            const box = el.getBoundingClientRect()
+            const last = el.previousElementSibling.getBoundingClientRect()
+            return (
+              box.width >= 44 &&
+              box.height >= 44 &&
+              box.top >= nav.top &&
+              box.bottom <= innerHeight &&
+              box.left >= last.right - 1 &&
+              box.right <= innerWidth
+            )
+          }),
+          '手机端代充入口与其他操作重叠',
+        )
+        return
+      }
       assert.ok(
         await promo.evaluate((el) => {
           const { top, bottom, left, right } = el.getBoundingClientRect()
@@ -70,7 +89,18 @@ try {
             document.documentElement.scrollWidth <= innerWidth
           )
         }),
-        '悬浮窗越界或遮挡导航',
+        '悬浮窗越界或遮挡导航 ' +
+          JSON.stringify(
+            await promo.evaluate((el) => ({
+              top: el.getBoundingClientRect().top,
+              bottom: el.getBoundingClientRect().bottom,
+              left: el.getBoundingClientRect().left,
+              right: el.getBoundingClientRect().right,
+              nav: document.querySelector('.mobile-tabs').getBoundingClientRect().top,
+              bar: document.querySelector('.topbar').getBoundingClientRect().bottom,
+              widths: [innerWidth, document.documentElement.scrollWidth, el.scrollWidth, el.clientWidth],
+            })),
+          ),
       )
     }
     await page.goto(local)
@@ -88,7 +118,9 @@ try {
       await inBounds()
       await snap('phone-tab')
       await page.setViewportSize({ width: 390, height: 844 })
+      await paint()
       await open.tap()
+      await snap('phone-opening')
     }
     await link.waitFor()
     await inBounds()
@@ -123,6 +155,8 @@ try {
       await open.tap()
       await link.waitFor()
       await page.getByRole('navigation', { name: '快捷导航' }).getByText('好友').tap()
+      await page.waitForURL('**/#/friends')
+      await promo.waitFor({ state: 'hidden' })
       await open.waitFor()
       await page.getByRole('button', { name: '菜单', exact: true }).tap()
       await promo.waitFor({ state: 'hidden' })
@@ -165,9 +199,12 @@ try {
       await open.press('Enter')
       await link.waitFor()
       await drag(page.locator('.promo-handle'), 955)
-      assert.ok((await promo.boundingBox()).y > 650)
+      const lower = (await promo.boundingBox()).y
+      assert.ok(lower > 650)
       await link.press('ArrowUp')
-      assert.ok((await promo.boundingBox()).y < 720)
+      await paint()
+      const higher = (await promo.boundingBox()).y
+      assert.ok(higher < lower - 40, '向上键未移动广告 ' + lower + ' -> ' + higher)
       await link.press('Escape')
       assert.equal(await open.evaluate((el) => el === document.activeElement), true)
       await open.click()

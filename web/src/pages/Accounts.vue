@@ -319,13 +319,44 @@ onMounted(() => {
           </template>
         </el-tab-pane>
         <el-tab-pane label="好友规则" name="rules">
-          <el-form-item label="自动通过申请的关键词">
+          <el-form-item
+            v-if="!form.policy.friend_mode || form.policy.friend_mode === 'keywords'"
+            label="自动通过申请的关键词"
+          >
             <el-input
               v-model="form.policy.friend_keywords"
               placeholder="多个关键词用逗号分隔，留空则人工处理"
             />
             <p class="hint">好友验证信息包含任意关键词时通过。通过申请不会自动授予推广权限。</p>
           </el-form-item>
+          <div class="note" v-if="id" style="margin-bottom: 16px">
+            <span>
+              审批方式 ·
+              {{
+                form.policy.friend_mode === 'all'
+                  ? '全部通过'
+                  : form.policy.friend_mode === 'exact'
+                    ? '完整匹配'
+                    : form.policy.friend_mode !== 'off' && form.policy.friend_keywords
+                      ? '包含关键词'
+                      : '人工审核'
+              }}
+            </span>
+            <button
+              type="button"
+              class="text-link"
+              @click="
+                () => {
+                  edit = false
+                  choose(id)
+                  router.push('/requests?tab=rules')
+                }
+              "
+            >
+              在申请中心设置规则和每日上限
+              <ArrowRight :size="14" />
+            </button>
+          </div>
           <el-form-item label="新好友欢迎语">
             <el-input
               v-model="form.policy.welcome"

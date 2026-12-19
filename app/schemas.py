@@ -107,8 +107,15 @@ class PassChange(BaseModel):
     password: str = Field(min_length=10, max_length=128)
 
 
-class Policy(Form):
+class FriendRule(Form):
+    # Existing accounts with keywords used substring matching. Empty keywords match nothing.
+    friend_mode: Literal["off", "keywords", "exact", "all"] = "keywords"
     friend_keywords: Small = ""
+    friend_exclude: Small = ""
+    friend_daily: int = Field(default=0, ge=0, le=2000)
+
+
+class Policy(FriendRule):
     welcome: Body = ""
     first_reply: Body = ""
     per_minute: int = Field(default=8, ge=1, le=60)
@@ -164,6 +171,7 @@ class ContactPolicy(Form):
     welcome: Body = ""
     auto_approve: bool = False
     automation: bool = False
+    friend_trigger: Small = ""
 
 
 class ContactIn(Form):
@@ -199,6 +207,30 @@ class TicketIn(Form):
 class GroupFriendIn(Form):
     qq: QQ
     verification: str = Field(default="", max_length=100)
+
+
+class ApplicationBatch(Form):
+    kind: Literal["add_friend", "join_group"]
+    group: QQ | Literal[""] = ""
+    numbers: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        min_length=1, max_length=100
+    )
+    verification: str = Field(default="", max_length=100)
+    preview: bool = True
+
+    @model_validator(mode="after")
+    def source_group(self):
+        if (self.kind == "add_friend") != bool(self.group):
+            raise ValueError("添加群好友须指定来源群，申请加群无需来源群")
+        return self
+
+
+class ReviewBatch(Form):
+    ids: list[Annotated[int, Field(gt=0, le=2147483647, strict=True)]] = Field(
+        min_length=1, max_length=50
+    )
+    approve: bool
+    note: Small = ""
 
 
 class Decision(Form):
@@ -243,6 +275,10 @@ class Target(Form):
         if self.member and self.kind != "group":
             raise ValueError("只有群消息可以指定成员")
         return self
+
+
+class MessageMark(Form):
+    through: int = Field(strict=True, gt=0, le=2**63 - 1)
 
 
 class SendIn(TextImage):

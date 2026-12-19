@@ -70,6 +70,8 @@ async def run(sock, port, webui=None):
                 "nickname": "群成员甲",
                 "role": "member",
             }
+            test_requests = os.getenv("UI_TEST_REQUESTS") == "1"
+            announced = False
             async for raw in ws:
                 action = json.loads(raw)
                 op = action["action"]
@@ -97,7 +99,65 @@ async def run(sock, port, webui=None):
                     "get_group_member_info": candidate,
                     "send_private_msg": {"message_id": mid},
                 }.get(op)
-                if op == "get_group_member_info":
+                if test_requests and op == "get_group_list" and not announced:
+                    announced = True
+                    if os.getenv("UI_TEST_MESSAGES") == "1":
+                        await ws.send(
+                            json.dumps(
+                                dict(
+                                    self_id=12345678,
+                                    post_type="message",
+                                    message_type="private",
+                                    user_id=23456789,
+                                    message_id=93,
+                                    sender={"nickname": "测试联系人"},
+                                    message=[
+                                        {"type": "text", "data": {"text": "活动的报名时间是哪天？"}}
+                                    ],
+                                )
+                            )
+                        )
+                    for i, (kind, subtype, text) in enumerate(
+                        [
+                            ("friend", "", "希望了解一下本周的活动安排"),
+                            ("group", "add", "朋友推荐，来加入读书会"),
+                            ("friend", "", "通过网站联系"),
+                            ("group", "invite", "社群邀请"),
+                        ]
+                    ):
+                        await ws.send(
+                            json.dumps(
+                                dict(
+                                    self_id=12345678,
+                                    post_type="request",
+                                    request_type=kind,
+                                    sub_type=subtype,
+                                    comment=text,
+                                    **({"group_id": 66778899} if kind == "group" else {}),
+                                    user_id=43454560 + i,
+                                    flag="fixture-request-" + str(i),
+                                )
+                            )
+                        )
+                if test_requests and op == "get_group_member_list":
+                    value.extend(
+                        {**candidate, "user_id": 34567891 + i, "nickname": f"群成员 {i + 2}"}
+                        for i in range(28)
+                    )
+                if test_requests and op in ("set_friend_add_request", "set_group_add_request"):
+                    assert action["params"]["flag"] in {
+                        "fixture-request-0",
+                        "fixture-request-1",
+                        "fixture-request-2",
+                    }
+                    value = {"ok": True}
+                if (
+                    test_requests
+                    and op == "get_group_member_info"
+                    and action["params"]["user_id"] == 12345678
+                ):
+                    value = {**candidate, "user_id": 12345678, "role": "owner"}
+                elif op == "get_group_member_info":
                     assert action["params"]["user_id"] == 34567890
                     # The next explicit sync sees the independently accepted request.
                     friends.append({"user_id": 34567890, "nickname": "群成员甲"})

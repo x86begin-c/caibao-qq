@@ -12,7 +12,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy import update
 
 from .core import Problem, account, contact, error_text, hub, log, reveal
-from .db import DB, Account, Contact, NapCatBinding, confirm_friends, now
+from .db import DB, Account, Contact, NapCatBinding, confirm_friends, confirm_groups, now
 
 ACTIONS = frozenset(
     {
@@ -31,6 +31,10 @@ ACTIONS = frozenset(
 )
 links = {}
 QQ = re.compile("[1-9][0-9]{3,15}")
+
+
+class ReplyLost(Problem):
+    """Transport interrupted after dispatch may already have started."""
 
 
 class Peer:
@@ -56,7 +60,7 @@ class Peer:
                 await self.ws.send_json({"action": action, "params": params, "echo": ref})
                 response = await future
         except (WebSocketDisconnect, RuntimeError, OSError) as ex:
-            raise Problem("协议连接中断，需人工确认执行结果") from ex
+            raise ReplyLost("协议连接中断，需人工确认执行结果") from ex
         finally:
             self.pending.pop(ref, None)
             code = response.get("retcode") if response else None
@@ -166,7 +170,7 @@ class Peer:
             hub.push("accounts", self.aid)
         for f in self.pending.values():
             if not f.done():
-                f.set_exception(Problem("回执前连接中断，结果待核实"))
+                f.set_exception(ReplyLost("回执前连接中断，结果待核实"))
 
     async def close(self):
         self.detach()
@@ -261,12 +265,13 @@ async def sync(aid, kind):
                 c.members = int(x.get("member_count") or 0)
             elif not c.alias:
                 c.alias = str(x.get("remark") or "")[:100]
-        confirmed = confirm_friends(db, aid) if not is_group else 0
+        confirmed = confirm_groups(db, aid) if is_group else confirm_friends(db, aid)
     log("sync", ("群组" if is_group else "好友") + f"同步完成，共 {len(data)} 条", aid)
     hub.push("contacts", aid)
     if confirmed:
         hub.push("tickets", aid)
-        log("review", f"已通过好友列表核验 {confirmed} 条添加群好友记录", aid)
+        source = "群列表" if is_group else "好友列表"
+        log("review", f"已通过{source}核验 {confirmed} 条申请记录", aid)
     return {"count": len(data), "confirmed": confirmed}
 
 

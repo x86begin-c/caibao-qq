@@ -6,8 +6,8 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f4f6fb",
-  "theme_color": "#315be7",
+  "background_color": "#f4f6f7",
+  "theme_color": "#08776f",
   "description": "管理 QQ 好友、群组、客服会话和运营任务。",
   "icons": [
     { "src": "/icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -15,6 +15,7 @@
     { "src": "/icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "申请中心", "url": "/#/requests" },
     { "name": "群组管理", "url": "/#/groups" },
     { "name": "实时消息", "url": "/#/messages" },
     { "name": "定时任务", "url": "/#/tasks" }

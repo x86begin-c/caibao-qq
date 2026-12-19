@@ -144,9 +144,21 @@ class Contact(Row):
     policy = Column(JSON, default=dict)
 
 
+class MessageRead(Base):
+    """One independent console read position per operator and QQ account."""
+
+    __tablename__ = "message_reads"
+    user_id = Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    account = Column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    last_id = Column(Integer, nullable=False)
+
+
 class Message(Row):
     __tablename__ = "messages"
-    __table_args__ = (Index("ix_chat", "account", "kind", "target", "created"),)
+    __table_args__ = (
+        Index("ix_chat", "account", "kind", "target", "created"),
+        Index("ix_messages_unread", "account", "direction", "id"),
+    )
     account = Column(ForeignKey("accounts.id"), nullable=False)
     kind = Column(String(16), nullable=False)
     target = Column(String(20), nullable=False)
@@ -248,6 +260,10 @@ def initialize_schema():
         ("sessions", "device", "VARCHAR(64)"),
     )
     with engine.begin() as conn:
+        # create_all skips additional indexes on pre-existing tables.
+        for index in Message.__table__.indexes:
+            if index.name == "ix_messages_unread":
+                index.create(conn, checkfirst=True)
         inspector = inspect(conn)
         for table, column, datatype in additions:
             if column not in {c["name"] for c in inspector.get_columns(table)}:
@@ -290,6 +306,30 @@ def close_contact_requests(db, aid, qq):
             Ticket.qq == qq,
         )
         .values(status="rejected", actor="系统", handled=now(), result="客户已拒绝联系或退订")
+    ).rowcount
+
+
+def confirm_groups(db, aid, group=None):
+    """Only QQ membership data can close an outgoing group application as joined."""
+    from sqlalchemy import select, update
+
+    joined = select(Contact.qq).filter_by(account=aid, kind="group", listed=True)
+    if group:
+        joined = joined.where(Contact.qq == group)
+    return db.execute(
+        update(Ticket)
+        .where(
+            Ticket.account == aid,
+            Ticket.kind == "join_group",
+            Ticket.status == "pending",
+            Ticket.group.in_(joined),
+        )
+        .values(
+            status="approved",
+            actor="系统",
+            handled=now(),
+            result="入群通知已确认" if group else "群列表已核验",
+        )
     ).rowcount
 
 

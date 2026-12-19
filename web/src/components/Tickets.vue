@@ -137,6 +137,7 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
         <el-select v-model="status" aria-label="处理进度" placeholder="全部状态" clearable>
           <el-option label="待处理" value="pending" />
           <el-option label="已处理" value="approved" />
+          <el-option label="待核实" value="unknown" />
           <el-option label="已拒绝" value="rejected" />
         </el-select>
       </div>
@@ -169,7 +170,24 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
         <p v-if="t.result || t.actor" class="note">
           {{ t.actor }} {{ t.result }} {{ t.handled ? fmt(t.handled) : '' }}
         </p>
-        <div v-if="t.kind === 'add_friend' && canWrite" class="actions end">
+        <div v-if="(t.kind === 'join_group' || t.status === 'unknown') && canWrite" class="actions end">
+          <el-button
+            type="primary"
+            @click="
+              () => {
+                choose(t.account)
+                open = false
+                router.push({
+                  path: '/requests',
+                  query: { tab: t.kind === 'join_group' ? 'groups' : 'review', status: t.status },
+                })
+              }
+            "
+          >
+            在申请中心处理
+          </el-button>
+        </div>
+        <div v-else-if="t.kind === 'add_friend' && canWrite" class="actions end">
           <template v-if="t.status === 'pending'">
             <el-button link @click="copy(t.qq)">复制 QQ 号</el-button>
             <el-button v-if="t.body" link @click="copy(t.body)">复制验证消息</el-button>

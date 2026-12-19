@@ -8,7 +8,14 @@ const props = defineProps<{ small: boolean }>()
 const route = useRoute()
 const feedbackQQ = '3582966805'
 const preference = 'caibao.promo.collapsed'
-const expanded = ref(!props.small && route.path === '/' && !localStorage.getItem(preference))
+const compactHeight = window.matchMedia('(max-height: 889px)')
+const expanded = ref(
+  !compactHeight.matches && !props.small && route.path === '/' && !localStorage.getItem(preference),
+)
+function roomForMenu() {
+  if (compactHeight.matches && docked.value) expanded.value = false
+}
+const docked = ref(true)
 const opener = ref<HTMLButtonElement>()
 const website = ref<HTMLAnchorElement>()
 const panel = ref<HTMLElement>()
@@ -29,6 +36,7 @@ function start(event: PointerEvent) {
 }
 
 function place(value: number) {
+  docked.value = false
   position.value = Math.min(1, Math.max(0, value))
 }
 
@@ -40,6 +48,14 @@ function move(event: PointerEvent) {
   place(drag.start + delta / drag.travel)
 }
 
+let mobileTrigger: HTMLButtonElement | undefined
+function toggle(event: MouseEvent) {
+  mobileTrigger = event.currentTarget as HTMLButtonElement
+  moved = false
+  if (expanded.value) close()
+  else open(event)
+}
+defineExpose({ toggle, expanded })
 async function open(event: MouseEvent) {
   if (moved && event.detail) return
   window.removeEventListener('scroll', tuck)
@@ -53,7 +69,8 @@ async function close() {
   expanded.value = false
   localStorage.setItem(preference, '1')
   await nextTick()
-  opener.value?.focus({ preventScroll: true })
+  const trigger = opener.value?.offsetWidth ? opener.value : mobileTrigger
+  trigger?.focus({ preventScroll: true })
 }
 
 // Only the initial suggestion tucks away when reading further down the dashboard.
@@ -65,15 +82,19 @@ function tuck() {
 }
 onMounted(() => {
   if (expanded.value) window.addEventListener('scroll', tuck, { passive: true })
+  compactHeight.addEventListener('change', roomForMenu)
 })
-onUnmounted(() => window.removeEventListener('scroll', tuck))
+onUnmounted(() => {
+  window.removeEventListener('scroll', tuck)
+  compactHeight.removeEventListener('change', roomForMenu)
+})
 watch([() => route.path, () => props.small], () => {
   expanded.value = false
 })
 </script>
 
 <template>
-  <div class="promo-rail">
+  <div class="promo-rail" :class="{ docked: docked && expanded && !small, parked: docked && !expanded }">
     <aside
       ref="panel"
       aria-label="AI 代充与意见反馈"
@@ -101,8 +122,7 @@ watch([() => route.path, () => props.small], () => {
           <path fill="#ffdf91" d="M7 8h10l-5 13z" />
         </svg>
         AI 代充
-        <span>·</span>
-        反馈
+        <span>· 反馈</span>
       </button>
       <div v-else class="promo-card">
         <div class="promo-top">
@@ -188,7 +208,7 @@ watch([() => route.path, () => props.small], () => {
     0 2px 8px #13285418,
     0 0 0 1px #3d5bac14;
   pointer-events: auto;
-  --blue: color-mix(in srgb, var(--accent) 86%, #162875);
+  --blue: color-mix(in srgb, var(--accent) 75%, var(--mast));
 }
 .promo:has(.promo-tab) {
   border-radius: 32px;
@@ -202,9 +222,9 @@ watch([() => route.path, () => props.small], () => {
   -webkit-user-select: none;
 }
 .promo-tab {
-  height: 44px;
-  padding: 0 16px 0 13px;
-  background: linear-gradient(115deg, #172d69, var(--blue));
+  height: 41px;
+  padding: 0 14px 0 12px;
+  background: linear-gradient(115deg, var(--mast), var(--blue));
   color: white;
   font-weight: 580;
   font-size: 13px;
@@ -227,8 +247,8 @@ watch([() => route.path, () => props.small], () => {
   overflow: hidden;
   color: white;
   background:
-    radial-gradient(ellipse at 100% 110%, #8cdeff 0%, transparent 52%),
-    linear-gradient(113deg, #16255a, var(--blue) 72%, #8394ff);
+    radial-gradient(ellipse at 100% 110%, var(--mist), transparent 48%),
+    linear-gradient(113deg, var(--mast), var(--blue));
 }
 .promo-top::before,
 .promo-top::after {
@@ -379,6 +399,125 @@ body.el-popup-parent--hidden .promo-rail,
 body:has(.flow-editor) .promo-rail,
 .workspace:has(input:focus, textarea:focus, [contenteditable='true']:focus) .promo-rail {
   display: none;
+}
+@media (min-width: 981px) {
+  .promo-tab span {
+    display: none;
+  }
+  .parked,
+  .docked {
+    z-index: 11;
+  }
+  .parked .promo {
+    top: auto;
+    bottom: 42px;
+    transform: none;
+    left: calc(14px - var(--gutter));
+    right: auto;
+    width: calc(var(--nav) - 28px);
+    border-radius: 11px;
+    box-shadow: none;
+  }
+  .parked .promo-tab {
+    width: 100%;
+    padding: 0 8px;
+    justify-content: center;
+  }
+  .parked .promo-tab span {
+    display: inline;
+  }
+  .parked .promo-tab svg {
+    flex: none;
+  }
+  :global(.shell.slim .promo-rail.parked .promo-tab) {
+    font-size: 0;
+    padding: 0;
+  }
+  :global(.shell.slim .promo-rail.parked .promo-tab svg) {
+    margin-right: 0;
+  }
+  :global(.shell.slim .promo-rail.parked .promo-tab span) {
+    display: none;
+  }
+  .docked .promo {
+    right: auto;
+    left: calc(13px - var(--gutter));
+    width: calc(var(--nav) - 26px);
+    bottom: 44px;
+    top: auto;
+    transform: none;
+    border-radius: 13px;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 4px 10px #1225340b;
+  }
+  .docked .promo-card {
+    width: 100%;
+  }
+  .docked .promo-handle {
+    height: 29px;
+    gap: 5px;
+    padding-left: 12px;
+  }
+  .docked .promo-handle b {
+    font-size: 10px;
+  }
+  .docked .promo-handle svg {
+    left: 57%;
+    width: 15px;
+  }
+  .docked .promo-handle small {
+    font-size: 9px;
+    line-height: 13px;
+  }
+  .docked .promo-close {
+    width: 33px;
+    height: 33px;
+  }
+  .docked .promo-top a {
+    padding: 0 12px 9px;
+    min-height: auto;
+  }
+  .docked .promo-top strong {
+    font-size: 17px;
+    line-height: 1.25;
+  }
+  .docked .promo-top a span {
+    font-size: 12px;
+    margin-top: 3px;
+  }
+  .docked .jewel {
+    width: 36%;
+    right: 5px;
+  }
+  .docked .feedback {
+    padding: 6px 10px;
+    gap: 6px;
+    font-size: 10px;
+  }
+  .docked .feedback b {
+    font-size: 12px;
+  }
+  .docked .copy-qq {
+    font-size: 0;
+    gap: 0;
+  }
+  .docked .chat-icon {
+    width: 27px;
+    height: 27px;
+    border-radius: 9px;
+  }
+  .docked .chat-icon svg {
+    width: 17px;
+  }
+}
+@media (max-width: 720px) {
+  .promo-rail:has(.promo-tab) {
+    display: none;
+  }
+  .promo-rail {
+    right: max(var(--safe-r), 12px);
+  }
 }
 @media print {
   .promo-rail {

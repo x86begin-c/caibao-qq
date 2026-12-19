@@ -11,7 +11,18 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import delete, select, update
 
-from . import auth, hosted, integrations, jobs, management, napcat, onebot, outreach, people
+from . import (
+    applications,
+    auth,
+    hosted,
+    integrations,
+    jobs,
+    management,
+    napcat,
+    onebot,
+    outreach,
+    people,
+)
 from .core import Problem, hub, identity, log, reveal, unique_event
 from .db import (
     DB,
@@ -40,6 +51,13 @@ def recover():
             update(Message)
             .filter_by(status="sending")
             .values(status="unknown", detail="服务中断，请核实是否已发送")
+        )
+        db.execute(
+            update(Ticket)
+            .where(
+                Ticket.status == "processing", Ticket.kind.in_(("friend_request", "group_request"))
+            )
+            .values(status="unknown", result="服务中断，请先在 QQ 核实审批结果")
         )
         db.execute(
             update(Ticket)
@@ -123,7 +141,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.5.1",
+    version="1.6.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -212,7 +230,7 @@ async def guard(req: Request, call_next):
     return response
 
 
-for m in (auth, people, outreach, integrations, jobs, management, napcat):
+for m in (auth, people, outreach, applications, integrations, jobs, management, napcat):
     app.include_router(m.router)
 
 app.websocket("/onebot/{aid}")(onebot.connect)

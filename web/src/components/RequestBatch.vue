@@ -1,0 +1,433 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileUp,
+  ListChecks,
+  CircleCheck,
+  Check,
+  Minus,
+  Users,
+  UserRoundPlus,
+  FileText,
+} from 'lucide-vue-next'
+import { api, base, fileText, ok, state, warn, type Row } from '../state'
+const router = useRouter()
+const emit = defineEmits<{ saved: [items: Row[]]; navigate: [] }>()
+const visible = ref(false),
+  friends = ref(false),
+  group = ref(''),
+  raw = ref(''),
+  verification = ref(''),
+  upload = ref<HTMLInputElement>(),
+  busy = ref(false)
+const step = ref(0),
+  result = ref<Row>(),
+  fileName = ref(''),
+  skippedOnly = ref(false)
+const numbers = computed(() => raw.value.split(/[\s,，、;；]+/).filter(Boolean))
+const rows = computed<Row[]>(
+  () => result.value?.items.filter((i: Row) => !skippedOnly.value || i.reason) || [],
+)
+const skipped = computed(() => (result.value ? result.value.items.length - result.value.count : 0))
+const disabled = computed(
+  () =>
+    !numbers.value.length || numbers.value.length > 100 || !!numbers.value.find((k) => k.length > 64),
+)
+let session = 0,
+  aid = 0
+function show(gid = '', chosen: string[] = []) {
+  session++
+  aid = state.aid
+  group.value = gid
+  friends.value = !!gid
+  step.value = 0
+  result.value = undefined
+  raw.value = chosen.join('\n')
+  fileName.value = ''
+  verification.value = ''
+  skippedOnly.value = false
+  visible.value = true
+}
+defineExpose({ show })
+async function read(e: Event) {
+  const file = fileText(e)
+  if (!file) return
+  if (file.size > 65536) return warn('文件不能超过 64 KB，请分批导入')
+  const current = session
+  busy.value = true
+  try {
+    const value = await file.text()
+    if (current !== session) return
+    if (value.includes('\u0000') || value.includes('\uFFFD'))
+      return warn('请上传 UTF-8 文本或单列 CSV 文件')
+    let input = value.replace(/^\uFEFF/, '')
+    if (/\.csv$/i.test(file.name)) {
+      // A second column may contain a phone number or a note, never treat it as a group.
+      const entries: string[] = []
+      for (const line of input.split(/\r\n?|\n/)) {
+        const cell = line.trim()
+        if (!cell) continue
+        const match = cell.match(/^(?:"([^"]*)"|([^"]+))$/)
+        const item = (match?.[1] ?? match?.[2] ?? '').trim()
+        if (!match || /[\s,，、;；]/.test(item))
+          return warn('请只保留群号一列，每行一个群号。也可以粘贴群号列表。')
+        if (item) entries.push(item)
+      }
+      input = entries.join('\n')
+    }
+    raw.value = input.replace(/^\s*(?:群号|group_id)\s*(?:\r?\n|$)/i, '')
+    fileName.value = file.name
+  } catch {
+    warn('读取失败，请直接粘贴群号')
+  } finally {
+    busy.value = false
+  }
+}
+async function check(preview: boolean) {
+  if (busy.value || disabled.value || aid !== state.aid) return
+  // Only the rows shown as eligible in this preview can be registered, even if
+  // the group or an older application changes while the dialog is open.
+  const reviewed: Row[] = preview ? [] : (result.value?.items ?? [])
+  const targets = preview ? numbers.value : reviewed.filter((r) => !r.reason).map((r) => r.number)
+  if (!targets.length) return
+  busy.value = true
+  const current = session
+  try {
+    const response = await api(base(aid) + '/requests/prepare', 'POST', {
+      kind: friends.value ? 'add_friend' : 'join_group',
+      group: group.value,
+      numbers: targets,
+      verification: verification.value,
+      preview,
+    })
+    if (current !== session || aid !== state.aid) return
+    if (!preview) {
+      const accepted = response.items
+      let index = 0
+      response.items = reviewed.map((r) => (r.reason ? r : accepted[index++]))
+    }
+    result.value = response
+    skippedOnly.value = false
+    step.value = preview ? 1 : 2
+    if (!preview) {
+      emit('saved', response.items)
+      if (response.count) ok('已加入待提交列表，共 ' + response.count + ' 条')
+    }
+  } finally {
+    busy.value = false
+  }
+}
+function visit() {
+  visible.value = false
+  emit('navigate')
+  router.push({
+    path: '/requests',
+    query: { tab: friends.value ? 'friends' : 'groups', status: 'prepared' },
+  })
+}
+</script>
+<template>
+  <el-dialog
+    v-model="visible"
+    width="580px"
+    class="application-modal"
+    :title="friends ? '批量添加群好友' : '批量申请加群'"
+    append-to-body
+    destroy-on-close
+    :show-close="!busy"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+  >
+    <div class="stack">
+      <div class="steps" aria-label="批量申请进度">
+        <div
+          v-for="(name, i) in [friends ? '选择成员' : '导入群号', '核对名单', '加入待办']"
+          :key="name"
+          :class="{ done: i <= step }"
+        >
+          <span>
+            <Check v-if="i < step" :size="13" />
+            <template v-else>{{ i + 1 }}</template>
+          </span>
+          {{ name }}
+        </div>
+      </div>
+      <template v-if="step === 0">
+        <div v-if="friends" class="chosen">
+          <UserRoundPlus :size="20" />
+          <span>来自群 {{ group }}</span>
+          <b>已选 {{ numbers.length }} 人</b>
+        </div>
+        <template v-else>
+          <div>
+            <div class="between">
+              <b>
+                群号
+                <small class="muted">{{ numbers.length }} / 100</small>
+              </b>
+              <input
+                type="file"
+                ref="upload"
+                accept=".txt,.csv,text/csv,text/plain"
+                hidden
+                @change="read"
+              />
+              <el-button link type="primary" :icon="FileUp" @click="upload?.click()" :disabled="busy">
+                导入 TXT / CSV
+              </el-button>
+            </div>
+            <el-input
+              type="textarea"
+              v-model="raw"
+              @input="fileName = ''"
+              :rows="5"
+              resize="vertical"
+              placeholder="粘贴群号，用换行、空格或逗号分隔"
+              :disabled="busy"
+              aria-label="批量群号"
+            />
+            <small v-if="fileName" class="file clamp">
+              <FileText :size="14" />
+              {{ fileName }}
+            </small>
+            <p class="hint" :class="{ danger: disabled && numbers.length }">
+              每批最多 100 个群号，单个字段不超过 64 字符。文件请使用 UTF-8 单列格式。
+            </p>
+          </div>
+        </template>
+        <div>
+          <div class="between">
+            <b>验证消息</b>
+            <small class="muted">选填</small>
+          </div>
+          <el-input
+            v-model="verification"
+            :rows="2"
+            type="textarea"
+            placeholder="填写身份和申请原因，提交时可单独复制"
+            maxlength="100"
+            show-word-limit
+            :disabled="busy"
+            aria-label="批量验证消息"
+          />
+          <div class="tokens">
+            插入
+            <button
+              v-for="token in friends ? ['{昵称}', '{QQ号}', '{群号}'] : ['{群号}']"
+              :key="token"
+              :disabled="busy || verification.length + token.length > 100"
+              @click="verification += token"
+            >
+              {{ token }}
+            </button>
+          </div>
+        </div>
+      </template>
+      <template v-else-if="result">
+        <div class="chosen">
+          <component :is="step === 2 ? CircleCheck : ListChecks" :size="21" />
+          <b>{{ step === 2 ? '已登记' : '可登记' }} {{ result.count }} 条</b>
+          <button
+            v-if="skipped"
+            class="text-link"
+            :aria-pressed="skippedOnly"
+            @click="skippedOnly = !skippedOnly"
+          >
+            {{ skippedOnly ? '显示全部' : '仅看跳过' }} · {{ skipped }}
+          </button>
+          <span v-else>无重复或异常</span>
+        </div>
+        <div class="preview-rows">
+          <div class="item" v-for="(r, i) in rows" :key="i">
+            <div class="flex">
+              <b class="clamp">{{ r.name || (friends ? 'QQ ' + r.number : '群 ' + r.number) }}</b>
+              <small v-if="r.name" class="muted">{{ r.number }}</small>
+              <p v-if="r.verification && !r.reason" class="break">{{ r.verification }}</p>
+            </div>
+            <span :class="r.reason ? 'warn' : 'good'">
+              <component :is="r.reason ? Minus : Check" :size="14" />
+              {{ r.reason || (step === 2 ? '待提交' : '可登记') }}
+            </span>
+          </div>
+        </div>
+      </template>
+      <div class="handoff">
+        <Users :size="17" />
+        <div>
+          <b>需在 QQ 客户端提交</b>
+          <p>
+            当前协议无法主动发送申请。{{
+              friends ? '请打开来源群的成员名片，逐人提交。' : '请在 QQ 搜索群号，逐群提交。'
+            }}收到{{ friends ? '好友' : '本人入群' }}通知或同步名单后，财宝会自动核验结果。
+          </p>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <div class="actions end">
+        <el-button v-if="step === 1" :disabled="busy" :icon="ArrowLeft" @click="step = 0">
+          修改
+        </el-button>
+        <el-button v-else :disabled="busy" @click="visible = false">
+          {{ step === 2 ? '完成' : '取消' }}
+        </el-button>
+        <el-button
+          v-if="step === 0"
+          :icon="ListChecks"
+          type="primary"
+          :loading="busy"
+          :disabled="disabled"
+          @click="check(true)"
+        >
+          预检名单
+        </el-button>
+        <el-button
+          v-else-if="step === 1"
+          type="primary"
+          :loading="busy"
+          :disabled="!result?.count"
+          @click="check(false)"
+        >
+          加入待提交（{{ result?.count }}）
+        </el-button>
+        <el-button v-else type="primary" :icon="ArrowRight" @click="visit">查看待提交</el-button>
+      </div>
+    </template>
+  </el-dialog>
+</template>
+<style scoped>
+.steps,
+.steps > div,
+.steps span,
+.chosen,
+.tokens,
+.item,
+.item > span,
+.handoff,
+.file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.steps {
+  padding: 5px 0 4px;
+  justify-content: space-between;
+  counter-reset: step;
+}
+.steps > div {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.steps > div:not(:first-child) {
+  flex: 1;
+}
+.steps > div:not(:first-child)::before {
+  content: '';
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+.steps span {
+  border-radius: 50%;
+  width: 23px;
+  height: 23px;
+  justify-content: center;
+  background: var(--fog);
+  font-size: 12px;
+}
+.steps .done {
+  color: var(--primary);
+}
+.done span {
+  background: var(--active-fill);
+  color: white;
+}
+.chosen {
+  padding: 14px;
+  background: var(--pale);
+  border-radius: 12px;
+  color: var(--primary);
+}
+.chosen > :last-child {
+  margin-left: auto;
+  font-size: 13px;
+}
+.between {
+  margin-bottom: 8px;
+}
+.hint,
+.tokens,
+.file {
+  margin-top: 7px;
+}
+.tokens {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tokens button {
+  color: var(--primary);
+  background: var(--soft);
+  padding: 4px 9px;
+  border-radius: 7px;
+}
+.handoff {
+  align-items: flex-start;
+  padding: 13px 15px;
+  color: var(--body);
+  background: var(--fog);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.handoff svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.handoff p {
+  color: var(--body);
+  margin-top: 3px;
+}
+.preview-rows {
+  max-height: 38vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.item {
+  padding: 10px 4px;
+  justify-content: space-between;
+}
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+.item p {
+  font-size: 13px;
+  margin-top: 4px;
+}
+.item > span {
+  max-width: 47%;
+  font-size: 12px;
+  gap: 4px;
+}
+@media (max-width: 480px) {
+  .steps,
+  .steps > div {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .steps span {
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+  }
+  .chosen {
+    padding: 10px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+}
+</style>

@@ -13,14 +13,18 @@ from .schemas import QQ, GroupFriendIn, Kind
 router = APIRouter(prefix="/api")
 
 
-def check_member(db, aid, group, qq):
+def check_group(db, aid, group):
     g = contact(db, aid, "group", group)
-    c = contact(db, aid, "user", qq)
     require(
         g and g.listed and g.consent not in ("blocked", "unsubscribed"),
         "此群不可用或已拒绝联系",
         403,
     )
+
+
+def check_member(db, aid, group, qq):
+    check_group(db, aid, group)
+    c = contact(db, aid, "user", qq)
     require(not c or c.consent not in ("blocked", "unsubscribed"), "对方拒绝联系或已退订", 403)
     require(not c or not c.listed, "已经是好友，请直接查看好友记录", 409)
     return c
@@ -69,15 +73,25 @@ async def submitted(tid: int, u=Depends(staff)):
     with DB.begin() as db:
         t = one(db, Ticket, tid)
         require(
-            t.kind == "add_friend" and t.status == "pending" and t.subtype == "prepared",
+            t.kind in ("add_friend", "join_group")
+            and t.status == "pending"
+            and t.subtype == "prepared",
             "该条记录已更新，请刷新",
             409,
         )
-        check_member(db, t.account, t.group, t.qq)
+        if t.kind == "add_friend":
+            check_member(db, t.account, t.group, t.qq)
+        else:
+            g = contact(db, t.account, "group", t.group)
+            require(
+                not g or (not g.listed and g.consent not in ("blocked", "unsubscribed")),
+                "已经加入此群或群在拒绝联系名单中",
+                409,
+            )
         t.subtype = "submitted"
         t.result = "已在 QQ 提交，等待对方通过"
         t.actor = u.name
-    log("review", f"群好友申请 #{tid} 已手工提交", t.account, actor=u.name)
+    log("review", f"申请 #{tid} 已登记手工提交", t.account, actor=u.name)
     hub.push("tickets", t.account)
     return t.fields("flag")
 

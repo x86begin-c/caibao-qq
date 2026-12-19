@@ -304,6 +304,7 @@ async function backup() {
 }
 .swatches {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
@@ -340,7 +341,8 @@ async function backup() {
   .swatches button {
     flex: auto;
     justify-content: center;
-    padding: 10px 6px;
+    padding: 10px 5px;
+    min-width: 66px;
   }
 }
 </style>

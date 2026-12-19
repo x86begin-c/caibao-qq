@@ -493,7 +493,8 @@ a:hover {
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
+    /* A nonzero duration enables transition: all on controls that have no animation. */
+    transition: none !important;
     animation-duration: 0.01ms !important;
   }
 }

@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const py =
   process.env.PYTHON ||
   resolve(root, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
-const results = resolve(root, 'scratch/ui-check')
+const results = resolve(root, process.env.CAIBAO_TEST_RESULTS || 'scratch/ui-check')
 mkdirSync(results, { recursive: true })
 const child = spawn(py, ['-u', 'scripts/ui_fixture.py'], {
   cwd: root,

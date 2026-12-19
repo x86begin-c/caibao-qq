@@ -1,8 +1,36 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Copy, Search, UserRoundPlus, ClipboardList, RefreshCw } from 'lucide-vue-next'
-import { api, base, query, nameOf, ok, warn, tickets, copy, compactScreen, type Row } from '../state'
+import {
+  Copy,
+  Search,
+  UserRoundPlus,
+  ClipboardList,
+  RefreshCw,
+  ListPlus,
+  UsersRound,
+} from 'lucide-vue-next'
+import {
+  api,
+  base,
+  query,
+  nameOf,
+  ok,
+  warn,
+  tickets,
+  copy,
+  compactScreen,
+  state,
+  selected,
+  type Row,
+} from '../state'
+import RequestBatch from './RequestBatch.vue'
+const batch = ref<InstanceType<typeof RequestBatch>>()
+const chosen = ref<string[]>([])
+const syncing = ref(false),
+  accountId = state.aid
+const showSelected = ref(false)
+const multiple = ref(false)
 const compact = compactScreen(),
   router = useRouter()
 const drawer = ref(false),
@@ -27,6 +55,7 @@ const relations: Row = {
 const filtered = computed(() =>
   members.value.filter(
     (m) =>
+      (!showSelected.value || chosen.value.includes(String(m.user_id))) &&
       (!relation.value || m.relation === relation.value) &&
       [m.user_id, m.nickname, m.card]
         .join(' ')
@@ -35,12 +64,73 @@ const filtered = computed(() =>
   ),
 )
 const rows = computed(() => filtered.value.slice((page.value - 1) * 25, page.value * 25))
+const available = computed(() =>
+  filtered.value.filter((m) => m.relation === 'available').map((m) => String(m.user_id)),
+)
+const pageNumbers = computed(() =>
+  rows.value.filter((m) => m.relation === 'available').map((m) => String(m.user_id)),
+)
+const checked = computed(
+  () => !!pageNumbers.value.length && pageNumbers.value.every((n) => chosen.value.includes(n)),
+)
+function flipPage() {
+  if (checked.value) chosen.value = chosen.value.filter((n) => !pageNumbers.value.includes(n))
+  else addNumbers(pageNumbers.value)
+}
+function addNumbers(numbers: string[]) {
+  const combined = [...new Set([...chosen.value, ...numbers])]
+  if (combined.length > 100) return warn('每批最多 100 人，请缩小筛选范围或分批添加')
+  chosen.value = combined
+}
+function resetSelection() {
+  chosen.value = []
+  showSelected.value = false
+}
+watch(showSelected, () => {
+  page.value = 1
+})
+watch(
+  () => filtered.value.length,
+  (n) => {
+    page.value = Math.min(page.value, Math.ceil(n / 25) || 1)
+  },
+)
+function saved(items: Row[]) {
+  const ids = new Set(items.filter((t) => t.id).map((t) => t.number))
+  members.value.forEach((m) => {
+    if (ids.has(String(m.user_id))) m.relation = 'prepared'
+  })
+  resetSelection()
+  multiple.value = false
+}
+function beginBatch() {
+  if (!chosen.value.length) return
+  batch.value?.show(gid.value, [...chosen.value])
+}
 let sequence = 0
+let lookup = 0
 async function groupOptions(q = '') {
+  const seq = ++lookup
   const data = await api(base() + '/contacts' + query({ kind: 'group', listed: true, q, size: 100 }))
+  if (seq !== lookup || accountId !== state.aid) return
   groups.value = data.items.filter((g: Row) => !['blocked', 'unsubscribed'].includes(g.consent))
 }
-async function show(g?: Row) {
+async function syncGroups() {
+  if (syncing.value || accountId !== state.aid) return
+  syncing.value = true
+  try {
+    const data = await api(base(accountId) + '/sync/group', 'POST')
+    if (accountId !== state.aid || !drawer.value) return
+    await groupOptions()
+    ok('已同步 ' + data.count + ' 个群聊')
+  } finally {
+    syncing.value = false
+  }
+}
+async function show(g?: Row, bulk = false) {
+  lookup++
+  resetSelection()
+  multiple.value = bulk
   page.value = 1
   search.value = ''
   relation.value = ''
@@ -53,18 +143,22 @@ async function show(g?: Row) {
 }
 async function load() {
   const current = ++sequence
+  resetSelection()
   loading.value = true
   members.value = []
   page.value = 1
   try {
     const data = await api(base() + '/groups/' + gid.value + '/members')
-    if (current === sequence) members.value = data
+    if (current === sequence)
+      members.value = [...new Map<string, Row>(data.map((m: Row) => [String(m.user_id), m])).values()]
   } finally {
     if (current === sequence) loading.value = false
   }
 }
 function close() {
   sequence++
+  lookup++
+  resetSelection()
   drawer.value = false
   members.value = []
   loading.value = false
@@ -79,7 +173,7 @@ function select(m: Row) {
   verification.value = ''
 }
 async function prepare(submitted: boolean) {
-  if (!person.value) return
+  if (!person.value || accountId !== state.aid) return
   if (!gid.value) return warn('请先选择来源群')
   const m = person.value
   busy.value = true
@@ -110,10 +204,11 @@ function chat(m: Row, at = false) {
 defineExpose({ show })
 </script>
 <template>
+  <RequestBatch ref="batch" @saved="saved" @navigate="close" />
   <el-drawer
     :model-value="drawer"
     title="群成员 · 添加群好友"
-    size="710px"
+    size="760px"
     @close="close"
     destroy-on-close
   >
@@ -143,8 +238,49 @@ defineExpose({ show })
         />
         <el-button :icon="ClipboardList" @click="review">添加记录</el-button>
       </div>
-      <div class="note">
-        选择成员后，请在 QQ 群内提交好友申请。对方通过后，系统根据好友通知或同步名单核验。
+      <div class="pick-mode">
+        <div class="flex">
+          <b>{{ multiple ? '批量选择群成员' : '添加群好友' }}</b>
+          <p>
+            {{
+              multiple
+                ? '跨页保留已选项。切换群或刷新会清空选择。'
+                : '可单独添加，也可以批量勾选后在 QQ 中提交。'
+            }}
+          </p>
+        </div>
+        <el-button
+          :icon="UsersRound"
+          :type="multiple ? 'default' : 'primary'"
+          @click="
+            () => {
+              multiple = !multiple
+              resetSelection()
+            }
+          "
+        >
+          {{ multiple ? '退出多选' : '批量选择' }}
+        </el-button>
+      </div>
+      <div class="note" v-if="!gid">
+        <p>
+          {{
+            selected?.online
+              ? '请选择已加入的群，只显示这个 QQ 有权查看的成员。'
+              : '当前 QQ 离线，请先在账号管理中恢复连接。'
+          }}
+        </p>
+        <el-button
+          link
+          type="primary"
+          :icon="RefreshCw"
+          :loading="syncing"
+          v-if="selected?.online"
+          @click="syncGroups"
+        >
+          同步群列表
+        </el-button>
+        <el-button v-else link type="primary" @click="router.push('/accounts')">账号管理</el-button>
       </div>
       <template v-if="gid">
         <div class="row">
@@ -165,12 +301,52 @@ defineExpose({ show })
             <el-option v-for="(v, k) in relations" :label="v" :value="k" :key="k" />
           </el-select>
         </div>
+        <div v-if="multiple" class="check-bar">
+          <el-checkbox
+            :model-value="checked"
+            :indeterminate="!checked && pageNumbers.some((n) => chosen.includes(n))"
+            :disabled="!pageNumbers.length"
+            @change="flipPage"
+          >
+            本页可申请
+          </el-checkbox>
+          <button class="text-link" :disabled="!available.length" @click="addNumbers(available)">
+            选择筛选结果（{{ available.length }}）
+          </button>
+          <button
+            v-if="chosen.length || showSelected"
+            class="text-link"
+            @click="showSelected = !showSelected"
+          >
+            {{ showSelected ? '查看全部' : '只看已选' }}
+          </button>
+        </div>
         <div v-loading="loading">
           <Empty
             v-if="!filtered.length"
             :title="loading ? '正在获取可访问的成员' : '暂无匹配的群成员'"
           />
-          <div class="person" v-for="m in rows" :key="m.user_id">
+          <div
+            class="person"
+            v-for="m in rows"
+            :key="m.user_id"
+            :class="{ picked: multiple && chosen.includes(String(m.user_id)) }"
+          >
+            <el-checkbox
+              v-if="multiple"
+              :aria-label="'选择成员 ' + m.user_id"
+              :disabled="
+                m.relation !== 'available' ||
+                (chosen.length >= 100 && !chosen.includes(String(m.user_id)))
+              "
+              :model-value="chosen.includes(String(m.user_id))"
+              @change="
+                (yes: any) =>
+                  yes
+                    ? addNumbers([String(m.user_id)])
+                    : (chosen = chosen.filter((n) => n !== String(m.user_id)))
+              "
+            />
             <div class="row flex">
               <Face :qq="String(m.user_id)" :name="m.card || m.nickname || String(m.user_id)" />
               <div class="flex">
@@ -183,7 +359,14 @@ defineExpose({ show })
                 </div>
               </div>
             </div>
-            <div class="actions">
+            <span
+              class="relation"
+              v-if="multiple"
+              :class="m.relation === 'available' ? 'good' : 'muted'"
+            >
+              {{ relations[m.relation] }}
+            </span>
+            <div class="actions" v-else>
               <el-button
                 v-if="m.relation === 'available'"
                 :icon="UserRoundPlus"
@@ -214,6 +397,19 @@ defineExpose({ show })
         <Pager v-model="page" :size="25" :total="filtered.length" />
       </template>
     </div>
+    <template v-if="multiple && gid" #footer>
+      <div class="between bottom-summary">
+        <div>
+          已选
+          <b>{{ chosen.length }}</b>
+          / 100
+          <button v-if="chosen.length" class="text-link" @click="resetSelection">清空</button>
+        </div>
+        <el-button type="primary" :icon="ListPlus" :disabled="!chosen.length" @click="beginBatch">
+          批量添加好友
+        </el-button>
+      </div>
+    </template>
   </el-drawer>
   <el-dialog
     :model-value="!!person"
@@ -265,6 +461,91 @@ defineExpose({ show })
   </el-dialog>
 </template>
 <style scoped>
+.pick-mode,
+.check-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pick-mode {
+  background: var(--pale);
+  padding: 14px 16px;
+  border-radius: 13px;
+  color: var(--ink);
+}
+.pick-mode p {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--body);
+}
+.check-bar {
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--fog);
+  gap: 8px 18px;
+}
+.check-bar .text-link,
+.bottom-summary .text-link {
+  font-size: 13px;
+}
+.bottom-summary .text-link {
+  display: inline-flex;
+  margin-left: 6px;
+}
+.bottom-summary b {
+  color: var(--primary);
+}
+.relation {
+  font-size: 12px;
+  text-align: right;
+}
+.person.picked {
+  background: var(--pale);
+}
+.person :deep(.el-checkbox) {
+  padding-inline: 7px;
+  min-height: 40px;
+}
+.person :deep(.el-checkbox__inner) {
+  height: 17px;
+  width: 17px;
+}
+.person :deep(.el-checkbox__inner:after) {
+  left: 5px;
+  top: 2px;
+}
+.person .flex {
+  min-width: 0;
+}
+@media (max-width: 500px) {
+  .pick-mode {
+    padding: 10px;
+    gap: 6px;
+  }
+  .pick-mode .el-button {
+    padding: 0 10px;
+  }
+  .pick-mode b {
+    font-size: 13px;
+  }
+  .pick-mode p {
+    font-size: 11px;
+  }
+  .bottom-summary {
+    font-size: 12px;
+  }
+  .check-bar {
+    column-gap: 9px;
+  }
+  .check-bar .text-link {
+    font-size: 12px;
+  }
+  .check-bar :deep(.el-checkbox__label) {
+    font-size: 12px;
+  }
+}
+
 .person {
   display: flex;
   align-items: center;

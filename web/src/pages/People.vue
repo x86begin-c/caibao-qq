@@ -12,6 +12,8 @@ import {
   Star,
   History,
   UserCheck,
+  UsersRound,
+  SlidersHorizontal,
   Bookmark,
   Check,
   X,
@@ -141,6 +143,7 @@ function show(c?: Row, t = 'info') {
       keywords: '',
       welcome: '',
       auto_approve: false,
+      friend_trigger: '',
       automation: false,
       ...clone(c?.policy || {}),
     },
@@ -276,13 +279,32 @@ function chat(c: Row) {
       </div>
       <div class="shortcuts">
         <template v-if="!crm">
-          <button @click="tickets(group ? 'group_request' : 'friend_request')">
+          <button
+            @click="
+              router.push({
+                path: '/requests',
+                query: { kind: group ? 'group_request' : 'friend_request' },
+              })
+            "
+          >
             <UserCheck />
             {{ group ? '入群审核' : '好友申请' }}
           </button>
           <button @click="tickets('add_friend')">
             <History />
             群好友添加记录
+          </button>
+          <button v-if="group && canWrite" @click="router.push('/requests?tab=groups&start=groups')">
+            <UsersRound />
+            批量加群
+          </button>
+          <button v-if="!group && canWrite" @click="router.push('/requests?tab=friends&start=friends')">
+            <UserRoundPlus />
+            批量添加好友
+          </button>
+          <button v-if="isAdmin" @click="router.push('/requests?tab=rules')">
+            <SlidersHorizontal />
+            自动规则
           </button>
           <button v-if="group && canWrite" @click="action('favorite')">
             <Star />
@@ -512,7 +534,15 @@ function chat(c: Row) {
       </template>
       <template v-if="tab === 'rules'">
         <el-form-item label="允许群内自动化和定时发送">
-          <el-switch v-model="form.policy.automation" :disabled="!isAdmin" />
+          <el-switch
+            v-model="form.policy.automation"
+            :disabled="!isAdmin"
+            @change="
+              (v: any) => {
+                if (!v) form.policy.friend_trigger = ''
+              }
+            "
+          />
         </el-form-item>
         <el-form-item label="自动审批入群申请">
           <el-switch v-model="form.policy.auto_approve" :disabled="!isAdmin" />
@@ -524,6 +554,15 @@ function chat(c: Row) {
             :disabled="!isAdmin"
             placeholder="逗号分隔，匹配任意一个"
           />
+        </el-form-item>
+        <el-form-item label="群好友口令">
+          <el-input
+            v-model="form.policy.friend_trigger"
+            :disabled="!isAdmin || !form.policy.automation"
+            maxlength="500"
+            placeholder="例如 加我好友，多个口令用逗号分隔"
+          />
+          <p class="hint">已授权群中，成员发送完整口令后自动进入待添加名单。留空关闭。</p>
         </el-form-item>
         <el-form-item label="群内欢迎语">
           <el-input

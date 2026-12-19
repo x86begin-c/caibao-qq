@@ -31,17 +31,17 @@ watch(date, () => emit('midnight'))
   <section class="heading sky">
     <Seascape />
     <div class="welcome">
+      <div class="date">
+        <CalendarDays :size="14" />
+        {{ date }}
+        <i />
+        全部账号
+      </div>
       <h1>
         <span class="sr-only">运营概览 ·</span>
         {{ greeting }}，
         <span class="username">{{ state.user?.name }}</span>
       </h1>
-      <p>
-        <CalendarDays :size="15" />
-        {{ date }}
-        <i />
-        全部账号
-      </p>
       <div class="actions">
         <el-button
           type="primary"
@@ -72,213 +72,256 @@ watch(date, () => emit('midnight'))
 </template>
 <style scoped>
 .sky {
-  background: linear-gradient(105deg, var(--hero-start), var(--hero-mid) 39%, var(--hero-end));
+  --from: var(--mast);
   position: relative;
   overflow: hidden;
   isolation: isolate;
-  padding: 24px clamp(24px, 2.2vw, 37px);
-  border-radius: 20px;
-  margin-bottom: 19px;
-  color: var(--hero-ink);
-  border: 1px solid color-mix(in srgb, var(--hero-body) 7%, transparent);
+  color: #fff;
+  background: var(--from);
+  border-radius: 19px;
+  border: 1px solid #ffffff0f;
+  min-height: 180px;
+  padding: 25px clamp(24px, 2.35vw, 42px);
+  margin-bottom: 18px;
+  box-shadow: 0 4px 16px -9px #10353d33;
 }
 .sky .seascape {
   position: absolute;
-  right: 0;
-  top: -4%;
-  height: 109%;
-  width: auto;
-  aspect-ratio: 1450/475;
+  height: auto;
+  width: clamp(650px, 66%, 945px);
+  right: -1px;
+  top: 50%;
+  transform: translateY(-47%);
+  z-index: -2;
+  mask-image: linear-gradient(90deg, transparent 0%, #0005 13%, #000 42%);
+}
+.sky:before {
+  content: '';
+  position: absolute;
+  inset: 0;
   z-index: -1;
-  mask-image: linear-gradient(90deg, transparent, #00000024 11%, #000000ac 26%, #000 43%);
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 54% 160% at 12% 120%, #08958336, transparent),
+    linear-gradient(100deg, var(--from) 4%, transparent 74%);
+}
+.sky:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at -17% 157%,
+    transparent 51%,
+    #c8fff31c 51.25%,
+    transparent 51.5%,
+    transparent 56%,
+    #c8fff30e 56.25%,
+    transparent 56.5%
+  );
+  width: 52%;
 }
 .welcome {
+  max-width: 100%;
   min-width: 0;
-  max-width: 70%;
 }
-h1 {
-  max-width: clamp(310px, 38vw, 650px);
+.date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--caption);
+  font-size: 12px;
+  font-weight: 470;
+  letter-spacing: 0.04em;
+  white-space: pre;
+}
+.date i {
+  height: 10px;
+  width: 1px;
+  background: currentColor;
+  opacity: 0.48;
+  margin-inline: 5px;
 }
 h1 {
   display: flex;
   align-items: baseline;
   white-space: nowrap;
-  letter-spacing: 0.005em;
-  font-size: 27px;
-  font-weight: 700;
-  line-height: 1.38;
+  line-height: 1.28;
+  font-size: clamp(26px, 2vw, 34px);
+  font-weight: 670;
+  letter-spacing: 0.015em;
+  margin-top: 9px;
+  max-width: min(45vw, 600px);
 }
 .username {
-  font-weight: 680;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: -0.018em;
-}
-.sky p {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--hero-body);
-  font-size: 13px;
-  white-space: pre;
-  margin-top: 6px;
-}
-p i {
-  height: 11px;
-  width: 1px;
-  background: currentColor;
-  opacity: 0.38;
-  margin-inline: 5px;
+  letter-spacing: -0.027em;
 }
 .actions {
-  margin-top: 19px;
-  gap: 11px;
+  margin-top: 21px;
+  gap: 10px;
 }
-.el-button {
-  height: 36px;
+.sky .el-button {
+  height: 37px;
   padding-inline: 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  box-shadow: none;
+  font-weight: 560;
 }
-.el-button:not(.el-button--primary) {
-  background: var(--glass);
-  color: var(--hero-ink);
+.sky .el-button--primary {
+  background: var(--cta);
   border-color: transparent;
-  box-shadow: 0 2px 5px #21427a0b;
+  color: var(--mast);
 }
-.el-button:not(.el-button--primary):hover {
-  border-color: var(--el-color-primary-light-7);
-  color: var(--primary);
+.sky .el-button:not(.el-button--primary) {
+  background: #ffffff12;
+  border: 1px solid #e7fffa42;
+  color: #fff;
+  backdrop-filter: blur(10px);
+}
+.sky .el-button:hover {
+  background: white;
+  color: var(--mast);
+  border-color: transparent;
 }
 .pending {
-  border-radius: 9px;
-  line-height: 18px;
-  font-weight: 650;
-  background: var(--soft);
-  color: var(--primary);
   font-size: 11px;
-  padding-inline: 5px;
+  font-weight: 650;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #ffffff35;
 }
-@media (min-width: 1300px) {
-  .sky .seascape {
-    height: 123%;
-    top: -13%;
-  }
-}
-@media (min-width: 1620px) {
+@media (min-width: 1580px) {
   .sky {
-    padding-block: 30px;
-  }
-  .sky .seascape {
-    height: 131%;
-    top: -19%;
+    min-height: 200px;
+    padding-block: 32px;
   }
 }
-@media (max-width: 1160px) {
+@media (max-width: 1180px) {
   .sky {
-    padding: 22px 24px;
+    min-height: 166px;
+    padding: 21px 24px;
   }
   .sky .seascape {
-    height: 103%;
-    top: 0;
+    width: 610px;
+  }
+  .sky .el-button {
+    padding-inline: 13px;
+  }
+  .sky:before {
+    background: linear-gradient(90deg, var(--from) 6%, transparent 82%);
   }
 }
-@media (max-width: 840px) {
+@media (max-width: 980px) {
   .sky {
-    padding: 19px 20px;
+    padding: 20px;
   }
   .sky .seascape {
-    mask-image: linear-gradient(90deg, transparent 11%, #000 58%);
+    width: 585px;
   }
-}
-@media (max-width: 720px) {
-  .sky {
-    padding: 19px 17px 17px;
-    border-radius: 17px;
-    margin-bottom: 13px;
-  }
-  .sky .seascape {
-    right: -62px;
-    top: 0;
-    height: 106%;
-    mask-image: linear-gradient(90deg, transparent 23%, #000 74%);
-  }
-  .welcome {
-    max-width: 100%;
-  }
-  .task {
-    display: none;
-  }
-  .sky .el-button.mass {
-    background: var(--active-fill);
-    color: white;
-    box-shadow: 0 3px 8px var(--accent-shadow);
-  }
-  .sky .el-button.mass:hover {
-    color: white;
-  }
-  .sky h1 {
-    max-width: 57vw;
-    font-size: 22px;
-  }
-  .sky p {
-    font-size: 11px;
-    gap: 4px;
-  }
-  .sky p svg {
-    width: 13px;
-  }
-  .sky p i {
-    margin-inline: 3px;
-  }
-  .actions {
-    gap: 8px;
-    margin-top: 18px;
-  }
-  .el-button {
-    font-size: 12px;
-    height: 37px;
+  .sky .el-button {
     padding-inline: 12px;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 760px) {
   .sky .seascape {
-    right: -87px;
-    top: 0;
-    height: 100%;
-    mask-image: linear-gradient(90deg, transparent 40%, #000 64%);
+    width: 555px;
+    right: -46px;
   }
-  .sky h1 {
-    max-width: 54vw;
-    font-size: 21px;
+  .sky:before {
+    background: linear-gradient(
+      90deg,
+      var(--from) 0%,
+      color-mix(in srgb, var(--from) 65%, transparent) 34%,
+      transparent 78%
+    );
   }
-  .sky p {
-    font-weight: 500;
+  .sky .task {
+    display: none;
+  }
+  .sky .el-button.mass {
+    background: var(--cta);
+    color: var(--mast);
+    border-color: transparent;
+  }
+  h1 {
+    font-size: 24px;
+    max-width: 60vw;
+  }
+  .sky {
+    padding: 20px;
+    margin-bottom: 13px;
+    min-height: 156px;
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 545px) {
   .sky {
-    padding-inline: 13px;
+    min-height: 153px;
+    border-radius: 16px;
+    padding: 17px;
   }
   .sky .seascape {
-    right: -109px;
-    top: 0;
-    height: 100%;
-    mask-image: linear-gradient(90deg, transparent 41%, #000 68%);
+    width: 520px;
+    right: -73px;
+    transform: translateY(-49%);
+    mask-image: none;
   }
-  .sky h1 {
-    max-width: 55vw;
-    font-size: 19px;
+  .sky:before {
+    background:
+      linear-gradient(
+        90deg,
+        var(--from) 4%,
+        color-mix(in srgb, var(--from) 82%, transparent) 32%,
+        transparent 76%
+      ),
+      linear-gradient(0deg, #001f294d, transparent 43%);
   }
-  .el-button {
-    padding-inline: 9px;
+  h1 {
+    font-size: 22px;
+    max-width: 52vw;
+    margin-top: 11px;
   }
-  .sky p {
+  .date {
+    font-size: 11px;
+    letter-spacing: 0;
+    gap: 5px;
+  }
+  .date i {
+    margin-inline: 1px;
+  }
+  .actions {
+    gap: 8px;
+    margin-top: 21px;
+  }
+  .sky .el-button {
+    height: 37px;
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .sky .el-button:not(.mass):not(.el-button--primary) {
+    background: #163b40aa;
+  }
+}
+@media (max-width: 379px) {
+  .sky {
+    padding: 16px 12px;
+    min-height: 0;
+  }
+  h1 {
+    font-size: 20px;
+  }
+  .date {
     font-size: 10px;
   }
-  .sky .actions .el-button:not(.el-button--primary) {
-    background-color: var(--card);
+  .sky .seascape {
+    right: -94px;
   }
-  .sky .actions {
-    gap: 6px;
+  .sky .el-button {
+    padding-inline: 8px;
   }
 }
 </style>

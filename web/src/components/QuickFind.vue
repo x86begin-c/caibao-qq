@@ -10,6 +10,8 @@ const keywords: Record<string, string> = {
   '/accounts': '个人 QQ 账号 接入 扫码登录 二维码 NapCat 令牌 连接 登录',
   '/friends': '群发 好友申请 联系授权 退订',
   '/groups': '群友 群成员 加群 添加好友 添加群好友 群发 入群审核',
+  '/requests':
+    '自动好友 加好友 批量申请加群 进群审核 批量选择好友 自动审批 自动规则 群好友口令 群申请 验证消息',
   '/messages': '私聊 会话 消息 发送 回执',
   '/templates': '图文 素材',
   '/tasks': '计划 群发 日程 发送',
@@ -20,7 +22,7 @@ const keywords: Record<string, string> = {
   '/site': '网站 API Webhook',
   '/stats': '报表 趋势 分析 图表',
   '/logs': '审计 记录',
-  '/settings': '设备 安全 用户 权限 备份 外观 主题配色 深色模式 海湾蓝 暮紫 松绿',
+  '/settings': '设备 安全 用户 权限 备份 外观 主题配色 深色模式 深海青 海湾蓝 暮紫 松绿',
 }
 const router = useRouter()
 const open = ref(false),
