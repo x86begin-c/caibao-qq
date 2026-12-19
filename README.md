@@ -6,6 +6,20 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.7.0
+
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.7.0/docs/windows.md)
+
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.7.0/caibao-1.7.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.7.0/docs/server-qq.md)
+
+[Windows 使用方法](https://github.com/x86begin-c/caibao-qq#windows-使用方法) · [Linux 使用方法](https://github.com/x86begin-c/caibao-qq#linux-使用方法) · [最低与推荐服务器配置](https://github.com/x86begin-c/caibao-qq#服务器配置)
+
+**Icalingua++ 与 NapCat 双协议**　Windows 运行包双击 **启动财宝-Icalingua++.cmd**。Linux 在通用版中运行 `sh start.sh`。首次输入个人 QQ 号，用手机 QQ 扫码确认。原有 NapCat 用户可沿用原启动方式和数据。
+
+**批量申请**　一次最多选 100 项，支持群友多选、群号导入、预检、逐条提交和结果核验。仅 Icalingua++ 支持直接发起，主动加群有上游风控限制。申请对象须同意接收。请以 QQ 实际通知和名单为准。
+
+[双协议接入手册](https://github.com/x86begin-c/caibao-qq/blob/v1.7.0/docs/icalingua.md) · [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.7.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.7.0)
+
 ## 财宝 1.6.0
 
 **[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/windows.md)
