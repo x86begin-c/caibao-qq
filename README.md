@@ -6,6 +6,18 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.1
+
+**[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.1/docs/windows.md)
+
+**[通用版 · Linux / Docker](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.1/caibao-1.8.1.zip.sha256) · [服务器配置](https://github.com/x86begin-c/caibao-qq/tree/v1.8.1#服务器配置) · [Linux 启动](https://github.com/x86begin-c/caibao-qq/tree/v1.8.1#linux-使用方法)
+
+[工作台图解](https://github.com/x86begin-c/caibao-qq/blob/v1.8.1/docs/workbench.md) · [iPhone 操作](https://github.com/x86begin-c/caibao-qq/blob/v1.8.1/docs/devices.md) · [升级备份](https://github.com/x86begin-c/caibao-qq/blob/v1.8.1/docs/deployment.md#从旧版本升级到财宝-180)
+
+- **Windows 自动配对**　完整解压后双击 **启动财宝.cmd**，首次安装在本机核对来源及许可，财宝自动准备、校验和启动组件。首次接入用手机 QQ 扫码，无需填写管理链接和令牌。
+- **取码检测**　Icalingua++ 取码失败时可检查组件、目录与网络，或直接在原窗口选择 **用 NapCat 扫码**。同一账号切换前保留身份核对。使用 NapCat 时，主动加好友和申请入群需在 QQ 内提交。
+- **升级**　先停机并备份原数据与密钥。新程序解压到单独目录，保留原 Windows 用户及数据位置。公开包不包含 QQ 和 NapCat 程序，缺少组件时需要联网。NapCat 商业使用需另获授权。
+
 ## 财宝 1.8.0
 
 **[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.0/caibao-1.8.0-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.0/docs/windows.md)
