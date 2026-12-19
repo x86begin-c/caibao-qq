@@ -17,9 +17,9 @@ RUN --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then export PIP_CERT=/run/secrets/build_ca; fi; \
     if [ "$WITH_POSTGRES" = "1" ]; then requirements=requirements-postgres.txt; else requirements=requirements.txt; fi; \
     pip install --no-cache-dir --requirement "$requirements" \
-    && groupadd --system --gid 10001 yunqiao \
-    && useradd --system --uid 10001 --gid 10001 --no-create-home yunqiao \
-    && install -d -m 0700 -o yunqiao -g yunqiao /app/data
+    && groupadd --system --gid 10001 caibao \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home caibao \
+    && install -d -m 0700 -o caibao -g caibao /app/data
 RUN install -d -m 0700 -o 10001 -g 10001 /run/caibao/qq1 /run/caibao/qq2 /run/caibao/qq3
 COPY --chown=10001:10001 app/ ./app/
 COPY --from=frontend --chown=10001:10001 /export/ ./web/dist/

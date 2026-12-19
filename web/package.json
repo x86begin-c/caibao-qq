@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "test:ui": "node ../scripts/browser-test.mjs",
     "test:phone": "node ../scripts/phone-test.mjs",
     "test:appearance": "node ../scripts/appearance-test.mjs",
+    "test:promo": "node ../scripts/promo-test.mjs",
     "test:scan": "node ../scripts/scan-test.mjs",
     "test:hosted": "node ../scripts/hosted-test.mjs",
     "test:windows": "node ../scripts/hosted-test.mjs --windows"

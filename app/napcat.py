@@ -13,7 +13,7 @@ from pydantic import Field
 from sqlalchemy import select
 
 from . import hosted, onebot
-from .auth import COOKIE, admin
+from .auth import admin, session_token
 from .core import Problem, digest, hub, identity, log, one, require, reveal, seal
 from .db import DB, Account, NapCatAccess, NapCatBinding, Session, now
 from .napcat_client import UNAVAILABLE, WebUI, parse_access, reverse_base, sources
@@ -99,7 +99,7 @@ async def shutdown():
 
 
 def owner(req):
-    return digest(req.cookies[COOKIE])
+    return digest(session_token(req))
 
 
 def check_flow(scan, req):
@@ -236,7 +236,7 @@ async def start(data: Start, req: Request):
             raise
         try:
             version = await client.version()
-            require(identity(req.cookies[COOKIE]), "请重新登录", 401)
+            require(identity(session_token(req)), "请重新登录", 401)
             if data.remember and data.access:
                 with DB.begin() as db:
                     db.merge(NapCatAccess(endpoint=data.source, secret=seal(access)))
@@ -482,7 +482,7 @@ async def bind(data: Bind, req: Request, user=Depends(admin)):
         config = await flow.client.config()
         person = await same_qq(flow)
         check_flow(data.scan, req)
-        active = identity(req.cookies[COOKIE])
+        active = identity(session_token(req))
         require(active and active.role == "admin", "管理员登录已失效", 403)
         aid, wanted, exists = reserve(flow, person, config, base, data.migrate)
         if data.migrate:

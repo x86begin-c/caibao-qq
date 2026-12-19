@@ -191,6 +191,7 @@ def test_settings_do_not_clear_2fa_or_enable_sample_ports(tmp_path):
 
 def test_windows_runtime_env_isolated(tmp_path, monkeypatch):
     keys = (
+        "CAIBAO_KEY",
         "YUNQIAO_KEY",
         "DATABASE_URL",
         "NAPCAT_WEBUI_TOKEN",

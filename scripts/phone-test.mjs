@@ -57,7 +57,11 @@ try {
     await page.screenshot({ path: resolve(results, 'phone-' + name + '.png'), scale: 'css' })
   }
   const api = async (path, method = 'GET', data) => {
-    const r = await pc.request.fetch(local + '/api' + path, { method, data, headers: { 'X-YQ': '1' } })
+    const r = await pc.request.fetch(local + '/api' + path, {
+      method,
+      data,
+      headers: { 'X-Caibao': '1' },
+    })
     assert.equal(r.status(), 200, path)
     return r.json()
   }

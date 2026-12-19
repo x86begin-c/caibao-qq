@@ -29,8 +29,8 @@ def test_bootstrap_cookie_permissions_and_rotation(client):
     assert not (DATA / "setup-code").exists()
     with DB() as db:
         assert db.scalar(select(User)).digest.startswith("$argon2id$")
-        assert db.scalar(select(Session)).token != c.cookies["yq_session"]
-    assert c.post("/api/logout", headers={"X-YQ": "0"}).status_code == 403
+        assert db.scalar(select(Session)).token != c.cookies["caibao_session"]
+    assert c.post("/api/logout", headers={"X-Caibao": "0"}).status_code == 403
     ok(c.put("/api/password", json={"current": TEST_PASSWORD, "password": "new-long-password"}))
     assert c.get("/api/users").status_code == 401
     assert c.post("/api/login", json=login).status_code == 401

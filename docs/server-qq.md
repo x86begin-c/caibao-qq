@@ -23,7 +23,7 @@
 |项目|要求|
 |---|---|
 |主机|推荐长期在线的 Linux 主机，Docker Engine 与 Compose v2。Windows 可使用 Docker Desktop 的 Linux 容器。|
-|资源|一个 QQ 可从 2 核、4 GB 内存、30 GB 磁盘开始评估。多账号建议从 4 核、8 GB 内存起步，按实际 QQ 内存和消息量调整。构建时需额外可用内存与磁盘。这是容量建议，未经真实 QQ 负载压测。|
+|资源|一个 QQ 轻量起步 2 核、4 GB 内存、30 GB SSD，长期推荐 4 核、8 GB 内存、50 GB SSD。2 至 3 个 QQ 从 4 核、8 GB 内存、50 GB SSD 起步，长期推荐 8 核、16 GB 内存、80 GB SSD。构建另需可用内存与磁盘。详见[配置表](../README.md#服务器配置)和[估算依据](deployment.md#服务器容量说明)，未经真实 QQ 多账号压测。|
 |本地镜像|与主机架构匹配，包含 Linux QQ、兼容 NapCat、`/bin/bash` 和 `/app/entrypoint.sh`，支持 `NAPCAT_UID` 与 `NAPCAT_GID`。配置目录为 `/app/napcat/config`，QQ 数据目录为 `/app/.config/QQ`。无需图形桌面。|
 |管理接口|需要支持 `WEBUI_TOKEN` 或 `NAPCAT_WEBUI_SECRET_KEY`、在容器内部监听 6099、支持[扫码、配置回读与身份核验](research.md#个人-qq-扫码依据)。重启后恢复还需快捷登录接口。|
 |连接|财宝向 QQ 端请求登录码，QQ 端向财宝建立 OneBot v11 反向 WebSocket。两者均走 Docker 内部网络。QQ 端需能正常访问腾讯服务。|

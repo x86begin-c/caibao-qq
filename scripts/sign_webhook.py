@@ -36,7 +36,11 @@ def main():
     data = json.loads(args.json_file.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or not data.get("id") or not data.get("event"):
         parser.error("请填写唯一事件 id 和 event")
-    key = os.getenv("YQ_HOOK_SECRET") or getpass.getpass("签名密钥（不会显示） ")
+    key = (
+        os.getenv("CAIBAO_HOOK_SECRET")
+        or os.getenv("YQ_HOOK_SECRET")
+        or getpass.getpass("签名密钥（不会显示） ")
+    )
     if len(key) < 24:
         parser.error("签名密钥至少 24 个字符")
     body, headers = signed_body(data, key)

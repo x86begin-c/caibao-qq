@@ -111,4 +111,4 @@ def make_request(event, secret):
 .venv/bin/python scripts/sign_webhook.py event.json --send http://127.0.0.1:3000/api/hooks/1
 ```
 
-脚本也可通过 `YQ_HOOK_SECRET` 环境变量读取签名密钥。仅签名只需要 Python 标准库，提交需安装 httpx。测试成功后，待办中心应出现网站订单审批。重发同一事件不会新增任务。实际上线前与 aizc.club 负责人确认事件唯一性、业务授权、回调重试和失败补偿。
+脚本也可通过 `CAIBAO_HOOK_SECRET` 环境变量读取签名密钥。仅签名只需要 Python 标准库，提交需安装 httpx。测试成功后，待办中心应出现网站订单审批。重发同一事件不会新增任务。实际上线前与 aizc.club 负责人确认事件唯一性、业务授权、回调重试和失败补偿。

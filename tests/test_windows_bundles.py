@@ -46,7 +46,7 @@ def application(root):
     )
     for name in (
         "data/master.key",
-        "data/yunqiao.db",
+        "data/caibao.db",
         "profiles/qq1/session",
         "extra.zip",
         ".env",

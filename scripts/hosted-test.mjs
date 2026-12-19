@@ -47,7 +47,7 @@ try {
     const r = await page.request.fetch(local + '/api/' + path, {
       method: data ? 'POST' : 'GET',
       data,
-      headers: { 'X-YQ': '1' },
+      headers: { 'X-Caibao': '1' },
     })
     assert.equal(r.status(), 200, path)
     return r.json()

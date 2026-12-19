@@ -123,7 +123,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.5.0",
+    version="1.5.1",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -179,7 +179,9 @@ async def guard(req: Request, call_next):
     writing = req.method not in ("GET", "HEAD", "OPTIONS")
     hook = path.startswith("/api/hooks/")
     if writing:
-        if not hook and (req.headers.get("x-yq") != "1" or not same_site(req)):
+        if not hook and (
+            req.headers.get("x-caibao", req.headers.get("x-yq")) != "1" or not same_site(req)
+        ):
             return JSONResponse({"detail": "请求来源校验失败"}, 403)
         length = req.headers.get(
             "content-length", "" if "transfer-encoding" in req.headers else "0"
@@ -218,7 +220,7 @@ app.websocket("/onebot/{aid}")(onebot.connect)
 
 @app.websocket("/api/live")
 async def live(ws: WebSocket):
-    token = ws.cookies.get(auth.COOKIE)
+    token = auth.session_token(ws)
     if not same_site(ws) or not identity(token):
         await ws.close(code=1008)
         return

@@ -124,10 +124,11 @@ async def run(sock, port, webui=None):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="yunqiao-ui-") as folder:
+    with tempfile.TemporaryDirectory(prefix="caibao-ui-") as folder:
         os.environ["DATA_DIR"] = folder
         for k in (
             "CAIBAO_QQ_COUNT",
+            "CAIBAO_KEY",
             "YUNQIAO_KEY",
             "DATABASE_URL",
             "SECURE_COOKIE",

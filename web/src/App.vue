@@ -40,6 +40,7 @@ import Brand from './components/Brand.vue'
 import Appearance from './components/Appearance.vue'
 import QuickFind from './components/QuickFind.vue'
 import Tickets from './components/Tickets.vue'
+import PromoFloat from './components/PromoFloat.vue'
 const route = useRoute(),
   router = useRouter()
 const slim = ref(localStorage.sidebar === 'slim'),
@@ -261,6 +262,7 @@ onMounted(start)
           />
         </router-view>
       </main>
+      <PromoFloat :small="small" />
     </div>
     <nav class="mobile-tabs" aria-label="快捷导航" :inert="mobile">
       <router-link v-for="item in favorites" :key="item.path" :to="item.path">

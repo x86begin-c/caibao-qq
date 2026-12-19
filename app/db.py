@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 import time
 from datetime import datetime
@@ -26,11 +27,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
 
+from .compat import PREVIOUS_NAME, local_database
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.getenv("DATA_DIR", ROOT / "data")).resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 TZ = ZoneInfo("Asia/Shanghai")
-DB_URL = os.getenv("DATABASE_URL", f"sqlite:///{(DATA / 'yunqiao.db').as_posix()}")
+DB_URL = os.getenv("DATABASE_URL") or f"sqlite:///{local_database(DATA).as_posix()}"
 engine = create_engine(
     DB_URL, pool_pre_ping=True, json_serializer=lambda value: json.dumps(value, ensure_ascii=False)
 )
@@ -290,12 +293,23 @@ def close_contact_requests(db, aid, qq):
     ).rowcount
 
 
+def backup_files():
+    # The embedded date, not the brand prefix, determines retention after an upgrade.
+    pattern = re.compile(rf"(?:caibao|{PREVIOUS_NAME})-\d{{8}}-\d{{6}}-\d{{6}}\.db")
+    files = (
+        file
+        for file in (DATA / "backups").glob("*.db")
+        if pattern.fullmatch(file.name) and file.is_file() and not file.is_symlink()
+    )
+    return sorted(files, key=lambda file: file.name.partition("-")[2], reverse=True)
+
+
 def backup():
     if engine.dialect.name != "sqlite":
         raise ValueError("请通过 PostgreSQL 自身工具备份")
     path = DATA / "backups"
     path.mkdir(mode=0o700, exist_ok=True)
-    output = path / datetime.now(TZ).strftime("yunqiao-%Y%m%d-%H%M%S-%f.db")
+    output = path / datetime.now(TZ).strftime("caibao-%Y%m%d-%H%M%S-%f.db")
     temp = output.with_suffix(".part")
     src = sqlite3.connect(engine.url.database)
     dest = sqlite3.connect(temp)
@@ -307,6 +321,6 @@ def backup():
         dest.close()
         src.close()
     temp.replace(output)
-    for old in sorted(path.glob("yunqiao-*.db"))[:-14]:
+    for old in backup_files()[14:]:
         old.unlink(missing_ok=True)
     return output.name

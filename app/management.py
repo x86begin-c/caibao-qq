@@ -11,7 +11,6 @@ from . import onebot
 from .auth import admin, current, staff
 from .core import hub, log, one, public_account, require, reveal, seal
 from .db import (
-    DATA,
     DB,
     TZ,
     Account,
@@ -25,6 +24,7 @@ from .db import (
     Template,
     Ticket,
     backup,
+    backup_files,
     engine,
     now,
     today,
@@ -280,7 +280,7 @@ async def logs(
 async def backups(u=Depends(admin)):
     return [
         {"name": p.name, "size": p.stat().st_size, "created": int(p.stat().st_mtime)}
-        for p in sorted((DATA / "backups").glob("yunqiao-*.db"), reverse=True)
+        for p in backup_files()
     ]
 
 

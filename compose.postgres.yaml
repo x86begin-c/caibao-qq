@@ -1,12 +1,12 @@
-name: yunqiao_pg
+name: caibao_pg
 services:
   console:
-    image: yunqiao-console:postgres
+    image: caibao-console:postgres
     build:
       args:
         WITH_POSTGRES: "1"
     environment:
-      DATABASE_URL: "postgresql+psycopg://yunqiao:${YQ_PG_PASSWORD:?Set YQ_PG_PASSWORD using a random 64-character hex password}@postgres:5432/yunqiao"
+      DATABASE_URL: "postgresql+psycopg://${CAIBAO_PG_USER:-caibao}:${CAIBAO_PG_PASSWORD:?Set CAIBAO_PG_PASSWORD}@postgres:5432/${CAIBAO_PG_DB:-caibao}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -14,13 +14,13 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: yunqiao
-      POSTGRES_PASSWORD: "${YQ_PG_PASSWORD:?Set YQ_PG_PASSWORD}"
-      POSTGRES_DB: yunqiao
+      POSTGRES_USER: "${CAIBAO_PG_USER:-caibao}"
+      POSTGRES_PASSWORD: "${CAIBAO_PG_PASSWORD:?Set CAIBAO_PG_PASSWORD}"
+      POSTGRES_DB: "${CAIBAO_PG_DB:-caibao}"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "yunqiao", "-d", "yunqiao"]
+      test: ["CMD", "pg_isready", "-U", "${CAIBAO_PG_USER:-caibao}", "-d", "${CAIBAO_PG_DB:-caibao}"]
       interval: 5s
       timeout: 4s
       retries: 18

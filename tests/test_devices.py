@@ -14,7 +14,7 @@ LOGIN = {"name": "admin", "password": TEST_PASSWORD}
 
 def test_sessions_revocation_and_isolation(admin):
     c = admin
-    pc = c.cookies["yq_session"]
+    pc = c.cookies["caibao_session"]
     (first,) = ok(c.get("/api/sessions"))
     assert first["current"]
     assert c.delete(f"/api/sessions/{first['id']}").status_code == 409
@@ -24,7 +24,7 @@ def test_sessions_revocation_and_isolation(admin):
             "/api/login", json=LOGIN, headers={"User-Agent": "iPhone Safari/605.1.15 secret-view"}
         )
     )
-    iphone = c.cookies["yq_session"]
+    iphone = c.cookies["caibao_session"]
     sessions = ok(c.get("/api/sessions"))
     assert len(sessions) == 2
     phone = sessions[0]
@@ -39,11 +39,11 @@ def test_sessions_revocation_and_isolation(admin):
     assert len(ok(c.get("/api/sessions"))) == 1
     assert c.delete(f"/api/sessions/{phone['id']}").status_code == 404
     c.cookies.clear()
-    c.cookies.set("yq_session", pc)
+    c.cookies.set("caibao_session", pc)
     ok(c.delete(f"/api/sessions/{phone['id']}"))
     assert len(ok(c.get("/api/sessions"))) == 1
     assert ok(c.get("/api/session"))["user"]["name"] == "admin"
-    c.cookies.set("yq_session", iphone)
+    c.cookies.set("caibao_session", iphone)
     assert c.get("/api/stats").status_code == 401
     assert c.get("/api/sessions").status_code == 401
 
@@ -64,7 +64,7 @@ def test_relogin_secure_cookie_and_expiration(admin, monkeypatch):
         assert sess.device == "Windows · Edge"
         sess.expires = now() - 1
     c.cookies.clear()
-    c.cookies.set("yq_session", response.cookies["yq_session"])
+    c.cookies.set("caibao_session", response.cookies["caibao_session"])
     assert c.get("/api/sessions").status_code == 401
 
 

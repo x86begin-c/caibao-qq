@@ -33,11 +33,18 @@ set "CAIBAO_QQ_COUNT=3"
 set "QQ_ARGS=%QQ_ARGS% --profile qq2 --profile qq3"
 :image
 set "QQ_IMAGE="
-for /f "delims=" %%I in ('docker compose %QQ_ARGS% config --images qq1') do if not "%%I"=="yunqiao-console:local" set "QQ_IMAGE=%%I"
+for /f "delims=" %%I in ('docker compose %QQ_ARGS% config --images qq1') do if not "%%I"=="caibao-console:local" set "QQ_IMAGE=%%I"
 if not defined QQ_IMAGE goto noimage
 docker image inspect "%QQ_IMAGE%" >nul 2>nul
 if errorlevel 1 goto noimage
 :compose
+if defined COMPOSE_PROJECT_NAME goto runcompose
+if exist .env findstr /i /r "^[ ]*COMPOSE_PROJECT_NAME[ ]*= ^[ ]*export[ ]*COMPOSE_PROJECT_NAME[ ]*=" .env >nul 2>nul && goto runcompose
+docker volume inspect caibao_console_data >nul 2>nul
+if not errorlevel 1 goto runcompose
+for /f "delims=" %%P in ('docker volume ls --filter "label=com.docker.compose.project=yunqiao" --format "{{.Name}}" 2^>nul') do if "%%P"=="yunqiao_console_data" set "COMPOSE_PROJECT_NAME=yunqiao"
+if defined COMPOSE_PROJECT_NAME echo [Caibao] Reusing the previous installation and its data volumes.
+:runcompose
 echo [Caibao] Starting Docker Compose...
 docker compose %QQ_ARGS% up -d --build --wait
 if errorlevel 1 goto error

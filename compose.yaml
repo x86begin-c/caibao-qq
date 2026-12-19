@@ -1,7 +1,7 @@
-name: yunqiao
+name: caibao
 services:
   console:
-    image: yunqiao-console:local
+    image: caibao-console:local
     build:
       context: .
     restart: unless-stopped
@@ -15,7 +15,9 @@ services:
       SECURE_COOKIE: "${SECURE_COOKIE:-0}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
       TRUSTED_OUTBOUND_HOSTS: "${TRUSTED_OUTBOUND_HOSTS:-}"
-      YUNQIAO_KEY: "${YUNQIAO_KEY:-}"
+      CAIBAO_KEY: "${CAIBAO_KEY:-}"
+      # Only forward a previous installation's key if supplied.
+      YUNQIAO_KEY:
       NAPCAT_WEBUI_URLS: "${NAPCAT_WEBUI_URLS:-http://host.docker.internal:6099}"
       NAPCAT_WEBUI_TOKEN: "${NAPCAT_WEBUI_TOKEN:-}"
       NAPCAT_REVERSE_URL: "${NAPCAT_REVERSE_URL:-ws://127.0.0.1:${PORT:-3000}}"

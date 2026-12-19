@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import os
+from pathlib import Path
 from weakref import WeakValueDictionary
 
 from cryptography.fernet import Fernet
@@ -10,7 +11,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from .db import DATA, DB, Account, Contact, Event, Log, Session, User, now
+from .compat import master_key_setting
+from .db import DATA, DB, Account, Contact, Event, Log, Session, User, engine, now
 
 
 def digest(value):
@@ -26,14 +28,20 @@ def stored(filename, create):
 
 
 def key():
-    env = os.getenv("YUNQIAO_KEY")
+    env = master_key_setting()
+    db_path = (
+        Path(engine.url.database)
+        if engine.dialect.name == "sqlite" and engine.url.database
+        else None
+    )
     if (
         not env
         and not (DATA / "master.key").exists()
-        and (DATA / "yunqiao.db").exists()
-        and (DATA / "yunqiao.db").stat().st_size
+        and db_path is not None
+        and db_path.is_file()
+        and db_path.stat().st_size
     ):
-        raise RuntimeError("已有数据库缺少主密钥，请先恢复 data/master.key 或指定 YUNQIAO_KEY")
+        raise RuntimeError("已有数据库缺少主密钥，请先恢复 data/master.key 或指定 CAIBAO_KEY")
     return Fernet(env or stored("master.key", lambda: Fernet.generate_key().decode()))
 
 

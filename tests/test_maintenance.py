@@ -50,14 +50,14 @@ def test_restore_isolated_database(admin, acct, tmp_path):
             timeout=20,
         )
 
-    assert run("verify", backup, YUNQIAO_KEY=Fernet.generate_key().decode()).returncode != 0
+    assert run("verify", backup, CAIBAO_KEY=Fernet.generate_key().decode()).returncode != 0
     assert run("verify", backup).returncode == 0
     assert run("restore", backup).returncode != 0
-    assert not (root / "yunqiao.db").exists()
+    assert not (root / "caibao.db").exists()
     for _ in range(2):
         result = run("restore", backup, "--stopped")
         assert result.returncode == 0, result.stderr
-        with closing(sqlite3.connect(root / "yunqiao.db")) as db:
+        with closing(sqlite3.connect(root / "caibao.db")) as db:
             assert db.execute("select enabled from accounts").fetchone() == (0,)
             assert db.execute("select state from jobs").fetchone() == ("paused",)
             assert db.execute("select count(*) from sessions").fetchone() == (0,)

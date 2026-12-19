@@ -66,7 +66,7 @@ def prepare():
 
         venv.create(ENV, with_pip=True)
     lock = ROOT / "requirements.txt"
-    marker = ENV / ".yunqiao-deps"
+    marker = ENV / ".caibao-deps"
     sha = hashlib.sha256(lock.read_bytes()).hexdigest()
     if not marker.exists() or marker.read_text() != sha:
         execute([PY, "-m", "pip", "install", "--disable-pip-version-check", "-r", lock])

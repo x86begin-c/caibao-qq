@@ -14,7 +14,7 @@ if [ "${1:-}" = "qq" ]; then
     echo '服务器 QQ 模式需要 Docker Engine 和 Compose v2。' >&2
     exit 1
   }
-  qq_image=$(docker compose "$@" config --images qq1 | sed '/^yunqiao-console:local$/d')
+  qq_image=$(docker compose "$@" config --images qq1 | sed '/^caibao-console:local$/d')
   if [ -z "$qq_image" ] || ! docker image inspect "$qq_image" >/dev/null 2>&1; then
     echo '缺少本地授权的 NapCat-Docker 镜像，未改动现有服务。' >&2
     echo '请由部署人员导入可信镜像，在 .env 指定 NAPCAT_IMAGE 后重新运行。详见 docs/server-qq.md。' >&2
@@ -24,6 +24,14 @@ elif [ "${1:-}" = "native" ] || ! command -v docker >/dev/null || ! docker compo
   exec python3 scripts/start.py
 else
   set --
+fi
+# Reuse only an existing default installation. Explicit project selections always win.
+if [ -z "${COMPOSE_PROJECT_NAME:-}" ] &&
+   ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*=' .env 2>/dev/null &&
+   ! docker volume inspect caibao_console_data >/dev/null 2>&1 &&
+   [ "$(docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}' yunqiao_console_data 2>/dev/null || true)" = yunqiao ]; then
+  export COMPOSE_PROJECT_NAME=yunqiao
+  echo '检测到原版财宝数据卷，沿用原项目。后续手动运维请保持相同的 COMPOSE_PROJECT_NAME。'
 fi
 docker compose "$@" up -d --build --wait
 docker compose "$@" port console 3000

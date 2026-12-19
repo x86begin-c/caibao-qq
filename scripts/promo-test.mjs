@@ -1,0 +1,191 @@
+// Use an isolated dashboard and intercept the external link before it leaves the browser.
+import { chromium, devices, webkit } from '../web/node_modules/playwright/index.mjs'
+import { strict as assert } from 'node:assert'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { ready, results, shutdown } from './test-server.mjs'
+
+const site = 'https://www.aizc.club/'
+const login = { name: 'admin', password: 'isolated-promo-check' }
+const issues = []
+let desktop, mobile
+try {
+  const { port, code } = await ready
+  const local = 'http://127.0.0.1:' + port
+  desktop = await chromium.launch({
+    executablePath:
+      process.env.CHROMIUM || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined),
+  })
+  mobile = await webkit.launch({ executablePath: webkit.executablePath(), headless: true })
+  for (const phone of [false, true]) {
+    const page = await (phone ? mobile : desktop).newPage({
+      ...(phone ? devices['iPhone 13'] : { viewport: { width: 1440, height: 960 } }),
+      locale: 'zh-CN',
+      timezoneId: 'Asia/Shanghai',
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    })
+    page.setDefaultTimeout(10000)
+    page.on('pageerror', (error) => issues.push(error.message))
+    const external = []
+    await page.context().route('**/*', async (route) => {
+      const req = route.request()
+      if (req.url().startsWith(local + '/')) return route.continue()
+      external.push([req.url(), req.headers().referer])
+      if (req.url() === site) return route.fulfill({ contentType: 'text/plain', body: 'Link check' })
+      return route.abort()
+    })
+    const promo = page.getByRole('complementary', { name: 'AI 代充与意见反馈' })
+    const open = page.getByRole('button', { name: '展开 AI 代充与意见反馈' })
+    const close = page.getByRole('button', { name: '收起悬浮窗' })
+    const link = promo.getByRole('link')
+    const feedback = promo.getByRole('button', { name: '意见反馈，复制 QQ 号 3582966805' })
+    const paint = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      })
+    const snap = async (name) => {
+      if (!phone) await page.mouse.move(1, 1)
+      await paint()
+      await page.screenshot({
+        path: resolve(results, 'promo-' + name + '.png'),
+        scale: 'css',
+        animations: 'disabled',
+      })
+    }
+    const inBounds = async () => {
+      await paint()
+      assert.ok(
+        await promo.evaluate((el) => {
+          const { top, bottom, left, right } = el.getBoundingClientRect()
+          const nav = document.querySelector('.mobile-tabs').getBoundingClientRect()
+          const bar = document.querySelector('.topbar').getBoundingClientRect()
+          return (
+            top >= bar.bottom &&
+            bottom <= (nav.top || innerHeight) &&
+            left >= 0 &&
+            right <= innerWidth &&
+            el.scrollWidth === el.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth
+          )
+        }),
+        '悬浮窗越界或遮挡导航',
+      )
+    }
+    await page.goto(local)
+    await page.locator('#user').waitFor()
+    assert.equal(await page.locator('.promo-rail').count(), 0)
+    const auth = await page.request.post(local + '/api/login', {
+      data: phone ? login : { ...login, code },
+      headers: { 'X-Caibao': '1' },
+    })
+    assert.equal(auth.status(), 200)
+    await page.reload()
+    await page.locator('.dash .no-series').waitFor()
+    if (phone) {
+      await open.waitFor()
+      await inBounds()
+      await snap('phone-tab')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open.tap()
+    }
+    await link.waitFor()
+    await inBounds()
+    assert.equal(await link.getAttribute('href'), site)
+    assert.equal(await link.getAttribute('target'), '_blank')
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
+    assert.ok((await link.innerText()).includes('官方 AI 代充'))
+    assert.ok((await feedback.innerText()).includes('QQ 3582966805'))
+    assert.deepEqual(external, [])
+    await snap(phone ? 'phone' : 'desktop')
+    await page.getByTitle('切换外观').click()
+    await page.locator('html.dark').waitFor()
+    await snap(phone ? 'phone-dark' : 'desktop-dark')
+    await page.getByTitle('切换外观').click()
+    if (phone) {
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+      await feedback.tap()
+      const fallback = page.locator('.el-message-box:visible')
+      await fallback.getByText('请手动复制').waitFor()
+      await fallback.getByText('3582966805').waitFor()
+      await fallback.getByText('知道了').tap()
+      await fallback.waitFor({ state: 'hidden' })
+      for (const [width, height] of [
+        [320, 568],
+        [844, 390],
+        [390, 844],
+      ]) {
+        await page.setViewportSize({ width, height })
+        await inBounds()
+      }
+      await close.tap()
+      await open.tap()
+      await link.waitFor()
+      await page.getByRole('navigation', { name: '快捷导航' }).getByText('好友').tap()
+      await open.waitFor()
+      await page.getByRole('button', { name: '菜单', exact: true }).tap()
+      await promo.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: '关闭菜单' }).tap()
+      await open.waitFor()
+      assert.deepEqual(external, [])
+      console.log('WebKit 手机端收起、触摸展开、窄屏横屏、手动复制和导航通过')
+    } else {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      await open.waitFor()
+      await inBounds()
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await open.click()
+      await link.waitFor()
+      await page.context().grantPermissions(['clipboard-write', 'clipboard-read'], { origin: local })
+      await feedback.click()
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '3582966805')
+      assert.deepEqual(external, [])
+      const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()])
+      await popup.waitForLoadState()
+      assert.equal(popup.url(), site)
+      assert.equal(await popup.evaluate(() => window.opener), null)
+      assert.deepEqual(external, [[site, undefined]])
+      await popup.close()
+      await close.click()
+      await open.waitFor()
+      await page.reload()
+      await open.waitFor()
+      const drag = async (source, y) => {
+        const box = await source.boundingBox()
+        const x = box.x + box.width / 2
+        await page.mouse.move(x, box.y + box.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(x, y, { steps: 8 })
+        await page.mouse.up()
+        await inBounds()
+      }
+      await drag(open, 2)
+      assert.ok((await open.boundingBox()).y < 110)
+      await open.press('Enter')
+      await link.waitFor()
+      await drag(page.locator('.promo-handle'), 955)
+      assert.ok((await promo.boundingBox()).y > 650)
+      await link.press('ArrowUp')
+      assert.ok((await promo.boundingBox()).y < 720)
+      await link.press('Escape')
+      assert.equal(await open.evaluate((el) => el === document.activeElement), true)
+      await open.click()
+      await link.waitFor()
+      await page.goto(local + '/#/groups')
+      await open.waitFor()
+      await page.getByRole('button', { name: '扫码登录个人 QQ' }).click()
+      await page.locator('.qq-login:visible').waitFor()
+      await promo.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: '取消' }).click()
+      await open.waitFor()
+      console.log('Chromium 复制、外链隔离、拖动、收起记忆、键盘操作和扫码弹窗通过')
+    }
+    await page.close()
+  }
+  assert.deepEqual(issues, [])
+} finally {
+  await desktop?.close()
+  await mobile?.close()
+  await shutdown()
+}

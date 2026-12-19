@@ -16,9 +16,23 @@ from .schemas import Login, PassChange, UserCreate, UserEdit
 router = APIRouter(prefix="/api")
 hasher = PasswordHasher()
 failures = defaultdict(deque)
-COOKIE = "yq_session"
+COOKIE = "caibao_session"
+PREVIOUS_COOKIE = "yq_session"
 LIFETIME = 12 * 3600
 setup_file = DATA / "setup-code"
+
+
+def session_token(connection) -> str:
+    # Active sessions from an older release expire normally. Only issue the new cookie.
+    return connection.cookies.get(COOKIE, connection.cookies.get(PREVIOUS_COOKIE, ""))
+
+
+def revoke_browser(db, req, res):
+    for cookie in (COOKIE, PREVIOUS_COOKIE):
+        if token := req.cookies.get(cookie):
+            db.execute(delete(Session).where(Session.token == digest(token)))
+    if PREVIOUS_COOKIE in req.cookies:
+        res.delete_cookie(PREVIOUS_COOKIE, httponly=True)
 
 
 def device_label(agent: str) -> str:
@@ -73,7 +87,7 @@ def verify(user, password):
 
 
 async def current(request: Request):
-    u = identity(request.cookies.get(COOKIE))
+    u = identity(session_token(request))
     require(u, "请登录或重新登录", 401)
     request.state.actor = u.name
     return u
@@ -91,7 +105,7 @@ async def admin(u: User = Depends(current)):
 
 @router.get("/session")
 async def session(request: Request):
-    u = identity(request.cookies.get(COOKIE))
+    u = identity(session_token(request))
     with DB() as db:
         setup = db.scalar(select(User.id).limit(1)) is None
     return {"setup": setup, "user": u.fields("digest") if u else None}
@@ -137,8 +151,7 @@ async def login(data: Login, req: Request, res: Response):
                 401,
             )
             db.execute(delete(Session).where(Session.expires <= now()))
-            if req.cookies.get(COOKIE):
-                db.execute(delete(Session).where(Session.token == digest(req.cookies[COOKIE])))
+            revoke_browser(db, req, res)
             db.add(
                 Session(
                     token=digest(token),
@@ -164,7 +177,7 @@ async def login(data: Login, req: Request, res: Response):
 @router.post("/logout")
 async def logout(req: Request, res: Response, u=Depends(current)):
     with DB.begin() as db:
-        db.execute(delete(Session).where(Session.token == digest(req.cookies[COOKIE])))
+        revoke_browser(db, req, res)
     res.delete_cookie(COOKIE)
     hub.push("sessions")
     return {"ok": True}
@@ -172,7 +185,7 @@ async def logout(req: Request, res: Response, u=Depends(current)):
 
 @router.get("/sessions")
 async def own_sessions(req: Request, u=Depends(current)):
-    mine = digest(req.cookies[COOKIE])
+    mine = digest(session_token(req))
     with DB() as db:
         rows = db.scalars(
             select(Session)
@@ -196,7 +209,7 @@ async def sign_out_other_device(sid: int, req: Request, u=Depends(current)):
     with DB.begin() as db:
         row = db.get(Session, sid)
         require(row and row.user_id == u.id and row.expires > now(), "登录已失效", 404)
-        require(row.token != digest(req.cookies[COOKIE]), "当前设备请通过个人菜单退出", 409)
+        require(row.token != digest(session_token(req)), "当前设备请通过个人菜单退出", 409)
         db.delete(row)
     hub.push("sessions")
     return {"ok": True}

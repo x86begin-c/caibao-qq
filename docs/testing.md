@@ -28,6 +28,7 @@ npm run check
 npx prettier --check src ../scripts/*.mjs public/sw.js
 npx playwright install chromium webkit
 npm run test:appearance
+npm run test:promo
 npm run test:ui
 npm run test:phone
 npm run test:scan
@@ -49,6 +50,7 @@ cd ..
 
 |文件|核验内容|
 |---|---|
+|`scripts/promo-test.mjs`|Chromium 与 WebKit 的悬浮窗布局、收起记忆、拖动、复制和手动复制、导航与扫码弹窗。拦截外链验证新窗口与来源隔离，无需访问充值网站。|
 |`tests/test_auth_crm.py`|管理员初始化、密码散列、登录限制、请求来源、角色、令牌加密、CRM CSV、知识库、上海时区统计|
 |`tests/test_devices.py`|按用户隔离的会话、过期和远程退出、HTTPS Cookie、旧表升级、手机静态资源与私有响应保护|
 |`tests/test_windows_bundles.py`|固定来源、重定向、响应大小、缓存校验、QQ 安装资源与工具校验、选择与回退、独立 Shell、M 认证、离线包导出及隐私排除|
@@ -59,6 +61,7 @@ cd ..
 |`tests/test_outreach.py`|可见群成员申请记录、通知和名单双路径核验、退订、授权筛选及混合群发|
 |`tests/test_flow.py`|单次和周期日期、Cron、工作流校验、回调验签与去重、条件分支、审批、失败暂停与示例导入|
 |`tests/test_integrations.py`|本机 OpenAI 兼容接口、站点适配器、商品价格库存、多轮上下文、隔离、敏感问题转人工和访问限制|
+|`tests/test_upgrade.py`|原数据库与 WAL 保护、主密钥冲突、旧会话退出、跨版本备份排序与保留|
 |`tests/test_maintenance.py`|管理员恢复、数据库完整性、密钥不符、原库保护、停机恢复和禁止旧任务自动重发|
 |`tests/test_release.py`|中文空格路径、解压时间戳和前端源文件或构建产物变动检测|
 |`scripts/appearance-test.mjs`|财宝标识、三套配色、深浅切换、快捷搜索权限、空数据状态、趋势图键盘交互、群发与群友快捷入口、CSV 下载和八种视口布局|
@@ -72,13 +75,13 @@ cd ..
 1. 构建后运行上述测试。浏览器检查重点包括短屏上能看全确认按钮、切换 QQ 后重新核验、电脑收到手机操作回执，以及重连后消息总数不变。
 2. 在独立目录和独立端口验证 `docker compose config --quiet` 与 `docker compose up -d --build --wait`。确认以非 root 用户运行，`/health` 返回成功，首次初始化、登录和备份可用。重启并确认会话、客户和任务数据仍存在。避免将测试容器指向正式卷。PostgreSQL 配置见 [运维文档](deployment.md)。
 3. 打包前保留 `web/node_modules` 和 `web/dist`，在根目录执行 `python scripts/release.py`。脚本收集前端生产依赖许可证、按明确文件清单生成 ZIP，校验压缩包并输出同名 `.zip.sha256`。不会包含工作区数据、密钥、环境变量文件、上游源码、浏览器、缓存或虚拟环境。
-4. Linux 在包旁运行 `sha256sum -c caibao-1.5.0.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.5.0.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
+4. Linux 在包旁运行 `sha256sum -c caibao-1.5.1.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.5.1.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
 5. 可用 `examples/order-review.json` 和 `scripts/sign_webhook.py` 做本机联调。测试重复签名事件只触发一次，审批在重启后仍可继续。详细步骤见 [工作流与网站适配器](integrations.md)。
 
 ## Windows 版打包与验收
 
 1. 先完成通用包，再在 Python 3.11+ 的构建环境运行 `python scripts/windows_package.py`。脚本从 Python 官方站点获取固定 SHA-256 的 Windows x64 嵌入版，从 `requirements-windows.txt` 锁定的二进制轮子安装依赖，保留各自许可证和 CPython 的 `runtime/LICENSE.txt`。可通过 `--cache` 指定已下载的 ZIP 和 `wheels` 子目录。无需提供 QQ 文件。
-2. 以 `Get-FileHash .\caibao-1.5.0-windows-x64.zip -Algorithm SHA256` 校验 Windows ZIP，解压到带中文和空格的短路径。运行 `.\start-windows.cmd --check`，确认依赖完整。用新用户目录双击启动，暂不导入，核对首次初始化、登录、备份、缺失组件提示和重启后数据保留。
+2. 以 `Get-FileHash .\caibao-1.5.1-windows-x64.zip -Algorithm SHA256` 校验 Windows ZIP，解压到带中文和空格的短路径。运行 `.\start-windows.cmd --check`，确认依赖完整。用新用户目录双击启动，暂不导入，核对首次初始化、登录、备份、缺失组件提示和重启后数据保留。
 3. 在真实 Windows 10 / 11 x64 上由本人导入获许可的兼容包。检查原目录不变，端口只监听回环地址。确认扫码后账号身份与手机一致，重新启动核对恢复偏好，确认关闭后台不会影响其他 QQ 进程。多账号时检查目录、私密密钥和端口分别独立。设备凭据、二维码与密钥不得出现在测试报告中。
 
 4. 对自用离线包断网运行 `.\start-windows.cmd --check`，核对内置组件。用独立测试目录安装 4.18.42、切到 QQ 9.9.38 + 4.20.0、切回并再次启动。核对版本和账号位置，确保没有退回要求手填管理链接。检查导出内容与发行清单一致，未包含已有账号文件。真实扫码需恢复网络。

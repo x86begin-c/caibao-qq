@@ -2,6 +2,7 @@
   --nav: 224px;
   --bar: 68px;
   --gutter: clamp(20px, 2.15vw, 40px);
+  --promo-bottom: calc(22px + var(--safe-b));
 }
 .shell.slim {
   --nav: 76px;
@@ -266,7 +267,8 @@ body.menu-open {
 .page {
   max-width: 1720px;
   margin: auto;
-  padding: 26px var(--gutter) 46px;
+  /* A final row can always scroll clear of the floating button. */
+  padding: 26px var(--gutter) calc(var(--promo-bottom) + 58px);
 }
 /* Only the docked menu moves the workspace. Mobile overlays never change its width. */
 @media (min-width: 981px) and (prefers-reduced-motion: no-preference) {
@@ -416,6 +418,7 @@ body.menu-open {
   .shell.slim,
   .shell:not(.slim) {
     --gutter: 14px;
+    --promo-bottom: calc(78px + var(--safe-b));
   }
   .topbar {
     padding-inline: max(12px, var(--safe-l)) max(12px, var(--safe-r));
@@ -496,7 +499,7 @@ body.menu-open {
     background: var(--soft);
   }
   .page {
-    padding-block: 16px calc(86px + var(--safe-b));
+    padding-top: 16px;
   }
 }
 @media (max-width: 380px) {

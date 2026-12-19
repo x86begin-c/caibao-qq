@@ -4,12 +4,13 @@ import os
 import tempfile
 from time import monotonic, sleep
 
+os.environ.pop("CAIBAO_KEY", None)
 os.environ.pop("YUNQIAO_KEY", None)
 os.environ.pop("DATABASE_URL", None)
 os.environ.pop("SECURE_COOKIE", None)
 os.environ.pop("CAIBAO_QQ_COUNT", None)
 os.environ["TRUSTED_OUTBOUND_HOSTS"] = "127.0.0.1"
-temp = tempfile.TemporaryDirectory(prefix="yunqiao-test-")
+temp = tempfile.TemporaryDirectory(prefix="caibao-test-")
 os.environ["DATA_DIR"] = temp.name
 
 import pytest
@@ -22,7 +23,7 @@ from app.main import app
 TEST_PASSWORD = "a-secure-test-password"
 ACCESS = "test-token-1234567890"
 QQ = "12345678"
-H = {"X-YQ": "1"}
+H = {"X-Caibao": "1"}
 
 
 @pytest.fixture()

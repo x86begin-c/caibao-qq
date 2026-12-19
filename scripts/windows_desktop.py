@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 from app import hosted
+from app.compat import DATABASE, PREVIOUS_DATABASE
 from scripts import windows_api as win
 from scripts import windows_qq as qq
 from scripts import windows_runtime as kit
@@ -387,7 +388,9 @@ def run(argv):
             raise kit.RuntimeIssue("账号数只能为 1 至 3。")
         slots.write_text(str(count), encoding="ascii")
         old = ROOT / "data"
-        existing = (old / "yunqiao.db").is_file() or (old / "master.key").is_file()
+        existing = any(
+            (old / name).is_file() for name in (DATABASE, PREVIOUS_DATABASE, "master.key")
+        )
         os.environ.setdefault("DATA_DIR", str(old if existing else home / "data"))
         with console_socket(home) as sock:
             port = sock.getsockname()[1]

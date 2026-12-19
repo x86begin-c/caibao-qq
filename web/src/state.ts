@@ -215,7 +215,7 @@ export async function api<T = any>(path: string, method = 'GET', data?: any, qui
     const file = data instanceof Blob
     const res = await fetch('/api' + path, {
       method,
-      headers: { 'X-YQ': '1', ...(data && !file ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { 'X-Caibao': '1', ...(data && !file ? { 'Content-Type': 'application/json' } : {}) },
       body: file ? data : data === undefined ? undefined : JSON.stringify(data),
       credentials: 'same-origin',
     })

@@ -8,17 +8,90 @@
   <strong>多账号管理 · 群好友管理 · 定时群发 · AI 客服</strong>
 </p>
 
-[![AI 会员开通与充值 · www.aizc.club · 查看套餐](docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)
+[![AI 会员开通与充值 · www.aizc.club · 查看套餐](docs/images/aizc-membership.png)](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=caibao)
 
-> **[www.aizc.club](https://www.aizc.club/)** · **[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)**<br>
-> [ChatGPT Plus 充值](https://www.aizc.club/products/chatgpt-plus-cdk?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Claude Pro 订阅](https://www.aizc.club/products/claude-pro?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Gemini 充值](https://www.aizc.club/categories/gemini-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao) · [Codex 点数](https://www.aizc.club/categories/codex-direct?utm_source=github&utm_medium=readme&utm_campaign=yunqiao)<br>
+> **[www.aizc.club](https://www.aizc.club/)** · **[AI 会员充值入口](https://www.aizc.club/products?utm_source=github&utm_medium=readme&utm_campaign=caibao)**<br>
+> [ChatGPT Plus 充值](https://www.aizc.club/products/chatgpt-plus-cdk?utm_source=github&utm_medium=readme&utm_campaign=caibao) · [Claude Pro 订阅](https://www.aizc.club/products/claude-pro?utm_source=github&utm_medium=readme&utm_campaign=caibao) · [Gemini 充值](https://www.aizc.club/categories/gemini-direct?utm_source=github&utm_medium=readme&utm_campaign=caibao) · [Codex 点数](https://www.aizc.club/categories/codex-direct?utm_source=github&utm_medium=readme&utm_campaign=caibao)<br>
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="docs/windows.md">Windows 扫码</a> · <a href="docs/server-qq.md">服务器扫码</a> · <a href="docs/deployment.md">部署文档</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.5.0　Windows 个人 QQ 扫码**　双击 **启动财宝.cmd**，首次核对来源后确认自动安装。支持 **QQ 9.9.38 + NapCat 4.20.0** 和小鲸鱼同版 **QQ 9.9.31 + NapCat 4.18.42** 一键切换，也能生成个人离线整合包。公开下载包不含 QQ 与 NapCat 程序。NapCat 许可限制商用，详见[组件来源与授权范围](docs/qq-components.md)。
+**1.5.1　[代充与反馈悬浮窗](docs/images/phone-promo.png)**　后台新增 AIZC 官方 AI 代充入口，支持一键复制意见反馈 QQ **3582966805**。手机默认收起，电脑和手机都能上下拖动。
+
+**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-151)。
+
+## 服务器配置
+
+**一台 Linux 服务器运行财宝和 1 个 QQ 账号，轻量使用从 2 核、4 GB 内存、30 GB SSD 起步，长期在线推荐 4 核、8 GB 内存、50 GB SSD。** 只在 Windows 电脑上运行财宝，无需另购服务器。
+
+|部署方式|最低配置建议|推荐配置|
+|---|---|---|
+|Linux 原生后台，QQ 运行在其他设备|1 核 · 1 GB · 10 GB SSD|2 核 · 2 GB · 20 GB SSD|
+|财宝和 1 个 QQ 账号同机运行|2 核 · 4 GB · 30 GB SSD|4 核 · 8 GB · 50 GB SSD|
+|财宝和 2 至 3 个 QQ 账号同机运行|4 核 · 8 GB · 50 GB SSD|8 核 · 16 GB · 80 GB SSD|
+
+- 表中依次为 vCPU、内存和系统盘总容量。按 SQLite、低并发和远程模型 API 估算，无需独立显卡。最低配置用于轻量试运行，尚未用真实 QQ 做多账号压力测试。
+- Docker 首次构建前端时，建议留出 **4 GB 可用内存** 和数 GB 磁盘。小内存机器只跑后台时，优先用下方带预构建前端的原生版。
+- 同机部署时，每个 QQ 账号都有独立进程和缓存。图片、聊天记录和每日备份会持续占用磁盘，长期运行可用 `docker stats --no-stream` 和 `df -h` 检查余量。[查看后台实测与估算依据](docs/deployment.md#服务器容量说明)
+
+## Windows 使用方法
+
+适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python 和管理界面，无需另装 Docker、Node.js 或 Python。
+
+1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
+2. 双击 **启动财宝.cmd**。首次安装核对来源与许可后选 **是**，自动安装小鲸鱼同版 QQ 9.9.31 + NapCat 4.18.42。要用 QQ 9.9.38 + 社区版 4.20.0，可直接双击 **使用新版 QQ 核心.cmd**。
+3. 浏览器会自动打开后台。首次使用启动窗口里的一次性初始化码创建管理员。浏览器未打开时，访问窗口显示的本机地址。
+4. 进入 **QQ 账号管理 → 扫码登录个人 QQ**，用手机 QQ 扫码并确认设备。显示 **个人 QQ 已连接** 后，同步好友和群组。
+5. 关掉浏览器后仍可在线。保持电脑和启动窗口运行，按 `Ctrl + C` 停止。升级前先停机备份，默认数据目录为 `%LOCALAPPDATA%\Caibao`。
+
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [iPhone 访问后台](docs/devices.md)
+
+## Linux 使用方法
+
+推荐 64 位 Linux 主机。服务器扫码模式需要 Docker Engine、Compose v2 和与 CPU 架构匹配的 QQ 镜像。只运行管理后台也可以使用 Python 3.11+ 原生启动。
+
+### 1. 下载并校验
+
+登录服务器，在空目录执行以下命令。需安装 `curl`、`unzip` 和 `sha256sum`。
+
+```sh
+base=https://api.github.com/repositories/1501891307/contents/v1.5.1
+file=caibao-1.5.1.zip
+curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
+curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
+sha256sum -c "$file.sha256" &&
+unzip -q "$file" &&
+cd caibao-1.5.1
+```
+
+### 2. 选择一种启动方式
+
+**个人 QQ 在服务器上登录**　先用 `docker image ls` 确认已有[获许可、兼容的 NapCat-Docker 本地镜像](docs/server-qq.md#部署人员首次准备)。如果标签与默认值不同，在项目根目录的 `.env` 中加入 `NAPCAT_IMAGE=本机镜像名:实际标签`，替换成已核验的实际值。脚本不会自动拉取 QQ 镜像。
+
+```sh
+docker compose version
+sh start.sh qq
+```
+
+上面启动 1 个账号位置。需要 2 个或 3 个位置时，把最后一行换成 `sh start.sh qq 2` 或 `sh start.sh qq 3`。升级和重启时沿用相同命令与账号数。
+
+**只运行管理后台，另接 QQ 协议端**　Docker 环境执行 `sh start.sh`。原生环境安装 Python 3.11+、venv 和 pip 后执行 `sh start.sh native`，保持终端运行。两种方式都需要连接可用的协议端才能登录个人 QQ。
+
+### 3. 登录后台
+
+服务默认只监听服务器本机的 `127.0.0.1:3000`。在自己的电脑上另开终端，将下方 `user@your-server` 换成实际 SSH 用户和主机，保持隧道窗口运行。
+
+```sh
+ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
+```
+
+打开 [http://127.0.0.1:13000](http://127.0.0.1:13000/)，用服务器首次启动时打印的初始化码创建管理员。进入 **QQ 账号管理 → 扫码登录个人 QQ**，用手机 QQ 扫码确认。服务器保持运行后，可关闭本地电脑。
+
+以后仍用同一条启动命令和数据目录，避免误建空库。长期使用 iPhone 可配置[私有 HTTPS 访问](docs/devices.md)。建议仅允许管理人员访问后台，避免把 3000 和 6099 端口直接暴露到公网。详见[服务器扫码](docs/server-qq.md)和[备份升级](docs/deployment.md)。
+
+> 公开包不包含 QQ 和 NapCat 程序。Windows 可在确认后自动安装，Linux 服务器扫码需自备兼容镜像。NapCat 许可限制商业使用，涉及商业推广或收费服务须另获授权。见[组件来源与授权范围](docs/qq-components.md)。
 
 ## 功能清单
 
@@ -140,12 +213,12 @@
 
 ## 下载与文档
 
-|财宝 1.5.0|下载|文件校验|说明|
+|财宝 1.5.1|下载|文件校验|说明|
 |---|---|---|---|
-|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
-|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/yunqiao-qq/downloads/v1.5.0/caibao-1.5.0.zip.sha256)|[服务器扫码与升级](docs/server-qq.md)|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1.zip.sha256)|[服务器扫码与升级](docs/server-qq.md)|
 
-[版本说明](https://github.com/x86begin-c/yunqiao-qq/releases/tag/v1.5.0)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.5.1)
 
 [Windows 本机版](docs/windows.md) · [版本与组件校验](docs/qq-components.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 
