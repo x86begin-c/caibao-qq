@@ -6,6 +6,22 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.6.0
+
+**[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/windows.md)
+
+**[通用 / 服务器版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.6.0/caibao-1.6.0.zip.sha256) · [服务器扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/server-qq.md)
+
+[Windows 使用方法](https://github.com/x86begin-c/caibao-qq#windows-使用方法) · [Linux 使用方法](https://github.com/x86begin-c/caibao-qq#linux-使用方法) · [最低与推荐服务器配置](https://github.com/x86begin-c/caibao-qq#服务器配置)
+
+**申请中心**　收到的好友与入群申请支持批量审核，每批最多 50 条。自动通过规则支持关键词、完整验证语、排除词和每日上限。群友跨页多选、群号批量导入支持每批 100 项。主动加好友和加群由本人在 QQ 内提交，财宝跟进核验结果。
+
+[新版界面](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/images/overview.png) · [申请中心](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/guide.md#申请中心) · [手机审核](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/images/phone-requests.png) · [升级前备份与迁移](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/deployment.md#从旧版本升级到财宝-160) · 意见反馈 QQ **3582966805**
+
+Windows 本机版支持自动安装个人 QQ 组件、小鲸鱼同版 QQ 9.9.31 + 4.18.42 与社区版 QQ 9.9.38 + 4.20.0 切换、生成个人离线整合包。两个公开下载包均不附带 QQ 或 NapCat 程序。请先核对来源与授权，NapCat 许可限制商业用途。详见[版本和校验说明](https://github.com/x86begin-c/caibao-qq/blob/v1.6.0/docs/qq-components.md)。
+
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.6.0) · [对应源码](https://github.com/x86begin-c/caibao-qq/tree/v1.6.0)
+
 ## 财宝 1.5.1
 
 **[Windows x64 版](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.5.1/caibao-1.5.1-windows-x64.zip.sha256) · [本机扫码说明](https://github.com/x86begin-c/caibao-qq/blob/v1.5.1/docs/windows.md)
