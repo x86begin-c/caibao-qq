@@ -25,6 +25,7 @@ type Instance = {
   preferred: boolean
   server?: boolean
   windows?: boolean
+  component?: string
   issue?: string
   needs_install?: boolean
   bound_qq?: string

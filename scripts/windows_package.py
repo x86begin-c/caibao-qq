@@ -118,8 +118,10 @@ def build(cache: Path):
                 output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
             ) as bundle,
         ):
+            files = {}
 
             def add(name, body):
+                files[name] = hashlib.sha256(body).hexdigest()
                 record = zipfile.ZipInfo(WINDOWS + "/" + name)
                 record.create_system = 3
                 record.external_attr = (stat.S_IFREG | 0o644) << 16
@@ -136,12 +138,35 @@ def build(cache: Path):
                     add(file.relative_to(directory.parent).as_posix(), file.read_bytes())
             add("启动财宝.cmd", z.read(NAME + "/start-windows.cmd"))
             add("导入 QQ 组件.cmd", b'@echo off\r\n"%~dp0start-windows.cmd" --install\r\n')
+            for title, edition in [
+                ("使用新版 QQ 核心.cmd", "latest"),
+                ("切回小鲸鱼版本.cmd", "whale"),
+            ]:
+                add(
+                    title,
+                    f'@echo off\r\n"%~dp0start-windows.cmd" --edition {edition}\r\n'.encode(
+                        "ascii"
+                    ),
+                )
+            add(
+                "生成离线整合包.cmd",
+                b'@echo off\r\ncall "%~dp0start-windows.cmd" --bundle\r\nif not "%CAIBAO_NO_PAUSE%"=="1" pause\r\n',
+            )
             add(
                 "使用说明.txt",
                 b"\xef\xbb\xbf"
                 + z.read(NAME + "/docs/windows.txt")
                 .replace(b"\r\n", b"\n")
                 .replace(b"\n", b"\r\n"),
+            )
+            add(
+                "runtime/caibao-files.json",
+                json.dumps(
+                    {"version": VERSION, "files": files},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8"),
             )
     with zipfile.ZipFile(output) as bundle:
         if bundle.testzip() or len({k.lower() for k in bundle.namelist()}) != len(

@@ -18,9 +18,9 @@ def _call(library, name, result, *params):
 
 
 def ask(text, caption="财宝 · 个人 QQ", *, cancel=False):
-    # MB_YESNO(CANCEL), MB_ICONQUESTION, MB_SETFOREGROUND
+    # Enter alone must never authorize installing or copying third-party programs.
     box = _call("user32", "MessageBoxW", ctypes.c_int, HANDLE, win.LPCWSTR, win.LPCWSTR, win.UINT)
-    code = box(None, text, caption, 0x10020 | (3 if cancel else 4))
+    code = box(None, text, caption, 0x10020 | (0x203 if cancel else 0x104))
     return {6: True, 7: False}.get(code)
 
 

@@ -172,11 +172,17 @@ class WebUI:
 
     async def authorize(self, access_hash, code):
         packet = {"hash": access_hash}
+        if hosted.desktop and hosted.desktop.username and self.base in hosted.endpoints():
+            packet["username"] = hosted.desktop.username
         if code:
             packet["totpCode"] = code
         auth = object_data(await self.request("auth/login", packet))
         if auth.get("require2FA") is True:
             return False
+        require(
+            not auth.get("passwordChangeRequired"),
+            "此实例要求先在本机完成管理密码更新，请核对安装后再连接。",
+        )
         credential = auth.get("Credential")
         require(
             isinstance(credential, str) and re.fullmatch(r"[!-~]{1,8192}", credential),

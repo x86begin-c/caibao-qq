@@ -192,19 +192,15 @@ function manual() {
           </li>
           <li>
             <span>2</span>
-            <div>
-              将已获许可的
-              <strong>NapCat.Shell.Windows.Node.zip</strong>
-              拖到「启动财宝.cmd」上。已有安装时，也可用「导入 QQ 组件.cmd」选择 node.exe。
-            </div>
+            <div>双击「启动财宝.cmd」，核对组件来源和许可后选「是」。财宝会自动安装。</div>
           </li>
           <li>
             <span>3</span>
-            <div>在电脑上核对来源，完成导入后再打开此页扫码。</div>
+            <div>等后台打开，点击「扫码登录 QQ」，用手机 QQ 扫码确认。</div>
           </li>
         </ol>
         <p v-if="active?.needs_install" class="sub">
-          运行包只在这台电脑上处理。请勿上传到网站或发送给他人。
+          如需使用已有安装，双击「导入 QQ 组件.cmd」选择本机文件。请勿上传账号目录。
         </p>
         <p v-else class="sub">
           请先在电脑上解决启动窗口提示的问题，再双击「启动财宝.cmd」。已保存的账号数据会保留。
@@ -391,7 +387,7 @@ function manual() {
           <span v-if="phase === 'qr'">仅限本人扫码，请勿截图转发</span>
           <span v-else-if="target">仅接入 QQ {{ target.qq }}</span>
           <span v-else>仅接入个人 QQ</span>
-          <small v-if="active?.windows">Windows 本机登录</small>
+          <small v-if="active?.windows" :title="active.component">Windows 本机登录</small>
           <small v-else-if="active?.server">服务器登录</small>
           <small v-else-if="version">NapCat {{ version }}</small>
         </div>

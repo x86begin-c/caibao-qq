@@ -24,6 +24,8 @@ class Windows:
     port: int
     issue: Callable[[int], str]
     needs_install: bool = False
+    username: str = ""
+    component: str = ""
 
 
 desktop: Windows | None = None

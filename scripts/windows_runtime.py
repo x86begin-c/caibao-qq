@@ -10,6 +10,8 @@ import re
 import stat
 import tempfile
 import zipfile
+from contextlib import ExitStack
+from itertools import chain
 from pathlib import Path, PurePosixPath
 
 ARCHIVE = "NapCat.Shell.Windows.Node.zip"
@@ -91,21 +93,34 @@ def included(parts):
     ].startswith("onebot11_")
 
 
-def folder_files(source):
+def folder_files(source, *, strict=False):
     if linked(source):
         raise RuntimeIssue("请选择实际安装目录，不支持符号链接或目录联接。")
-    for base, dirs, files in os.walk(source, followlinks=False):
+
+    def denied(error):
+        raise RuntimeIssue("无法读取完整的程序目录，请检查本机权限。") from error
+
+    for base, dirs, files in os.walk(source, followlinks=False, onerror=denied):
         folder = Path(base)
         prefix = folder.relative_to(source).parts
         for name in dirs.copy():
             rel = (*prefix, name)
             if not included((*rel, "probe.dll")):
+                if strict:
+                    raise RuntimeIssue("已安装的程序目录出现额外目录，已停止启动。")
                 dirs.remove(name)
             elif linked(folder / name):
                 raise RuntimeIssue("运行目录包含链接，已停止导入。")
         for file in files:
             rel = (*prefix, file)
             if not included(rel):
+                if strict:
+                    # QQ writes this log beside node.exe even with separate profile paths.
+                    # Never copy it, follow links or permit other unrecorded files.
+                    log = folder / file
+                    if rel == ("beacon_report.log",) and not linked(log) and log.is_file():
+                        continue
+                    raise RuntimeIssue("已安装的程序目录出现额外文件，已停止启动。")
                 continue
             item = folder / file
             if linked(item) or not item.is_file():
@@ -113,7 +128,7 @@ def folder_files(source):
             yield parts("/".join(rel)), item.stat().st_size, lambda p=item: p.open("rb")
 
 
-def zip_files(archive):
+def archive_members(archive):
     if len(archive.infolist()) > MAX_FILES:
         raise RuntimeIssue("运行包文件过多，请检查文件来源。")
     files = []
@@ -123,6 +138,18 @@ def zip_files(archive):
             raise RuntimeIssue("不支持加密文件或链接，请选择原始发行包。")
         if not item.is_dir():
             files.append((path, item))
+    return files
+
+
+def shell_files(archive):
+    for path, item in archive_members(archive):
+        rel = ("napcat", *path)
+        if included(rel):
+            yield rel, item.file_size, lambda i=item: archive.open(i)
+
+
+def zip_files(archive):
+    files = archive_members(archive)
     names = {tuple(s.lower() for s in name) for name, _ in files}
     roots = [
         n[:-1] for n in names if n[-1] == "node.exe" and (*n[:-1], "napcat", "napcat.mjs") in names
@@ -166,9 +193,9 @@ def copy_files(files, dest):
         )
 
 
-def fingerprint(root):
+def fingerprint(root, *, strict=False):
     files = []
-    for rel, _, _ in folder_files(root):
+    for rel, _, _ in folder_files(root, strict=strict):
         files.append(PurePosixPath(*rel).as_posix())
     if not REQUIRED <= {file.lower() for file in files}:
         raise RuntimeIssue("QQ 运行环境不完整，请重新导入。")
@@ -180,6 +207,11 @@ def fingerprint(root):
 
 
 def check_compatibility(root):
+    with (root / "index.js").open("rb") as entry:
+        if re.search(rb"""['"]\./napcat\.mjs['"]""", entry.read(256 * 1024)):
+            raise RuntimeIssue(
+                "此组件依赖独立启动器，请使用财宝内置安装选项或标准 Windows Node 包。"
+            )
     with (root / "node.exe").open("rb") as f:
         header = f.read(64)
         if len(header) != 64 or not header.startswith(b"MZ"):
@@ -212,7 +244,15 @@ def normalize(source):
     return source
 
 
-def install(source, store, *, approved=None):
+def open_verified(stack, path, sha):
+    fp = stack.enter_context(path.open("rb"))
+    if sha and hashlib.file_digest(fp, "sha256").hexdigest() != sha:
+        raise RuntimeIssue("选择的文件已更改，请重新核对。")
+    fp.seek(0)
+    return stack.enter_context(zipfile.ZipFile(fp))
+
+
+def install(source, store, *, approved=None, shell=None, expected=None, client_files=None):
     """Stage into a fresh directory, then change the pointer only after validation."""
     source = normalize(source)
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -221,30 +261,59 @@ def install(source, store, *, approved=None):
         payload = temp / "program"
         payload.mkdir()
         directory = source.is_dir()
-        if directory:
-            copy_files(folder_files(source), payload)
-        elif source.is_file() and source.suffix.lower() == ".zip":
-            with source.open("rb") as fp:
-                if approved and hashlib.file_digest(fp, "sha256").hexdigest() != approved:
-                    raise RuntimeIssue("选择的文件已更改，请重新核对。")
-                fp.seek(0)
-                with zipfile.ZipFile(fp) as archive:
-                    copy_files(zip_files(archive), payload)
-        else:
-            raise RuntimeIssue("请提供完整的 Windows Node ZIP 或选择其 node.exe。")
+        with ExitStack() as stack:
+            if directory:
+                files = folder_files(source)
+            elif source.is_file() and source.suffix.lower() == ".zip":
+                files = zip_files(open_verified(stack, source, approved))
+            else:
+                raise RuntimeIssue("请提供完整的 Windows Node ZIP 或选择其 node.exe。")
+            if client_files is not None and not shell:
+                raise RuntimeIssue("更新 QQ 客户端时必须使用已核验的配套 Shell。")
+            if shell:
+                if not (expected and approved and shell[1]):
+                    raise RuntimeIssue("独立 Shell 必须与已核验的 Windows 组件配套使用。")
+                # No mixing of old and new Shell files, plug-ins or configurations.
+                native = (entry for entry in files if entry[0][0].casefold() != "napcat")
+                if client_files is not None:
+                    # Keep only the original Node bootstrap. Do not mix QQ client DLLs.
+                    bootstrap = (
+                        entry
+                        for entry in native
+                        if entry[0] in {("node.exe",), ("index.js",), ("QQNT.dll",)}
+                    )
+                    native = chain(bootstrap, client_files)
+                files = chain(native, shell_files(open_verified(stack, *shell)))
+            copy_files(files, payload)
         check_compatibility(payload)
         digest = fingerprint(payload)
         # Check the actual staged program, including scripts and DLLs, before activation.
-        if directory and approved and digest != approved:
+        if directory and approved and not shell and digest != approved:
             raise RuntimeIssue("选择的程序文件已更改，请重新核对。")
+        if expected and digest != expected:
+            raise RuntimeIssue("导入的 QQ 组件与已核验的文件清单不符，保留原有版本。")
         version = store / ("program-" + digest)
         if version.exists():
-            if fingerprint(version) != digest:
+            if fingerprint(version, strict=True) != digest:
                 raise RuntimeIssue("原程序目录已被修改，请先在本机检查运行环境。")
         else:
             payload.rename(version)
         (temp / "active").write_text(digest, encoding="ascii")
         (temp / "active").replace(store / "active")
+    return version
+
+
+def activate_existing(store, digest):
+    """Switch only to a version whose entire program still matches the release fingerprint."""
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise RuntimeIssue("组件版本无效。")
+    version = store / ("program-" + digest)
+    if not version.is_dir() or fingerprint(version, strict=True) != digest:
+        raise RuntimeIssue("已安装的组件发生变化，已停止切换。")
+    with tempfile.TemporaryDirectory(dir=store, prefix="activate-") as work:
+        staging = Path(work) / "active"
+        staging.write_text(digest, encoding="ascii")
+        staging.replace(store / "active")
     return version
 
 
@@ -256,7 +325,7 @@ def installed(store):
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise RuntimeIssue("运行环境索引损坏，请重新导入。")
     version = store / ("program-" + digest)
-    if not version.is_dir() or fingerprint(version) != digest:
+    if not version.is_dir() or fingerprint(version, strict=True) != digest:
         raise RuntimeIssue("QQ 程序文件已变化，请检查来源后重新导入。")
     return version
 

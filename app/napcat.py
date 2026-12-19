@@ -141,6 +141,7 @@ async def instances(account: int | None = None):
                         if hosted.desktop
                         else f"服务器账号 {i + 1}",
                         "windows": bool(hosted.desktop),
+                        "component": hosted.desktop.component if hosted.desktop else "",
                         "needs_install": bool(hosted.desktop and hosted.desktop.needs_install),
                         "issue": hosted.desktop.issue(i + 1) if hosted.desktop else "",
                         "managed": True,

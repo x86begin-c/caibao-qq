@@ -8,7 +8,7 @@
 
 |场景|入口|数据位置|
 |---|---|---|
-|Windows 10 / 11 x64 本机，免装 Docker 和 Python|[Windows 运行包](windows.md) · 双击 **启动财宝.cmd**，扫码另需获许可的 Windows Node 组件|默认 `%LOCALAPPDATA%\Caibao`，管理库在 `data`，各 QQ 状态在 `profiles`|
+|Windows 10 / 11 x64 本机，免装 Docker 和 Python|[Windows 运行包](windows.md) · 双击 **启动财宝.cmd**，确认许可后自动安装个人 QQ 组件|默认 `%LOCALAPPDATA%\Caibao`，管理库在 `data`，各 QQ 状态在 `profiles`|
 |个人 QQ 运行在服务器上，浏览器直接扫码|[服务器扫码版](server-qq.md) · `sh start.sh qq` 或通用版 `start-qq.cmd`，需本地授权镜像|`console_data` 和各 QQ 的独立命名卷|
 |Windows + Docker Desktop，使用 Linux 容器|通用版双击 `start.cmd` 或在终端用 `docker compose up -d --build --wait`|Compose 项目的 `console_data` 命名卷|
 |Linux + Docker Engine，启用 BuildKit、Compose v2|`sh start.sh`|同上|
@@ -43,7 +43,9 @@ docker compose down
 
 `stop` 保留容器，`start` 启动原容器，`down` 删除本项目容器和网络并保留命名卷。**不要使用 `down -v` 清理生产环境**，该命令会删除包括主密钥在内的数据卷。部署更新前先备份，保留 `.env`、数据卷、当前版本和独立的主密钥副本，再运行 `docker compose up -d --build --wait`。升级后确认健康检查、账号和任务状态。
 
-### 从旧版本升级到财宝 1.4.0
+### 从旧版本升级到财宝 1.5.0
+
+1.4.0 Windows 用户先退出旧版并备份，解压到新的短路径再启动。会继续使用原安装和账号目录，切换组件需主动选择。详见[版本切换](windows.md#版本切换与离线整合包)。
 
 1.3.0 服务器扫码版可在原项目和卷上升级。切换为 Windows 本机运行前先备份，参见[数据、迁移和撤销](windows.md#数据迁移和撤销)。本机版不自动读取 Docker 数据卷。
 
@@ -76,7 +78,7 @@ Docker 需要自定义端口或安全策略时，将 `.env.example` 复制成 `.
 
 ### 个人 QQ 登录
 
-**Windows 本机版**　按[Windows 说明](windows.md)导入一次本机 QQ 组件，之后在后台扫码登录。无需填写以下外接配置。
+**Windows 本机版**　按[Windows 说明](windows.md)确认安装本机 QQ 组件，之后在后台扫码登录。无需填写以下外接配置。
 
 **服务器扫码版**　使用 `compose.qq.yaml` 部署，财宝自动连接专属容器并管理独立密钥。该模式下外接地址和密钥不生效。详见[服务器扫码版](server-qq.md)。
 

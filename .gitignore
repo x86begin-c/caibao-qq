@@ -41,6 +41,8 @@ shared/
 .DS_Store
 Thumbs.db
 /runtime/
+/qq-packages/
+/caibao-pack-*/
 /NapCat/
 /NapCat.Shell.Windows.Node/
 webui.json

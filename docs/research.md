@@ -1,6 +1,6 @@
 # 接口与许可证核实
 
-核对时间 2026-12-18 UTC。使用 GitHub 公开仓库浅克隆、分支及标签列表、Releases API 和各仓库文档，以下链接锁定核对的提交。第三方仓库只用于研究，不随交付包分发。
+核对时间 2026-12-18 至 2026-12-19 UTC。使用 GitHub 公开仓库浅克隆、分支及标签列表、Releases API 和各仓库文档，以下链接锁定核对的提交。公开发行包不含第三方 QQ 程序。Windows 版支持本人确认后安装，见[组件来源](qq-components.md)。
 
 |项目和实查版本|依据与结论|采用方式|
 |---|---|---|
@@ -31,7 +31,7 @@
 ## 服务器扫码登录依据
 
 - [小鲸鱼安装脚本](https://github.com/HaireXe-d/HaireXe-dsh-qq-whale/blob/f861f0ed89bc4d77f8a900b19c8fa64ecd6fecf1/install.mjs#L315-L385) 的这一版本面向 Windows，会复用或安装 NapCat 并准备 WebUI 和消息配置。这解释了为何使用者可以省去手填配置。不能据此判定其他同名部署使用相同的协议端。
-- 核对时，脚本引用的 NapNeko/NapCatQQ 发行版 `v4.18.42`、原 NapNeko/NapCat-Docker 仓库与 Docker Hub 的 `mlikiowa/napcat-docker` 仓库均返回 404。财宝不下载或再分发第三方客户端。服务器模式只接受部署人员准备的本地镜像。历史代码只能用于核对接口，不能据此推断当前仍可从原地址安装。
+- 核对时，脚本引用的 NapNeko/NapCatQQ 发行版 `v4.18.42`、原 NapNeko/NapCat-Docker 仓库与 Docker Hub 的 `mlikiowa/napcat-docker` 仓库均返回 404。财宝公开包不再分发这些客户端程序。Windows 本机安装器支持用户确认后获取指定的社区存档。服务器模式只接受部署人员准备的本地镜像。历史代码只能用于核对接口，不能据此推断当前仍可从原地址安装。
 - 对照两个保留的容器启动脚本 [版本 A](https://github.com/j-dank/NapCat-Docker/blob/dc3ca1abc2bcb3b5f1e1087db12c1b8e337d243b/entrypoint.sh)、[版本 B](https://github.com/XueyuanPang-Google/NapCat-Docker/blob/2607fa086898da59b9aa86a79863a9518139975a/entrypoint.sh) 和 [Dockerfile](https://github.com/j-dank/NapCat-Docker/blob/dc3ca1abc2bcb3b5f1e1087db12c1b8e337d243b/Dockerfile)，核对了入口、UID/GID、`WEBUI_TOKEN`、6099 端口及两个持久化目录。仅据此编写独立的 Compose 配置和启动包装脚本，没有将镜像来源切换为这些第三方仓库。
 - [WebUI 启动逻辑](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/index.ts) 支持 `NAPCAT_WEBUI_SECRET_KEY`、`NAPCAT_WEBUI_PREFERRED_PORT`。快捷登录[路由](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/router/QQLogin.ts) 与[实现](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/QQLogin.ts) 定义了 `POST /api/QQLogin/GetQuickLoginQQ` 和 `POST /api/QQLogin/SetQuickLoginQQ`。后者接收 `uin`，使用当前 QQ 号或空字符串，写入后重新读取确认。已有其他号码时阻止覆盖。此设置无法代替首次扫码或平台要求的额外安全验证。
 
@@ -39,7 +39,7 @@
 
 - 对照历史[发布流程](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/.github/workflows/release-publish.yml)、[启动脚本](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-develop/napcat.bat)和[入口](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-develop/index.js)。对应发行包包含 x64 Node、QQ 原生库、版本文件与 NapCat Shell，使用工作目录下的 `node.exe index.js` 启动。系统自带的桌面 QQ 或单独的 Node 安装缺少这套接口。
 - [工作目录](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-common/src/path.ts)与[客户端数据路径](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-shell/data-path.ts)支持 `NAPCAT_WORKDIR` 和 `NAPCAT_QQ_DATA_DIR`。[WebUI](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/index.ts)及[配置处理](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/helper/config.ts)用于核对绑定地址、配置路径与首选端口。按[OneBot 配置](https://github.com/NapNeko/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-webui-backend/src/api/OB11Config.ts)在独立目录中初始化空监听列表。登录及后续配对仍以实际回执为准。
-- 核实时官方 `v4.18.42/NapCat.Shell.Windows.Node.zip` 下载返回 404，QQ 原生组件与上游程序不适用本仓库 MIT 授权。Windows 版仅打包财宝及自身依赖，可本地导入可信且获准使用的现有组件。未授权时不提供再分发、代下或第三方镜像。详见[Windows 版](windows.md)。
+- 核实时原版 `v4.18.42/NapCat.Shell.Windows.Node.zip` 下载返回 404。三份社区存档逐字节一致。财宝 1.5.0 支持本机校验安装 QQ 9.9.31 + 4.18.42、QQ 9.9.38 + 4.20.0 社区 Shell 与 NapCat-M 4.18.45。QQ 原生组件及第三方程序不适用本项目 MIT 授权。详见[组件来源和实测边界](qq-components.md)。
 
 ## 接口边界
 

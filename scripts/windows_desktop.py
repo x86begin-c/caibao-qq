@@ -12,10 +12,44 @@ from pathlib import Path
 
 from app import hosted
 from scripts import windows_api as win
+from scripts import windows_qq as qq
 from scripts import windows_runtime as kit
+from scripts import windows_sources as sources
 
 MISSING = "这台电脑还没有导入 QQ 运行环境。"
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def confirm_edition(store, edition, *, initial=False):
+    offline = sources.ready_offline(edition, ROOT, store)
+    label = "使用本机组件，不联网下载" if offline else "优先使用本机文件，缺少时从 GitHub 下载"
+    packages = [edition.base] + ([edition.overlay] if edition.overlay else [])
+    paths = "、".join(url.split("/")[3] for item in packages for url in item.urls)
+    if edition.client == qq.VERSION:
+        packages += [sources.CLIENT, sources.TOOL]
+        if not offline:
+            label = "优先用本机组件。缺少时从 GitHub 获取程序，用 NuGet 的 7-Zip 解包"
+    if not offline:
+        label += f"（首次最多约 {sum(pkg.size for pkg in packages) / 1024**2:.1f} MiB）"
+    for item in packages:
+        print(item.name, "SHA-256", item.sha256, flush=True)
+    choices = (
+        "「是」确认并启动　「否」选择已有安装　「取消」只打开后台"
+        if initial
+        else "「是」确认切换并启动　「否」退出"
+    )
+    answer = win.ask(
+        f"个人 QQ {edition.client}  ·  {edition.label}\n\n"
+        f"{label}，核对完整性后启动。\n社区存档来自 {paths}。\n\n"
+        "第三方程序可访问本次 QQ 登录状态。请阅读 docs\\qq-components.md。"
+        "NapCat 许可限制商用，继续前请确认已获使用授权并信任这些程序。\n\n" + choices,
+        cancel=initial,
+    )
+    if answer:
+        return sources.prepare(edition, ROOT, store, online=not offline)
+    if answer is False and initial:
+        return select_runtime(store, replace=True)
+    return None
 
 
 def select_runtime(store, source=None, replace=False):
@@ -24,15 +58,12 @@ def select_runtime(store, source=None, replace=False):
         active = kit.installed(store)
         if active:
             return active
+        if sources.bundled(ROOT):
+            return confirm_edition(store, sources.WHALE, initial=True)
         source = kit.discover(ROOT)
     if source is None:
-        if not replace and not win.ask(
-            "首次使用需要导入 QQ 运行环境。\n\n"
-            "点「是」选择 NapCat.Shell.Windows.Node.zip，或选择已有安装目录中的 node.exe。\n"
-            "点「否」先打开财宝后台，之后可将 ZIP 拖到「启动财宝.cmd」上。\n\n"
-            "请只使用来源可信、已获许可的文件。"
-        ):
-            return None
+        if not replace:
+            return confirm_edition(store, sources.WHALE, initial=True)
         source = win.browse()
     while source:
         source = kit.normalize(source)
@@ -93,7 +124,7 @@ def console_socket(home):
     raise kit.RuntimeIssue("财宝管理端口不可用。请关闭占用该端口的服务，或在首次配对前设置 PORT。")
 
 
-def write_settings(work, port, secret):
+def write_settings(work, port, secret, username=""):
     """Only change the console-owned loopback binding. Retain 2FA and quick-login choices."""
     folder = work / "config"
     folder.mkdir(parents=True, exist_ok=True)
@@ -102,6 +133,10 @@ def write_settings(work, port, secret):
     if not isinstance(settings, dict):
         raise kit.RuntimeIssue("财宝的 QQ 配置文件异常，请从本机备份恢复。")
     settings.update(host="127.0.0.1", port=port, token=secret, disableWebUI=False)
+    if username:
+        # NapCat-M 4.18.45 uses username/password instead of the classic WebUI token.
+        # Do not reset password-change or two-factor requirements in an existing profile.
+        settings.update(username=username, password=secret)
     tmp = folder / "webui.new"
     tmp.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
     tmp.replace(config)
@@ -172,12 +207,20 @@ def process_env(work, profile, port, program):
 
 
 class Desktop:
-    def __init__(self, home, count, port, *, needs_install=False):
+    def __init__(self, home, count, port, *, needs_install=False, edition=None):
         self.home = home
         self.issues = {}
         self.processes = {}
         self.group = None
-        self.mode = hosted.Windows(home / "profiles", count, port, self.issue, needs_install)
+        self.mode = hosted.Windows(
+            home / "profiles",
+            count,
+            port,
+            self.issue,
+            needs_install,
+            username=edition.username if edition else "",
+            component=f"QQ {edition.client} · {edition.label}" if edition else "",
+        )
 
     def issue(self, slot):
         if slot in self.issues:
@@ -207,7 +250,7 @@ class Desktop:
             work, profile = base / "work", base / "client"
             try:
                 profile.mkdir(parents=True, exist_ok=True)
-                write_settings(work, port, hosted.access(slot))
+                write_settings(work, port, hosted.access(slot), self.mode.username)
                 child = subprocess.Popen(
                     [str(program / "node.exe"), str(program / "index.js")],
                     cwd=program,
@@ -259,7 +302,25 @@ def check(home):
     print(
         f"Windows x64 / Python {sys.version.split()[0]} / FastAPI {version('fastapi')} / SQLite OK"
     )
-    print("个人 QQ 组件已导入" if kit.installed(home / "runtime") else MISSING)
+    program = kit.installed(home / "runtime")
+    if program:
+        edition = sources.identify(program)
+        print(
+            "个人 QQ 组件已导入", f"{edition.client} · {edition.label}" if edition else "本机组件"
+        )
+    if sources.bundled(ROOT):
+        original = sources.local_whale(ROOT)
+        if not original:
+            sources.verify(ROOT / sources.PACKAGES / sources.BASE.name, sources.BASE)
+        print("随包 QQ 9.9.31 与 NapCat 4.18.42 校验通过")
+        latest = ROOT / sources.PACKAGES / sources.SHELL.name
+        folder = ROOT / sources.PACKAGES / qq.FOLDER
+        if latest.exists() or folder.exists():
+            sources.verify(latest, sources.SHELL)
+            qq.verify(folder)
+            print(f"随包 QQ {qq.VERSION} 与社区核心 4.20.0 校验通过")
+    elif not program:
+        print(MISSING)
     print("检查完成，未启动 QQ 或读取已有会话。")
 
 
@@ -268,10 +329,15 @@ def run(argv):
         raise kit.RuntimeIssue("本启动器支持 Windows x64。Linux 服务器请使用 sh start.sh qq。")
     parser = argparse.ArgumentParser()
     parser.add_argument("source", nargs="?")
-    parser.add_argument("--install", action="store_true")
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--edition", choices=sources.EDITIONS)
+    mode.add_argument("--bundle", action="store_true")
     parser.add_argument("--slots", type=int, choices=[1, 2, 3])
     args = parser.parse_args(argv)
+    if args.source and (args.install or args.edition or args.bundle or args.check):
+        parser.error("选择本地程序时，请勿同时指定其他安装选项。")
     home = Path(
         os.getenv("CAIBAO_WINDOWS_HOME") or Path(os.environ["LOCALAPPDATA"]) / "Caibao"
     ).resolve()
@@ -280,12 +346,32 @@ def run(argv):
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     with win.exclusive(home):
         store = home / "runtime"
+        if args.bundle:
+            from scripts import windows_bundle
+
+            both = win.ask(
+                "生成个人自用的离线整合包\n\n"
+                "优先用本机已核验的组件，缺少时从 GitHub 下载。新版 QQ 可能需要从 NuGet 获取 "
+                "7-Zip 解包。不会启动 QQ 或复制账号配置和会话。\n\n"
+                "请确认你有权使用这些组件，遵守第三方许可。请勿公开转发。\n\n"
+                "「是」QQ 9.9.38 + 4.20.0 和小鲸鱼同版\n"
+                "「否」仅小鲸鱼同版 QQ 9.9.31 + 4.18.42\n「取消」退出",
+                cancel=True,
+            )
+            if both is not None:
+                windows_bundle.build(ROOT, store, ROOT, with_community=both, online=True)
+            return
         missing = ""
         program = None
         try:
-            program = select_runtime(
-                store, Path(args.source) if args.source else None, args.install
-            )
+            if args.edition:
+                program = confirm_edition(store, sources.EDITIONS[args.edition])
+                if not program:
+                    return
+            else:
+                program = select_runtime(
+                    store, Path(args.source) if args.source else None, args.install
+                )
         except (OSError, ValueError, zipfile.BadZipFile, kit.RuntimeIssue) as exc:
             missing = (
                 str(exc)
@@ -293,6 +379,8 @@ def run(argv):
                 else "运行包无法读取，请核对文件完整性和本机目录权限。"
             )
             print(missing, flush=True)
+            if args.edition:
+                raise kit.RuntimeIssue("未完成切换，原程序与账号数据已保留。") from None
         slots = home / "slots"
         count = args.slots or int(slots.read_text("ascii") if slots.exists() else 1)
         if not 1 <= count <= hosted.MAX_SLOTS:
@@ -303,7 +391,10 @@ def run(argv):
         os.environ.setdefault("DATA_DIR", str(old if existing else home / "data"))
         with console_socket(home) as sock:
             port = sock.getsockname()[1]
-            desktop = Desktop(home, count, port, needs_install=program is None)
+            edition = sources.identify(program)
+            if edition:
+                print("本次运行 QQ", edition.client, edition.label, flush=True)
+            desktop = Desktop(home, count, port, needs_install=program is None, edition=edition)
             hosted.desktop = desktop.mode
             try:
                 hosted.initialize()

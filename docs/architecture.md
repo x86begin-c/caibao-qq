@@ -6,6 +6,8 @@
 
 Windows 发行包使用带固定哈希的 CPython 嵌入版及预构建依赖，`scripts/windows_desktop.py` 先获取用户目录独占锁与本机端口，再由同一进程提供管理服务。`scripts/windows_runtime.py` 识别并导入用户在本机确认的 Windows Node 组件，校验文件名、大小、隔离能力和程序摘要。`scripts/windows_api.py` 调用 Windows 文件选择与确认对话框，使用 Job Object 管理本次启动的进程。
 
+`scripts/windows_sources.py` 只获取固定 GitHub 与 NuGet 版本，限制 HTTPS 重定向、读取量和运行时摘要。程序先在临时目录完整校验，再替换生效版本指针。新版 Shell 不沿用旧 Shell 的脚本。`scripts/windows_qq.py` 核验腾讯安装文件的内嵌 7z 资源与独立解包工具，仅提取 QQ 9.9.38 配套的 16 个文件。旧版只复用 Node、启动脚本与 QQNT.dll 引导文件。`scripts/windows_bundle.py` 按 Windows 发行清单逐文件核对，原始组件按 ZIP 摘要复核，已有安装按允许的路径和内容总摘要复核。Web 端只有扫码权限，不能提交安装来源或执行命令。
+
 每个账号有自己的工作目录、QQ 数据目录、端口和密钥。`app/hosted.py` 向服务器和本机模式提供相同的配对逻辑。Windows 只连接预定回环地址。外接已有服务时保持原有授权流程。未导入程序、文件变化、进程异常时保留管理后台并明确显示不可扫码的原因。参见[安装说明](windows.md)。
 
 ## 界面与终端
