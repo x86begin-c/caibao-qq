@@ -6,6 +6,18 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.3
+
+**[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/windows.md)
+
+**[通用版 · Linux / Docker](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.3/caibao-1.8.3.zip.sha256) · [服务器配置](https://github.com/x86begin-c/caibao-qq/tree/v1.8.3#服务器配置) · [Linux 启动](https://github.com/x86begin-c/caibao-qq/tree/v1.8.3#linux-使用方法)
+
+[工作台图解](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/workbench.md) · [iPhone 操作](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/devices.md) · [升级备份](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/deployment.md#从旧版本升级到财宝-183)
+
+- **断点续传**　关闭弹窗后仍会下载，退出财宝也会保留已写入的内容。用同一 Windows 用户重启并确认，从已保存的位置继续。
+- **进度与校验**　显示已下载大小、速度与续传起点。升级时尝试识别旧版保留的默认组件，完整性通过校验后才安装。
+- **离线启动**　个人离线整合包优先核验随包组件。GitHub 公开版未内置 QQ 和 NapCat，缺少组件时会在本机确认后下载。[下载中断与离线启动](https://github.com/x86begin-c/caibao-qq/blob/v1.8.3/docs/windows.md#下载中断与离线启动)
+
 ## 财宝 1.8.2
 
 **[Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.2/caibao-1.8.2-windows-x64.zip.sha256) · [Windows 使用方法](https://github.com/x86begin-c/caibao-qq/blob/v1.8.2/docs/windows.md)
