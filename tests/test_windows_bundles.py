@@ -406,7 +406,8 @@ def test_client_unpack_only_receives_verified_resource_and_no_secrets(kits, monk
     else:
         assert qq.unpack("input.exe", "tool.nupkg", kits.cache) == payload
         assert not (payload / "login.db").exists()
-    assert not list(kits.cache.glob("qqnt-*"))
+    # Windows glob also matches the final uppercase QQNT-<version> directory.
+    assert not [p for p in kits.cache.glob("qqnt-*") if p != payload]
 
 
 @pytest.mark.parametrize(

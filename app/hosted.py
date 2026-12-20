@@ -61,6 +61,22 @@ def _path(slot):
     return (desktop.root if desktop else ROOT) / f"qq{slot}" / "webui-key"
 
 
+def request_start(base: str) -> None:
+    """Wake only the selected managed Linux slot, after the admin request is validated."""
+    if desktop or os.getenv("CAIBAO_QQ_ON_DEMAND") != "1":
+        return
+    slots = endpoints()
+    if base not in slots:
+        return
+    marker = _path(slots.index(base) + 1).with_name("start-requested")
+    try:
+        with marker.open("xb"):
+            pass
+    except FileExistsError:
+        if marker.is_symlink() or not marker.is_file() or marker.stat().st_size:
+            raise RuntimeError("服务器 QQ 启动标记异常，请检查配对卷") from None
+
+
 def reverse():
     if desktop:
         return f"ws://127.0.0.1:{desktop.port}"

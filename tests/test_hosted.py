@@ -67,6 +67,34 @@ def start_session(admin, fake):
     return ok(admin.post(PATH + "start", json=body))["scan"]
 
 
+def test_managed_qq_wakes_only_selected_slot_on_valid_click(slots, admin, webui, monkeypatch):
+    monkeypatch.setenv("CAIBAO_QQ_ON_DEMAND", "1")
+    marker = slots / "qq1/start-requested"
+    webui.secret = hosted.access(1)
+    source = ok(admin.get(PATH + "instances"))[0]["id"]
+    assert not marker.exists()
+    assert admin.post(PATH + "start", json={"source": source, "access": "wrong"}).status_code == 400
+    assert not marker.exists()
+    scan = ok(admin.post(PATH + "start", json={"source": source}))["scan"]
+    assert marker.read_bytes() == b""
+    assert not (slots / "qq2/start-requested").exists()
+    assert ok(poll(admin, scan))["phase"] == "qr"
+    hosted.request_start(hosted.endpoints()[0])
+    assert webui.secret == hosted.access(1)
+    marker.write_bytes(b"unexpected")
+    with pytest.raises(RuntimeError, match="启动标记"):
+        hosted.request_start(hosted.endpoints()[0])
+    assert marker.read_bytes() == b"unexpected"
+
+
+def test_disabled_wakeup_never_writes_to_external_or_legacy_slots(slots, monkeypatch):
+    monkeypatch.delenv("CAIBAO_QQ_ON_DEMAND", raising=False)
+    hosted.request_start(hosted.endpoints()[0])
+    monkeypatch.setenv("CAIBAO_QQ_ON_DEMAND", "1")
+    hosted.request_start("https://unrelated.invalid")
+    assert not list(slots.rglob("start-requested"))
+
+
 def test_hands_free_after_phone_confirmation_only(slots, admin, webui):
     scan = start_session(admin, webui)
     assert ok(poll(admin, scan)) == {"phase": "qr", "qr": QR}

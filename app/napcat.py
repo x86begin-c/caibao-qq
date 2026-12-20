@@ -269,6 +269,10 @@ async def start(data: Start, req: Request):
             else:
                 require(saved, "首次连接需要粘贴 NapCat 启动窗口中的管理链接。")
                 access = reveal(saved.secret)
+        try:
+            hosted.request_start(base)
+        except (OSError, RuntimeError):
+            raise Problem("服务器 QQ 启动请求失败，请检查此位置的配对卷。") from None
         await wait_for_new_credential(base)
         client = WebUI(base)
         try:

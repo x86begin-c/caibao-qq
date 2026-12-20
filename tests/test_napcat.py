@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import ssl
 from contextlib import contextmanager
 
 import httpx
@@ -23,6 +24,17 @@ BASE = "http://127.0.0.1:6099"
 SOURCE = digest(BASE)
 LINK = "[WebUi] WebUi User Panel Url: " + BASE + "/webui?token=" + TOKEN
 PATH = "/api/napcat/"
+
+
+async def test_only_webui_verification_settings_are_shared():
+    first = napcat_client._webui_tls()
+    assert first.check_hostname and first.verify_mode == ssl.CERT_REQUIRED
+    async with napcat_client.connection() as a, napcat_client.connection(2) as b:
+        assert a is not b and not b.follow_redirects and not b.trust_env
+        a.cookies.set("isolated", "one")
+        assert "isolated" not in b.cookies
+        assert b.timeout.read == 2
+    assert napcat_client._webui_tls() is first
 
 
 class LocalWebUI:

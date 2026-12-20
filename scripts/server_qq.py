@@ -10,7 +10,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -18,8 +17,8 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.5"
-PREVIOUS = "1.8.4"
+VERSION = "1.8.6"
+SUPPORTED = ("1.8.4", "1.8.5", VERSION)
 UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
 UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
 MIB = 1024**2
@@ -48,7 +47,12 @@ d=Path('/run/caibao/qq1')
 k=d/'webui-key'
 uid=int(sys.argv[1])
 assert d.is_dir() and not d.is_symlink()
-assert all(p.name=='webui-key' or re.fullmatch(r'\\.new-[0-9a-f]{16}',p.name) for p in d.iterdir())
+assert all(p.name in {'webui-key','start-requested'} or re.fullmatch(r'\\.new-[0-9a-f]{16}',p.name) for p in d.iterdir())
+marker=d/'start-requested'
+assert not marker.is_symlink()
+if marker.exists():
+    m=marker.lstat()
+    assert stat.S_ISREG(m.st_mode) and m.st_nlink==1 and not m.st_size and k.exists()
 os.umask(0o077)
 if not k.exists():
     assert not k.is_symlink()
@@ -133,18 +137,20 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.5.sqlite3'
+out = d / 'before-qq-1.8.6.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
     with tempfile.NamedTemporaryFile(dir=d) as f:
         with sqlite3.connect(p.as_uri()+'?mode=ro', uri=True) as src, sqlite3.connect(f.name) as dst:
             src.backup(dst)
-            assert dst.execute("PRAGMA quick_check").fetchone() == ('ok',)
+            assert dst.execute("PRAGMA integrity_check").fetchall() == [('ok',)]
+            assert not dst.execute("PRAGMA foreign_key_check").fetchall()
         os.link(f.name, out)
 else:
     with sqlite3.connect(out.as_uri()+'?mode=ro', uri=True) as old:
-        assert old.execute("PRAGMA quick_check").fetchone() == ('ok',)
+        assert old.execute("PRAGMA integrity_check").fetchall() == [('ok',)]
+        assert not old.execute("PRAGMA foreign_key_check").fetchall()
 """
 
 
@@ -203,7 +209,7 @@ def run(*args, cwd=None, timeout=60, missing=False, error="Docker 命令未成�
             ("modulenotfounderror", "缺少程序依赖"),
             ("executable file not found", "缺少运行程序"),
             ("operation not permitted", "系统权限限制"),
-            ("address already in use", "端口被占用"),
+            ("address already in use", "网络地址或端口已占用"),
             ("no such image", "镜像不存在"),
             ("assertionerror", "数据保护检查未通过"),
             ("no such network", "网络未就绪"),
@@ -239,7 +245,9 @@ def memory(required):
 def protected():
     """Snapshot only names, stable IDs, restarts and health. No inspection of OJ data."""
     names = [
-        name for name in run("ps", "--format", "{{.Names}}").splitlines() if name.startswith("oj-")
+        name
+        for name in run("ps", "-a", "--format", "{{.Names}}").splitlines()
+        if name.startswith("oj-")
     ]
     if not names:
         return {}
@@ -263,34 +271,8 @@ def guard(snapshot, minimum=576):
     need(snapshot == protected(), "OJ 运行状态发生变化，停止此次升级")
 
 
-def clean_debs(directory=Path("/var/cache/apt/archives")):
-    """Only cached apt packages older than a week, with apt's own advisory lock."""
-    import fcntl
-
-    total = 0
-    try:
-        if directory.is_symlink() or not (directory / "lock").is_file():
-            return 0
-        fd = os.open(directory / "lock", os.O_RDWR | os.O_NOFOLLOW)
-        with os.fdopen(fd, "r+b") as lock:
-            fcntl.lockf(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            for package in directory.glob("*.deb"):
-                info = package.lstat()
-                if (
-                    stat.S_ISREG(info.st_mode)
-                    and info.st_nlink == 1
-                    and info.st_mtime < time.time() - 7 * 86400
-                ):
-                    package.unlink()
-                    total += info.st_size
-    except OSError:
-        note("APT 正在使用或缓存不可写，跳过其余缓存")
-    return total
-
-
 def cleanup(project):
     before = shutil.disk_usage(ROOT).free
-    removed = clean_debs()
     # Never remove a tagged image, parent layer, running workload or persistent volume.
     dangling = run(
         "image",
@@ -321,9 +303,7 @@ def cleanup(project):
         except Stop:
             continue
     diff = max(0, shutil.disk_usage(ROOT).free - before)
-    note(
-        f"清理完成 · 过期安装缓存 {removed / MIB:.1f} MiB · 财宝悬空镜像 {count} 个 · 磁盘可用量增加 {diff / MIB:.1f} MiB"
-    )
+    note(f"清理完成 · 财宝悬空镜像 {count} 个 · 磁盘可用量增加 {diff / MIB:.1f} MiB")
 
 
 def atomic(path, value):
@@ -366,6 +346,7 @@ def compose_patch(config, app_image, qq_image):
                 "image": app_image,
                 "environment": {
                     "CAIBAO_QQ_COUNT": "1",
+                    "CAIBAO_QQ_ON_DEMAND": "1",
                     "NAPCAT_WEBUI_URLS": "",
                     "NAPCAT_WEBUI_TOKEN": "",
                     "NAPCAT_REVERSE_URL": "",
@@ -375,6 +356,7 @@ def compose_patch(config, app_image, qq_image):
             },
             "qq1": {
                 "image": qq_image,
+                "environment": {"CAIBAO_QQ_ON_DEMAND": "1"},
                 "pull_policy": "never",
                 "restart": "unless-stopped",
                 "init": True,
@@ -393,11 +375,17 @@ def compose_patch(config, app_image, qq_image):
                 "stop_grace_period": "30s",
                 "logging": {"driver": "none"},
                 "healthcheck": {
-                    "test": ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6099"],
+                    "test": [
+                        "CMD",
+                        "/bin/bash",
+                        "-c",
+                        "[[ -f /dev/shm/caibao-standby && ! -e /run/caibao-slot/start-requested "
+                        "&& ! -e /dev/shm/caibao-probe ]] || exec 3<>/dev/tcp/127.0.0.1/6099",
+                    ],
                     "interval": "10s",
                     "timeout": "4s",
                     "start_period": "60s",
-                    "retries": 4,
+                    "retries": 9,
                 },
             },
         },
@@ -536,7 +524,7 @@ def verify_base(config, live, project):
     running = dict(x.split("=", 1) for x in original["Env"] if "=" in x)
     need(
         console["image"] == original["Image"]
-        and re.fullmatch(r"caibao-console:(?:local|1\.8\.4|1\.8\.5)", console["image"]),
+        and console["image"] in {f"caibao-console:{v}" for v in (*SUPPORTED, "local")},
         "财宝镜像与启动文件不符，已停止",
     )
     need(
@@ -589,7 +577,7 @@ def verify_base(config, live, project):
 
 
 class Install:
-    def __init__(self, project):
+    def __init__(self, project, *, restoring=False):
         need(
             re.fullmatch(r"caibao(?:[-_][a-z0-9_-]+)?", project),
             "请指定以 caibao 命名的 Compose 项目",
@@ -602,7 +590,9 @@ class Install:
         self.https = project + "-https-1"
         self.qq = project + "-qq1-1"
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
-        self.before = protected()
+        # An unhealthy neighbour must stop a new deployment, but never block
+        # restoring the old, smaller console.
+        self.before = {} if restoring else protected()
 
     def compose(self, *args, original=False, **kwargs):
         files = list(self.state["files"])
@@ -681,8 +671,8 @@ class Install:
             self.console,
             "python",
             "-c",
-            f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in ('{PREVIOUS}','{VERSION}'))",
-            error="此升级工具仅适用于财宝 1.8.4 或 1.8.5",
+            f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.6 的原版 Compose 部署",
         )
         uid = run(
             "exec",
@@ -800,6 +790,12 @@ class Install:
             "64",
             "--memory",
             "192m",
+            "--memory-swap",
+            "224m",
+            "--cpus",
+            "0.45",
+            "--oom-score-adj",
+            "650",
             "--log-driver",
             "none",
             "--workdir",
@@ -819,7 +815,9 @@ class Install:
             "--entrypoint",
             "python",
             self.state["app"],
-            "-EB",
+            # The server image installs its pinned dependencies in PYTHONPATH
+            # (/opt/packages). -E would hide them. Do not import user-site packages.
+            "-sB",
             "-c",
             code,
             str(self.state["uid"]),
@@ -868,9 +866,9 @@ class Install:
         )
 
         if result == "CAIBAO_PROBE=ONLINE":
-            return "已核实在线的个人 QQ"
+            return "ONLINE"
         if result == "CAIBAO_PROBE=QR":
-            return "已确认腾讯返回符合格式的登录码"
+            return "QR"
         if result == "CAIBAO_PROBE=NOQR":
             raise Stop("P09 服务器 QQ 已配对，但未取得可用登录码，请核实出站网络和客户端状态")
         if result == "CAIBAO_PROBE=TOTP":
@@ -910,6 +908,8 @@ class Install:
 
     def wait(self, name, image):
         for _ in range(36):
+            if self.state.get("phase") in ("probing", "switching"):
+                guard(self.before)
             item = inspect("container", name, optional=True)
             if (
                 item
@@ -961,13 +961,14 @@ class Install:
             )
             self.compose("stop", "qq1", timeout=85)
             self.compose("rm", "-f", "qq1")
-        if self.state["phase"] in ("switching", "active"):
+        if self.state["phase"] in ("switching", "restoring", "active"):
             current = inspect("container", self.console, optional=True)
             if current:
                 need(
                     current["Config"]["Image"] in (self.state["app"], self.state["base"]),
                     "财宝已经另外更新，停止回滚",
                 )
+            self.update(phase="restoring")
             self.up("console", original=True)
             self.check_console(original=True, reload=True)
         self.update(phase="rolled-back")
@@ -981,12 +982,24 @@ class Install:
         self.update(phase="probing")
         try:
             self.pair()
+            guard(self.before, 1000)
             note("启动服务器 QQ · 检查配对与登录码")
             self.up("qq1")
+            # The preflight signal is tmpfs-only. It never grants permission to
+            # keep the client running before the first real login request.
+            run("exec", self.qq, "touch", "/dev/shm/caibao-probe", error="P18 预检启动失败")
             result = self.verify_login()
             self.wait(self.qq, self.state["qq"])
             guard(self.before)
-            note(result + " · 备份财宝数据库")
+            if result == "QR":
+                note("已确认真实登录码 · 结束临时取码，等待后台扫码请求")
+                self.compose("stop", "qq1", timeout=85)
+                self.up("qq1")
+                self.wait(self.qq, self.state["qq"])
+            else:
+                note("已核实在线的个人 QQ · 保留连接")
+            guard(self.before)
+            note("备份财宝数据库并检查完整性")
             run(
                 "exec",
                 self.console,
@@ -997,6 +1010,7 @@ class Install:
                 error="财宝数据库备份或完整性校验失败",
             )
             self.check_files()
+            guard(self.before)
             self.update(phase="switching")
             note("切换财宝后台 · 当前网页连接会短暂中断")
             self.up("console")
@@ -1009,13 +1023,13 @@ class Install:
             raise
 
     def execute(self, action, clean):
-        note(f"运行中且健康检查正常的 OJ 服务 {len(self.before)} 个")
         phase = self.state.get("phase", "")
         if action == "rollback":
-            need(phase in ("probing", "switching", "active"), "没有待回滚的财宝服务")
+            need(phase in ("probing", "switching", "restoring", "active"), "没有待回滚的财宝服务")
             self.rollback()
             return
-        if phase in ("switching", "probing"):
+        note(f"运行中且健康检查正常的 OJ 服务 {len(self.before)} 个")
+        if phase in ("switching", "probing", "restoring"):
             raise Stop("上次安装中断，请先运行同一更新包加 --rollback")
         if phase == "active":
             self.check_files()
@@ -1054,7 +1068,7 @@ def main():
             "--" + name, action="store_const", const=name, dest="mode", help=label_text
         )
     parser.add_argument(
-        "--clean-cache", action="store_true", help="同时清理过期 deb 缓存与财宝无标签闲置镜像"
+        "--clean-cache", action="store_true", help="仅清理此项目未被使用且无标签的财宝后台镜像"
     )
     parser.add_argument("--project", default="caibao", help="原 Compose 项目名")
     args = parser.parse_args()
@@ -1073,7 +1087,9 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Stop("另一个终端正在升级财宝") from None
-        Install(args.project).execute(args.mode or "check", args.clean_cache)
+        Install(args.project, restoring=args.mode == "rollback").execute(
+            args.mode or "check", args.clean_cache
+        )
     except Stop as exc:
         note("停止 · " + str(exc))
         return 1

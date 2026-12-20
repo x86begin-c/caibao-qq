@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def package(root=ROOT):
     standard = root / f"caibao-{VERSION}.zip"
-    name = root / f"caibao-{VERSION}-linux-x64-r3.pyz"
+    name = root / f"caibao-{VERSION}-linux-x64.pyz"
     prefix = standard.stem + "/"
     contents = {
         "scripts/server_qq.py": "__main__.py",

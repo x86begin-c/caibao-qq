@@ -8,6 +8,17 @@ key=/run/caibao-slot/webui-key
 settings=config/webui.json
 [[ $EUID == 10001 && -r "$key" && ! -L "$key" && ! -L "$settings" ]]
 [[ $(<"$key") =~ ^[0-9a-f]{64}$ ]]
+if [[ ${CAIBAO_QQ_ON_DEMAND:-0} == 1 ]]; then
+  # The console owns the only persistent signal. A one-off update probe
+  # wakes this process through tmpfs without granting it a writable key volume.
+  request=/run/caibao-slot/start-requested
+  [[ ! -L "$request" ]]
+  touch /dev/shm/caibao-standby
+  while [[ ! -f "$request" && ! -f /dev/shm/caibao-probe ]]; do
+    sleep 1
+  done
+  rm -f /dev/shm/caibao-standby
+fi
 if [[ ! -e "$settings" ]]; then
   jq -n --rawfile token "$key" \
     '{host:"0.0.0.0",port:6099,prefix:"",token:$token,loginRate:3,disableWebUI:false}' > "$settings.new"

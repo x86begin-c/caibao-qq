@@ -5,6 +5,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from functools import cache
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -110,9 +111,18 @@ def object_data(value):
     return value
 
 
+@cache
+def _webui_tls():
+    # Loading the CA bundle on each poll can block the Windows event loop for
+    # seconds. Only reuse verification settings, never credentials or cookies.
+    return httpx.create_ssl_context(verify=True, trust_env=False)
+
+
 def connection(timeout=5):
     # Don't inherit workstation proxy settings or follow redirects with WebUI credentials.
-    return httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=timeout)
+    return httpx.AsyncClient(
+        verify=_webui_tls(), trust_env=False, follow_redirects=False, timeout=timeout
+    )
 
 
 @dataclass

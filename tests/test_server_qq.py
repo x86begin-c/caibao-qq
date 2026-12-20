@@ -7,7 +7,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -17,19 +16,28 @@ from scripts import server_qq as server
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux-only installer")
 
 
-def test_cache_only_old_regular_debs(tmp_path):
-    old = time.time() - 20 * 86400
-    for file in ("lock", "old.deb", "recent.deb", "another.txt", "keep.db", "linked.deb"):
-        path = tmp_path / file
-        path.write_bytes(b"payload")
-        if file != "recent.deb":
-            os.utime(path, (old, old))
-    (tmp_path / "alias.deb").symlink_to("keep.db")
-    os.link(tmp_path / "linked.deb", tmp_path / "hard.deb")
-    assert server.clean_debs(tmp_path) == 7
-    assert not (tmp_path / "old.deb").exists()
-    assert len(list(tmp_path.iterdir())) == 7
-    assert (tmp_path / "keep.db").read_bytes() == b"payload"
+def test_cleanup_is_scoped_to_this_project_and_never_removes_in_use_images(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "ROOT", tmp_path)
+    free, used, tagged = ["sha256:" + c * 64 for c in "abc"]
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        if args[:2] == ("image", "ls"):
+            assert "label=com.docker.compose.project=caibao" in args
+            assert "label=com.docker.compose.service=console" in args
+            assert "dangling=true" in args
+            return "\n".join([used, tagged, free])
+        if args[0] == "ps":
+            return "container" if args[-1] == "ancestor=" + used else ""
+        assert args == ("image", "rm", "--no-prune", free)
+
+    monkeypatch.setattr(server, "run", run)
+    monkeypatch.setattr(
+        server, "inspect", lambda _, name: {"RepoTags": ["stable"] if name == tagged else []}
+    )
+    server.cleanup("caibao")
+    assert calls.count(("image", "rm", "--no-prune", free)) == 1
 
 
 def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
@@ -49,7 +57,7 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.5.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.6.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)
@@ -191,7 +199,7 @@ def deployment(tmp_path, monkeypatch):
                 "original_data" not in arg and "private-test-value" not in arg for arg in args
             )
             assert "DATA_DIR=/tmp/check" in args and "CAIBAO_KEY=" in args
-            assert args[-5:-2] == ("caibao-console:new", "-EB", "-c")
+            assert args[-5:-2] == ("caibao-console:new", "-sB", "-c")
             code = args[-2]
             compile(code, "<check>", "exec")
             assert args[-1] == phase["uid"]
@@ -224,7 +232,7 @@ def deployment(tmp_path, monkeypatch):
             if "os.getuid()" in args[-1]:
                 return phase["uid"]
             if args[-1] == server.BACKUP:
-                assert phase["probe"] == "QR"
+                assert phase["probe"] in {"QR", "ONLINE"}
             if phase["action"] == "fail-home" and "urlopen" in args[-1]:
                 raise server.Stop("home")
             return ""
@@ -291,6 +299,58 @@ def test_success_no_secrets_repeat_and_rollback(deployment, capsys):
     assert deployment["active"]["caibao-console-1"]["Config"]["Image"] == "caibao-console:1.8.4"
 
 
+@pytest.mark.parametrize("phase", ["QR", "ONLINE"])
+def test_probe_never_inherits_console_static_ip_and_only_new_slot_waits(deployment, phase):
+    deployment["probe"] = phase
+    deployment["config"]["services"]["console"]["networks"]["edge"] = {"ipv4_address": "192.0.2.2"}
+    deploy = server.Install("caibao")
+    deploy.execute("apply", False)
+    calls = deployment["calls"]
+    assert not any(c[0] == "compose" and "run" in c for c in calls)
+    (probe,) = [c for c in calls if server.PROBE in c]
+    assert probe[0] == "run" and "192.0.2.2" not in str(probe)
+    assert probe[probe.index("--network") + 1] == "caibao_qq1_private"
+    assert probe[probe.index("--memory-swap") + 1] == "224m"
+    assert ("exec", "caibao-qq1-1", "touch", "/dev/shm/caibao-probe") in calls
+    assert len([c for c in calls if "stop" in c and c[-1] == "qq1"]) == (phase == "QR")
+    patch = json.loads(deploy.patch_file.read_text())["services"]
+    assert all(v["environment"]["CAIBAO_QQ_ON_DEMAND"] == "1" for v in patch.values())
+    assert patch["console"]["networks"]["edge"]["ipv4_address"] == "192.0.2.2"
+    assert not patch["qq1"].get("ports")
+    assert all("docker.sock" not in str(v) for v in patch.values())
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        ("unknown flag: --pull", "命令选项不兼容"),
+        ("Address already in use", "网络地址或端口已占用"),
+    ],
+)
+def test_compose_errors_are_not_reported_as_volume_permissions(monkeypatch, error, expected):
+    result = subprocess.CompletedProcess([], 16, "", error + " secret")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: result)
+    with pytest.raises(server.Stop, match=expected) as exc:
+        server.run("compose", "run")
+    assert "secret" not in str(exc.value) and "权限不足" not in str(exc.value)
+
+
+def test_probe_uses_image_pythonpath_for_vendor_packages(deployment, tmp_path):
+    server.Install("caibao").execute("apply", False)
+    (probe,) = [c for c in deployment["calls"] if server.PROBE in c]
+    flag = probe[probe.index("-c") - 1]
+    packages = tmp_path / "packages"
+    packages.mkdir()
+    (packages / "caibao_probe_dependency.py").write_text("ready = True\n", encoding="utf-8")
+    script = "import caibao_probe_dependency as d, sys; assert d.ready and sys.flags.no_user_site"
+    subprocess.run(
+        [sys.executable, flag, "-c", script],
+        env={**os.environ, "PYTHONPATH": str(packages)},
+        cwd=tmp_path,
+        check=True,
+    )
+
+
 @pytest.mark.parametrize("cause", ("NOQR", "PAIR", "pressure", "restart", "fail-home"))
 def test_failed_preflight_or_switch_unwinds(deployment, cause):
     if cause in ("NOQR", "PAIR"):
@@ -303,6 +363,21 @@ def test_failed_preflight_or_switch_unwinds(deployment, cause):
     assert deployment["active"]["caibao-console-1"]["Config"]["Image"] == "caibao-console:1.8.4"
     switches = [cmd for cmd in deployment["calls"] if "up" in cmd and cmd[-1] == "console"]
     assert len(switches) == (2 if cause == "fail-home" else 0)
+
+
+def test_unhealthy_neighbor_blocks_install_but_allows_recovery(deployment, monkeypatch):
+    deploy = server.Install("caibao")
+    deploy.execute("apply", False)
+
+    def unhealthy():
+        raise server.Stop("OJ")
+
+    monkeypatch.setattr(server, "protected", unhealthy)
+    with pytest.raises(server.Stop, match="OJ"):
+        server.Install("caibao")
+    server.Install("caibao", restoring=True).execute("rollback", False)
+    assert "caibao-qq1-1" not in deployment["active"]
+    assert deployment["active"]["caibao-console-1"]["Config"]["Image"] == "caibao-console:1.8.4"
 
 
 def test_refuse_changed_key_or_wrong_volume(deployment):
