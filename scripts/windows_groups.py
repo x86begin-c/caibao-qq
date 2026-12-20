@@ -3,11 +3,9 @@
 import asyncio
 import contextlib
 import json
-import secrets
 import threading
 
-PREFIX = b"\x1eCBG1:"
-LIMIT = 16 * 1024
+from app.group_channel import LIMIT, PREFIX, request
 
 
 class GroupPipe:
@@ -60,43 +58,16 @@ class GroupPipe:
         self.process.stdin.flush()
 
     async def request(self, action, packet, verify, timeout):
-        if action not in ("inspect", "apply"):
-            raise ValueError("Invalid group operation")
         async with asyncio.timeout(timeout), self.lock:
-            request_id = secrets.token_hex(16)
             queue = asyncio.Queue(maxsize=3)
-            self.pending = (request_id, asyncio.get_running_loop(), queue)
+
+            async def exchange(frame):
+                self.pending = (frame["id"], asyncio.get_running_loop(), queue)
+                await asyncio.to_thread(self.send, frame)
+                return await queue.get()
+
             try:
-                # Identify this QQ through the authenticated WebUI before any native call.
-                identity = await verify()
-                if not identity or identity != packet["qq"]:
-                    raise ValueError("QQ identity changed")
-                await asyncio.to_thread(
-                    self.send, dict(id=request_id, action=action, identity=identity, packet=packet)
-                )
-                frame = await queue.get()
-                approved = False
-                if frame and frame.get("stage") == "verify" and action == "apply":
-                    values = {k: packet[k] for k in ("qq", "group", "operation")}
-                    if not all(frame.get(k) == v for k, v in values.items()):
-                        raise OSError("Unexpected QQ operation")
-                    approved = await verify() == identity
-                    await asyncio.to_thread(
-                        self.send, dict(id=request_id, action="verify", approved=approved, **values)
-                    )
-                    frame = await queue.get()
-                if (
-                    not frame
-                    or frame.get("stage") != "result"
-                    or not isinstance(frame.get("data"), dict)
-                ):
-                    raise OSError("Invalid QQ response")
-                if (
-                    frame["data"].get("state") in ("submitted", "rejected", "uncertain")
-                    and not approved
-                ):
-                    raise OSError("Unverified QQ response")
-                return frame["data"]
+                return await request(action, packet, verify, exchange)
             finally:
                 self.pending = None
 

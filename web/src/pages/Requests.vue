@@ -88,6 +88,7 @@ const states = computed<Row>(() =>
     : {
         pending: '未完成',
         prepared: '待提交',
+        ...(tab.value === 'groups' ? { manual: '待手工处理' } : {}),
         submitted: '待验证',
         uncertain: '待核实',
         failed: '提交失败',
@@ -125,7 +126,7 @@ const bulk = computed(
     canWrite.value &&
     (review.value
       ? status.value === 'pending'
-      : direct.value && ['pending', 'prepared'].includes(status.value)),
+      : direct.value && ['pending', 'prepared', 'manual'].includes(status.value)),
 )
 function selectable(t: Row) {
   return review.value
@@ -382,6 +383,31 @@ async function receipt(t: Row) {
     busy.value = false
   }
 }
+const rechecking = ref<Row>()
+const retryMessage = ref('')
+function openRecheck(row: Row) {
+  retryMessage.value = row.body
+  rechecking.value = row
+}
+async function recheck() {
+  const old = rechecking.value
+  if (!old || busy.value || !valid() || old.account !== state.aid) return
+  busy.value = true
+  try {
+    const row = await api(base() + '/requests/group-batch/recheck', 'POST', {
+      id: old.id,
+      group: old.group,
+      verification: retryMessage.value.trim(),
+    })
+    rechecking.value = undefined
+    if (valid() && old.account === state.aid) {
+      submitted()
+      submit.value?.open([row])
+    }
+  } finally {
+    busy.value = false
+  }
+}
 async function handoff(t: Row, action: 'submitted' | 'cancel' | 'consent', next = false) {
   if (!valid() || busy.value) return
   const msg =
@@ -577,6 +603,17 @@ function viewRules() {
       <span>{{ summary.unknown }} 条审批未收到确定回执，请在 QQ 核实</span>
       <ChevronRight :size="16" />
     </button>
+    <button
+      v-if="tab === 'groups' && summary.manual_groups && status !== 'manual'"
+      class="between note amber failure"
+      @click="navigate('groups', 'status', 'manual')"
+    >
+      <span>待手工处理 {{ summary.manual_groups }} 个群 · 查看问题与失败原因</span>
+      <ChevronRight :size="16" />
+    </button>
+    <div v-if="tab === 'groups' && status === 'manual'" class="note amber failure">
+      逐群核对，填写答案后再确认。已受理和回执不明的申请请先同步核验。
+    </div>
     <section class="panel request-board">
       <div class="toolbar" :class="{ expanded: showFilters }">
         <div class="actions">
@@ -802,12 +839,20 @@ function viewRules() {
                 核对发送记录
               </el-button>
               <el-button
-                v-if="direct && t.subtype === 'prepared'"
+                v-if="nativeGroups && t.subtype === 'failed'"
+                type="primary"
+                :disabled="t.blocked || busy || !selected?.online"
+                @click="openRecheck(t)"
+              >
+                手工重新申请
+              </el-button>
+              <el-button
+                v-else-if="direct && t.subtype === 'prepared'"
                 type="primary"
                 :disabled="t.blocked || busy || !selected?.online"
                 @click="submit?.open([t])"
               >
-                提交申请
+                {{ nativeGroups && t.result ? '手工核对' : '提交申请' }}
               </el-button>
               <el-button
                 v-else-if="t.subtype === 'prepared'"
@@ -837,6 +882,25 @@ function viewRules() {
       <Pager v-model="page" :total="list.total" :size="20" />
     </section>
   </template>
+  <el-dialog
+    :model-value="!!rechecking"
+    title="手工重新申请"
+    width="450px"
+    :close-on-click-modal="false"
+    @close="rechecking = undefined"
+    append-to-body
+  >
+    <div class="stack" v-if="rechecking">
+      <b>群 {{ rechecking.group }}</b>
+      <p class="break">{{ rechecking.result }}</p>
+      <el-input v-model="retryMessage" type="textarea" maxlength="100" placeholder="验证消息" />
+      <p class="note">将保留原失败记录并新建待提交申请。下一步重新核对群要求，填写答案后另行确认。</p>
+    </div>
+    <template #footer>
+      <el-button @click="rechecking = undefined" :disabled="busy">取消</el-button>
+      <el-button type="primary" :loading="busy" @click="recheck">重新核对要求</el-button>
+    </template>
+  </el-dialog>
   <GroupFriends v-if="canWrite" ref="members" />
   <RequestBatch v-if="canWrite" ref="batch" @saved="load" @finished="submitted" />
   <SubmitRequests v-if="canWrite" ref="submit" @finished="submitted" />

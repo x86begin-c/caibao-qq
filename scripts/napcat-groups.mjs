@@ -1,4 +1,4 @@
-// Shared operation used by the Windows QQ host and by the optional authenticated
+// Shared operation used by the Windows/Linux QQ host and by the optional authenticated
 // extension on deployments that support custom NapCat plugins.
 // Group search/approval data stays in this process. Only a separate, confirmed
 // request may submit an application for the QQ currently using this instance.
@@ -128,7 +128,7 @@ export async function processGroup(driver, payload, submit) {
     if (attempts.has(operation)) return { state: 'uncertain' }
     if (attempts.size >= 4096) return { state: 'busy' }
     const request = {
-      groupCode: Number(group),
+      groupCode: group,
       sourceId: 3,
       sourceSubId: 0,
       applyMsg: verification,

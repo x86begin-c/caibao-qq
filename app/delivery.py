@@ -12,6 +12,8 @@ from .schemas import Policy, Target, TextImage
 
 
 def authorized(db, aid, target: Target, automated=False, origin="", scope=None):
+    if scope == "job" and target.kind == "user" and target.qq == one(db, Account, aid).qq:
+        raise Problem("群发对象不能包含当前登录账号")
     c = contact(db, aid, target.kind, target.qq)
     if not c or c.consent != "allowed":
         raise Problem(f"{target.qq} 未授权、已拒绝联系或已退订")

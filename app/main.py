@@ -16,6 +16,7 @@ from . import (
     auth,
     conversations,
     group_batches,
+    group_chats,
     hosted,
     icalingua,
     integrations,
@@ -157,13 +158,14 @@ async def lifespan(app):
         await napcat.shutdown()
         await hub.stop()
         group_batches.batches.clear()
+        group_chats.previews.clear()
         log("system", "服务停止")
         engine.dispose()
 
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.8.9",
+    version="1.8.11",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -259,6 +261,7 @@ for m in (
     outreach,
     applications,
     group_batches,
+    group_chats,
     integrations,
     jobs,
     management,

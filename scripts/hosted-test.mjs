@@ -64,7 +64,9 @@ try {
         !r.url().startsWith(local + '/') &&
         !(
           r.resourceType() === 'image' &&
-          (r.url() === 'https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100' ||
+          (/^https:\/\/q1\.qlogo\.cn\/g\?b=qq&nk=(12345678|23456789|22334455|33445566)&s=100$/.test(
+            r.url(),
+          ) ||
             /^https:\/\/p\.qlogo\.cn\/gh\/(2233445[5-8])\/\1\/100\/$/.test(r.url()))
         )
       )
@@ -217,6 +219,18 @@ try {
   await review.getByText('该群人数已满', { exact: true }).waitFor()
   assert.ok(await button(review, '确认提交（3）').isDisabled())
   assert.deepEqual(await writes(), [])
+  await button(review, '待答群留到手工处理').tap()
+  assert.ok(await button(review, '确认提交（2）').isEnabled())
+  const manual = local + '/#/requests?tab=groups&status=manual'
+  await button(review, '暂不提交').tap()
+  await review.waitFor({ state: 'hidden' })
+  await phone.goto(manual)
+  await phone.reload()
+  await phone.getByText(/需填写入群答案 · 最近在读哪一本书/).waitFor()
+  assert.equal(await button(phone, '手工核对').count(), 2)
+  assert.deepEqual(await writes(), [])
+  await phone.goto(groupPage)
+  await button(phone, '继续核对').tap()
   await review.getByLabel('群 22334456 的入群答案').fill('小王子')
   await review
     .getByText('同城摄影交流', { exact: true })
@@ -283,6 +297,31 @@ try {
     (await writes()).map((w) => w.group),
     ['22334455', '22334456', '22334458'],
   )
+  if (windows) {
+    const account = 'accounts/' + rows[0].id
+    await api(phone, account + '/sync/user', {})
+    const receipts = await writes()
+    await phone.goto(local + '/#/friends')
+    await phone.getByLabel('选择 23456789', { exact: true }).tap()
+    await phone.getByLabel('选择 22334455', { exact: true }).tap()
+    await button(phone, '发起群聊').tap()
+    const create = phone.getByRole('dialog', { name: '发起群聊' })
+    await create.getByLabel('新群名称').fill('读书讨论')
+    await button(create, '核对邀请名单').tap()
+    const confirm = button(create, '确认建群并邀请')
+    await confirm.waitFor()
+    assert.ok(await confirm.isDisabled())
+    assert.deepEqual(await writes(), receipts)
+    await create.locator('label.el-checkbox').tap()
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+    await phone.screenshot({ path: resolve(results, 'chat-confirm.png'), scale: 'css' })
+    await confirm.tap()
+    await create.getByText(/已返回群号.*22336688/).waitFor()
+    assert.deepEqual(await writes(), [...receipts, { created: '读书讨论', count: 2 }])
+    assert.equal((await api(phone, 'messages')).total, 0)
+    assert.equal((await api(phone, account + '/group-chats'))[0].state, 'created')
+    console.log('手机两位好友发起群聊、独立授权、返回群号、无额外私聊通过')
+  }
   console.log('手机批量入群检查、逐群答案、跳过满群、关闭页面后后台执行、旧名单续提、回执分级通过')
   assert.deepEqual(errors, [])
   console.log(

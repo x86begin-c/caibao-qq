@@ -51,6 +51,9 @@ async def accounts(u=Depends(current)):
                 else "napcat"
                 if napcat_friends.channel(binding)
                 else "manual",
+                "group_chats": bool(
+                    binding and binding.configured and napcat_friends.group_pipe(binding.endpoint)
+                ),
                 "group_applications": "icalingua"
                 if local
                 else "napcat"

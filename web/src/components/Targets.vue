@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue'
 import { Plus } from 'lucide-vue-next'
-import { api, base, query, nameOf, warn, type Row, type Target } from '../state'
+import { api, base, query, nameOf, warn, selected, type Row, type Target } from '../state'
 const list = defineModel<Target[]>({ required: true })
 const props = defineProps<{ single?: boolean; auto?: boolean; scope?: string; optional?: boolean }>()
 const kind = ref<'user' | 'group'>('user'),
@@ -20,6 +20,7 @@ async function load(q = '') {
     if (s === seq)
       options.value = data.items.filter(
         (c: Row) =>
+          (props.scope !== 'job' || kind.value !== 'user' || c.qq !== selected.value?.qq) &&
           (!props.auto || kind.value !== 'group' || c.policy.automation) &&
           (!props.scope || (c.policy.scopes || ['manual']).includes(props.scope)),
       )

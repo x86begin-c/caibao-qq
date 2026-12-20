@@ -140,6 +140,16 @@ def group_opt_in(db, account_id, group, customer, text):
     return True
 
 
+def manual_groups():
+    # Failed sends remain immutable. Prepared records carry only the outstanding
+    # question or reason, never the answer, client auth or raw provider data.
+    return and_(
+        Ticket.kind == "join_group",
+        Ticket.status == "pending",
+        or_(Ticket.subtype == "failed", and_(Ticket.subtype == "prepared", Ticket.result != "")),
+    )
+
+
 @router.get("/requests/summary")
 def summary(aid: int | None = None, u=Depends(current)):
     if aid is not None:
@@ -168,6 +178,10 @@ def summary(aid: int | None = None, u=Depends(current)):
         )
         if aid is not None:
             stmt = stmt.where(Ticket.account == aid)
+        manual = select(func.count(Ticket.id)).where(manual_groups())
+        if aid is not None:
+            manual = manual.where(Ticket.account == aid)
+        counts["manual_groups"] = db.scalar(manual)
         for kind, status, subtype, n in db.execute(stmt):
             if status == "approved":
                 if kind in OUTBOUND:
@@ -196,6 +210,7 @@ def inbox(
         "unknown",
         "uncertain",
         "failed",
+        "manual",
     ] = "pending",
     q: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
@@ -207,7 +222,10 @@ def inbox(
     stmt = select(Ticket).filter_by(account=aid).where(Ticket.kind.in_(types[section]))
     if kind and section == "review":
         stmt = stmt.where(Ticket.kind == kind)
-    if status in ("prepared", "submitted", "uncertain", "failed"):
+    if status == "manual":
+        require(section == "groups", "手工处理列表仅适用于入群申请", 422)
+        stmt = stmt.where(manual_groups())
+    elif status in ("prepared", "submitted", "uncertain", "failed"):
         stmt = stmt.where(Ticket.status == "pending", Ticket.subtype == status)
     elif status:
         stmt = stmt.where(Ticket.status == status)

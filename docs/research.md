@@ -116,3 +116,8 @@ R3 还核对了南京大学镜像服务 `ghcr.nju.edu.cn` 返回的相同架构�
 服务器版使用 [QQ 登录服务](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/services/NodeIKernelLoginService.ts) 与 WebUI 双重核对自动恢复条件。按号查询和主动申请使用 QQ 号码搜索的来源字段，参见[社区接入示例](https://github.com/CloverNT/CloverCore/blob/847596448580ae337d8c7cd27cf3531c6e486024/src/Core/Nt/Services/FriendService.cpp#L494-L610)。对方标识被隐藏时，以资料和验证要求中精确相同的完整 QQ 号为准，隐藏标识不用于提交和比对。核对接收情况时只处理同一目标、本人发起、时间相符的记录。外发记录无从核对时停留在待核实，原始尝试记录保留。
 
 财宝 1.8.9 增加对 [AddBuddyRsp 的验证字段](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelAddBuddyService.d.ts#L37-L49) 和 [BuddyReq 的方向、时间与标记](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelBuddyService.d.ts#L171-L197) 的检查。非空验证字段按需要本人核对处理，不解析、不展示、不保存其中的数据。资料与类型声明无法证明某次申请的送达情况。
+
+
+### 1.8.10 群服务
+
+[群服务声明](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelGroupService.d.ts#L4136-L4170) 列出带成员建群和主动入群调用。[入群参数](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelGroupService.d.ts#L2681-L2691) 的群号使用十进制字符串。[搜索结果](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelSearchService.d.ts#L690-L697) 通过回调返回。第三方类型声明用于确定字段，具体支持情况取决于运行中的 QQ 版本与账号。财宝不会把创建回执当作所有受邀人都已入群的证明。

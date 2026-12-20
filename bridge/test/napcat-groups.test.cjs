@@ -80,7 +80,7 @@ test('real NapCat nested group info wins over its outer groupCode; inspect has n
   assert.deepEqual(seen, ['22334455', '22334455'])
   assert.deepEqual(calls, [
     {
-      groupCode: 22334455,
+      groupCode: '22334455',
       sourceId: 3,
       sourceSubId: 0,
       applyMsg: 'private-answer',
@@ -206,4 +206,72 @@ test('choose native arity conservatively and never retry a network error', async
   delete service.reqToJoinGroup
   core.selfInfo.uin = '12345678'
   assert.equal((await apply()).state, 'unsupported')
+})
+
+test('chat creation uses only verified friends, two phases, matching owner and a one-shot operation', async () => {
+  const { processChat } = await import('../../scripts/windows-groups.mjs')
+  const packet = {
+    qq: '12345678',
+    name: '读书会',
+    members: ['23456789', '33445566'],
+    operation: 'e'.repeat(32),
+    confirmed: true,
+  }
+  let approved = false,
+    invert = false,
+    online = true,
+    owner = packet.qq,
+    writes = 0,
+    friend = true
+  const session = {
+    getProfileService: () => ({
+      getUidByUin: (_, list) => new Map(list.map((n) => [n, 'uid-' + n])),
+      getUinByUid: (_, list) => new Map(list.map((u) => [u, invert ? '99999999' : u.slice(4)])),
+    }),
+    getBuddyService: () => ({ isBuddy: () => friend }),
+    getGroupService: () => ({
+      async createGroupWithMembers(name, uids) {
+        writes++
+        assert.equal(name, packet.name)
+        assert.deepEqual(
+          uids,
+          packet.members.map((n) => 'uid-' + n),
+        )
+        return { errCode: 0, result: { ownerUin: owner, groupCode: '77889900', sign: 'private-test' } }
+      },
+    }),
+  }
+  const driver = {
+    session,
+    active: () => online,
+    authorize: async (qq, group, key, body) => {
+      assert.equal(qq, packet.qq)
+      assert.equal(group, undefined)
+      assert.deepEqual(body, { name: packet.name, members: packet.members })
+      return approved
+    },
+  }
+  const run = (data = {}) => processChat(driver, { ...packet, ...data }, true)
+  assert.equal((await processChat(driver, packet, false)).state, 'ready')
+  assert.equal((await run()).state, 'account')
+  approved = true
+  for (const members of [[packet.qq, '23456789'], ['23456789'], ['23456789', '23456789']]) {
+    assert.equal((await run({ members })).state, 'invalid')
+  }
+  friend = false
+  assert.equal((await run()).state, 'changed')
+  friend = true
+  invert = true
+  assert.equal((await run()).state, 'changed')
+  invert = false
+  online = false
+  assert.equal((await run()).state, 'account')
+  online = true
+  assert.equal(writes, 0)
+  assert.deepEqual(await run(), { state: 'created', group: '77889900' })
+  assert.equal((await run()).state, 'uncertain')
+  assert.equal(writes, 1)
+  owner = '99778855'
+  assert.equal((await run({ operation: 'd'.repeat(32) })).state, 'uncertain')
+  assert.equal(writes, 2)
 })

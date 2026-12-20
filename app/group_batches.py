@@ -1,4 +1,4 @@
-"""Operator-confirmed group applications on the private Windows QQ pipe,
+"""Operator-confirmed group applications on a private Linux/Windows QQ pipe,
 the local Icalingua++ transport or a supported authenticated plugin.
 
 A check only reads group metadata. One confirmation authorizes an exact set of
@@ -11,11 +11,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, StrictBool
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from . import hosted, icalingua, napcat, onebot, submission
+from . import hosted, icalingua, napcat, napcat_friends, onebot, submission
 from .auth import session_token, staff
 from .core import Problem, contact, digest, error_text, hub, log, one, require, reveal
 from .db import (
@@ -31,12 +31,12 @@ from .db import (
     now,
 )
 from .napcat_client import UNSUPPORTED, WebUI, parse_access
-from .schemas import Form
+from .schemas import QQ, Form
 
 router = APIRouter(prefix="/api/accounts/{aid}/requests/group-batch")
 PLUGIN = "Plugin/ext/napcat-plugin-caibao-groups/"
 OFFLINE = "请先用这个个人 QQ 登录财宝，再检查群号。"
-MISSING = "此连接没有可用的入群服务。请完整更新 Windows 财宝并重新启动，或检查自建实例是否支持财宝入群组件。本次没有发送申请。"
+MISSING = "此连接没有可用的入群服务。请更新财宝和配套 QQ 组件，自建实例请核对入群扩展支持。本次没有发送申请。"
 LOST = "没有收到确定回执，请先同步核验。不会自动重发。"
 CHANGED = "账号、群号或连接已变更，请重新检查。"
 REASONS = {
@@ -55,6 +55,12 @@ REASONS = {
 }
 TicketId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 Key = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class Recheck(Form):
+    id: TicketId
+    group: QQ
+    verification: str = Field(max_length=100)
 
 
 class Check(Form):
@@ -90,6 +96,7 @@ class Batch:
     error: str = ""
     stopped: bool = False
     expires: int = 0
+    pipe: hosted.GroupConnection | None = None
 
     def view(self):
         # A notification or a group-list sync may have overtaken the receipt.
@@ -200,6 +207,8 @@ def verify(db, b):
     )
     a, endpoint, peer = connection(db, b.aid)
     require(endpoint == b.endpoint and a.qq == b.qq and peer is b.peer, CHANGED, 409)
+    if b.pipe:
+        require(napcat_friends.group_pipe(endpoint) is b.pipe, CHANGED, 409)
     return a
 
 
@@ -223,10 +232,36 @@ def ticket(db, aid, tid, expected=None):
     return t
 
 
+@dataclass(frozen=True)
+class PairedIdentity:
+    """Only the original authenticated OneBot peer for this exact private slot."""
+
+    peer: onebot.Peer
+
+    async def identity(self):
+        await napcat_friends.verify_login(self.peer)
+        return self.peer.qq, None
+
+
 @asynccontextmanager
 async def authorized(b):
     if b.endpoint is None:
         yield None
+        return
+    native = napcat_friends.managed(b.endpoint) or (
+        hosted.desktop and hosted.desktop.groups is not None
+    )
+    if native and b.pipe is None:
+        require(b.phase == "checking", CHANGED, 409)
+        b.pipe = napcat_friends.group_pipe(b.endpoint)
+        require(b.pipe, MISSING if hosted.desktop else napcat_friends.GROUP_OFFLINE, 409)
+    if b.pipe:
+        # The native transport is already bound to the authenticated connection.
+        # Opening a fresh WebUI login per preview and submission triggers login
+        # throttling, especially when manually reviewing individual questions.
+        with DB() as db:
+            verify(db, b)
+        yield PairedIdentity(b.peer)
         return
     # Only a previously paired, deployment-configured endpoint. Neither the
     # destination nor a WebUI secret is supplied by the operator's browser.
@@ -284,24 +319,20 @@ async def exchange(client, b, row, apply=None):
                     CHANGED,
                     409,
                 )
-        require(qq == b.qq, CHANGED, 409)
+        require(qq == b.qq and not b.stopped, CHANGED, 409)
         return qq
 
-    desktop = hosted.desktop
     try:
-        if desktop and desktop.groups is not None:
-            slot = hosted.endpoints().index(client.base) + 1
-            pipe = desktop.groups.get(slot)
-            require(pipe, MISSING, 409)
-            result = await pipe.request(
+        if b.pipe:
+            result = await b.pipe.request(
                 action, packet, identify, timeout=46 if apply is not None else 23
             )
         else:
             result = await client.request(
                 PLUGIN + action, packet, timeout=34 if apply is not None else 16
             )
-    except Problem as exc:
-        if str(exc) == UNSUPPORTED and apply is None:
+    except (HTTPException, Problem) as exc:
+        if error_text(exc) == UNSUPPORTED and apply is None:
             raise Problem(MISSING) from None
         raise
     if (
@@ -347,6 +378,30 @@ async def inspect(client, b, row):
         row.update(state="skipped", reason=REASONS[state])
     else:
         raise Problem(REASONS.get(state, MISSING))
+
+
+def remember(b, row, reason):
+    with DB.begin() as db:
+        db.execute(
+            update(Ticket)
+            .where(
+                Ticket.id == row["id"],
+                Ticket.account == b.aid,
+                Ticket.kind == "join_group",
+                Ticket.group == row["group"],
+                Ticket.status == "pending",
+                Ticket.subtype == "prepared",
+                Ticket.body == row["body"],
+                Ticket.result != reason,
+            )
+            .values(result=reason)
+        )
+
+
+def question_note(row):
+    if row.get("option") in (4, 5):
+        return "需填写入群答案 · " + (row.get("question") or "该群未返回问题，请先在 QQ 核对。")
+    return ""
 
 
 async def apply_one(client, b, row, answer):
@@ -398,6 +453,8 @@ async def apply_one(client, b, row, answer):
                 status, reason = "uncertain", LOST
         except Exception:
             status, reason = "uncertain", LOST
+        if status == "failed" and question_note(row):
+            reason += " · " + question_note(row)
         result = submission.finish(b.aid, tid, status, reason, b.actor)
         row.update(state=result["state"], reason=result["reason"])
         if row["state"] not in ("submitted", "confirmed"):
@@ -407,7 +464,7 @@ async def apply_one(client, b, row, answer):
 async def run(b, answers=None):
     sending = answers is not None
     try:
-        async with authorized(b) as client:
+        async with hub.lock("group-service", b.aid), authorized(b) as client:
             for row in b.items:
                 if b.stopped:
                     break
@@ -416,6 +473,7 @@ async def run(b, answers=None):
                         await apply_one(client, b, row, answers[row["id"]])
                 else:
                     await inspect(client, b, row)
+                    remember(b, row, question_note(row) or row["reason"])
     except asyncio.CancelledError:
         b.stopped = True
         raise
@@ -429,8 +487,69 @@ async def run(b, answers=None):
                 or (sending or b.stopped)
                 and row["state"] == "ready"
             ):
-                row.update(state="skipped", reason="未提交，保留待提交记录")
+                reason = question_note(row) or "本批次提前停止，尚未提交，请重新核对。"
+                row.update(state="skipped", reason=reason)
+                try:
+                    remember(b, row, reason)
+                except Exception:
+                    b.error = b.error or "手工处理提示未保存，请从待提交列表重新核对。"
         b.finish("stopped" if b.stopped else "done" if sending else "ready")
+
+
+@router.post("/recheck")
+async def recheck(aid: int, data: Recheck, u=Depends(staff)):
+    """Only a definite failure can be replaced, with a new record and a fresh preview."""
+    require(len(data.verification.encode()) <= 255, "验证消息超过 255 个 UTF-8 字节。", 422)
+    async with hub.lock("submit", aid), hub.lock("ticket", data.id):
+        with DB.begin() as db:
+            connection(db, aid)
+            t = one(db, Ticket, data.id)
+            attempt = db.get(RequestAttempt, data.id)
+            require(
+                t.account == aid
+                and t.kind == "join_group"
+                and t.group == data.group
+                and t.status == "pending"
+                and t.subtype == "failed"
+                and attempt
+                and attempt.account == aid
+                and attempt.kind == t.kind
+                and attempt.target == t.group
+                and attempt.outcome == "failed",
+                "仅明确失败的入群记录可以重新登记。请先同步核验。",
+                409,
+            )
+            g = contact(db, aid, "group", t.group)
+            require(
+                not g or (not g.listed and g.consent not in ("blocked", "unsubscribed")),
+                "已在群内或此群已拒绝联系",
+                409,
+            )
+            require(
+                not db.scalar(
+                    select(Ticket.id)
+                    .filter_by(account=aid, kind=t.kind, group=t.group, status="pending")
+                    .where(Ticket.id != t.id)
+                    .limit(1)
+                ),
+                "已有其他待处理的申请",
+                409,
+            )
+            t.status, t.handled = "rejected", now()
+            new = Ticket(
+                account=aid,
+                kind=t.kind,
+                group=t.group,
+                subtype="prepared",
+                body=data.verification,
+                actor=u.name,
+                result=f"手工核对原记录 #{t.id}",
+            )
+            db.add(new)
+            db.flush()
+        log("review", f"入群记录 #{t.id} 手工重新登记为 #{new.id}，尚未提交", aid, actor=u.name)
+        hub.push("tickets", aid)
+        return new.fields("flag")
 
 
 @router.post("/check")
@@ -484,7 +603,7 @@ async def send(aid: int, data: Selected, req: Request, u=Depends(staff)):
     b.phase, b.expires = "sending", 0
     for row in ready.values():
         if row["id"] not in answers:
-            row.update(state="skipped", reason="未选择，暂不提交")
+            row.update(state="skipped", reason=question_note(row) or "未选择，暂不提交")
         else:
             row.update(state="waiting", reason="等待提交")
     log("review", f"已确认入群申请 {len(answers)} 条，后台逐条提交", aid, actor=u.name)
@@ -500,6 +619,11 @@ async def stop(aid: int, data: Stop, req: Request, u=Depends(staff)):
     if b.phase == "ready":
         for row in b.items:
             if row["state"] == "ready":
-                row.update(state="skipped", reason="未提交，保留待提交记录")
+                reason = question_note(row) or "本批次提前停止，尚未提交，请重新核对。"
+                row.update(state="skipped", reason=reason)
+                try:
+                    remember(b, row, reason)
+                except Exception:
+                    b.error = b.error or "手工处理提示未保存，请从待提交列表重新核对。"
         b.finish("stopped")
     return b.view()

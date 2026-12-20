@@ -1,4 +1,4 @@
-"""Confirmed friend applications over a dedicated, private Linux QQ slot."""
+"""Confirmed QQ operations over a dedicated, private Linux QQ slot."""
 
 import asyncio
 import contextlib
@@ -13,7 +13,7 @@ from functools import partial
 
 from fastapi import HTTPException
 
-from . import hosted, napcat, onebot
+from . import group_channel, hosted, napcat, onebot
 from .core import Problem, digest, hub, require
 
 OFFLINE = "本实例的好友申请通道未连接，请在账号管理中核对登录状态。"
@@ -48,6 +48,8 @@ RECEIPTS = {
     "declined": "QQ 外发记录显示申请未通过，已停止后续提交。",
 }
 channels = {}
+group_channels = {}
+GROUP_OFFLINE = "此账号的群服务未连接，请在账号管理核对在线状态并更新服务器 QQ 组件。"
 servers = []
 
 
@@ -66,13 +68,15 @@ def notice(frame):
 class Channel:
     """One private socket per managed instance. Never replay a write on reconnect."""
 
+    offline = OFFLINE
+
     def __init__(self, writer):
         self.writer = writer
         self.pending = None
 
     async def rpc(self, packet):
         if self.pending or self.writer.is_closing():
-            raise Problem(OFFLINE)
+            raise Problem(self.offline)
         self.pending = asyncio.get_running_loop().create_future()
         try:
             async with asyncio.timeout(20):
@@ -80,30 +84,73 @@ class Channel:
                 await self.writer.drain()
                 reply = await self.pending
                 if not reply or reply.get("id") != packet["id"]:
-                    raise Problem(OFFLINE)
+                    raise Problem(self.offline)
                 return reply
+        except asyncio.CancelledError:
+            self.writer.close()
+            raise
         except (TimeoutError, OSError, Problem) as exc:
             self.writer.close()
-            raise Problem(OFFLINE) from exc
+            raise Problem(self.offline) from exc
         finally:
             self.pending = None
 
 
-async def accept(endpoint, reader, writer):
-    link = Channel(writer)
+class GroupChannel(Channel):
+    offline = GROUP_OFFLINE
+
+    def __init__(self, writer):
+        super().__init__(writer)
+        self.lock = asyncio.Lock()
+
+    async def request(self, action, packet, verify, timeout):
+        async with asyncio.timeout(timeout), self.lock:
+            return await group_channel.request(action, packet, verify, self.rpc)
+
+
+def managed(endpoint):
+    return (
+        endpoint
+        and not hosted.desktop
+        and os.getenv("CAIBAO_QQ_FRIENDS") == "1"
+        and any(digest(url) == endpoint for url in hosted.endpoints())
+    )
+
+
+def group_pipe(endpoint):
+    if hosted.desktop and hosted.desktop.groups is not None:
+        for slot, url in enumerate(hosted.endpoints(), 1):
+            if digest(url) == endpoint:
+                return hosted.desktop.groups.get(slot)
+        return None
+    return group_channels.get(endpoint)
+
+
+async def accept(endpoint, reader, writer, *, groups=False):
+    registry = group_channels if groups else channels
+    hello = b'{"groups":1}\n' if groups else b'{"friends":1}\n'
+    link = GroupChannel(writer) if groups else Channel(writer)
+    recovery = None
     try:
         peer = writer.get_extra_info("socket")
         creds = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         _, uid, _ = struct.unpack("3i", creds)
-        if uid != 10001 or endpoint in channels:
+        if uid != 10001 or endpoint in registry:
             return
         async with asyncio.timeout(5):
-            if await reader.readline() != b'{"friends":1}\n' or endpoint in channels:
+            if await reader.readline() != hello or endpoint in registry:
                 return
-        channels[endpoint] = link
-        recovery = hub.spawn(napcat.restore_slot(endpoint, link))
+        registry[endpoint] = link
+        if not groups:
+            recovery = hub.spawn(napcat.restore_slot(endpoint, link))
         hub.push("accounts")
         while line := await reader.readline():
+            if groups:
+                if line == b"\n":
+                    continue
+                if not line.startswith(group_channel.PREFIX):
+                    break
+                line = line[len(group_channel.PREFIX) :]
             data = json.loads(line)
             if not isinstance(data, dict) or not link.pending or link.pending.done():
                 break
@@ -111,9 +158,10 @@ async def accept(endpoint, reader, writer):
     except (ValueError, OSError, TimeoutError):
         pass
     finally:
-        if channels.get(endpoint) is link:
-            del channels[endpoint]
-            recovery.cancel()
+        if registry.get(endpoint) is link:
+            del registry[endpoint]
+            if recovery:
+                recovery.cancel()
             hub.push("accounts")
         if link.pending and not link.pending.done():
             link.pending.set_result(None)
@@ -124,16 +172,19 @@ async def start():
     if hosted.desktop or os.getenv("CAIBAO_QQ_FRIENDS") != "1":
         return
     for slot, url in enumerate(hosted.endpoints(), 1):
-        path = hosted.ROOT / f"qq{slot}" / "friends.sock"
-        with contextlib.suppress(FileNotFoundError):
-            item = path.lstat()
-            if not stat.S_ISSOCK(item.st_mode) or item.st_uid != os.geteuid():
-                raise RuntimeError("好友申请通道路径异常")
-            path.unlink()
-        server = await asyncio.start_unix_server(partial(accept, digest(url)), path, limit=4096)
-        os.chown(path, -1, 10001)
-        os.chmod(path, 0o600 if os.geteuid() == 10001 else 0o660)
-        servers.append((server, path))
+        for name in ("friends", "groups"):
+            path = hosted.ROOT / f"qq{slot}" / f"{name}.sock"
+            with contextlib.suppress(FileNotFoundError):
+                item = path.lstat()
+                if not stat.S_ISSOCK(item.st_mode) or item.st_uid != os.geteuid():
+                    raise RuntimeError("QQ 通道路径异常")
+                path.unlink()
+            handler = partial(accept, digest(url), groups=name == "groups")
+            limit = group_channel.LIMIT if name == "groups" else 4096
+            server = await asyncio.start_unix_server(handler, path, limit=limit)
+            os.chown(path, -1, 10001)
+            os.chmod(path, 0o600 if os.geteuid() == 10001 else 0o660)
+            servers.append((server, path))
 
 
 async def shutdown():
@@ -144,9 +195,10 @@ async def shutdown():
             if stat.S_ISSOCK(path.lstat().st_mode):
                 path.unlink()
     servers.clear()
-    for link in list(channels.values()):
-        link.writer.close()
-    channels.clear()
+    for registry in (channels, group_channels):
+        for link in list(registry.values()):
+            link.writer.close()
+        registry.clear()
 
 
 def channel(binding):

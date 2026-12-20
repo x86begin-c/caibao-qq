@@ -132,6 +132,15 @@ async def run(sock, port, webui=None):
         ) as ws:
             mid = 50
             friends = [{"user_id": 23456789, "nickname": "测试联系人"}]
+            actions = os.getenv("UI_TEST_FRIEND_ACTIONS") == "1"
+            if actions or os.getenv("UI_TEST_WINDOWS") == "1":
+                friends.extend(
+                    [
+                        {"user_id": 12345678, "nickname": "本人"},
+                        {"user_id": 22334455, "nickname": "测试好友乙"},
+                        {"user_id": 33445566, "nickname": "未选择的好友"},
+                    ]
+                )
             candidate = {
                 "group_id": 66778899,
                 "user_id": 34567890,
@@ -240,7 +249,9 @@ async def run(sock, port, webui=None):
                     # The next explicit sync sees the independently accepted request.
                     friends.append({"user_id": 34567890, "nickname": "群成员甲"})
                 if op == "send_private_msg":
-                    assert action["params"]["user_id"] == 23456789
+                    assert action["params"]["user_id"] in (
+                        [23456789, 22334455] if actions else [23456789]
+                    )
                     segments = action["params"]["message"]
                     if segments[0].get("data", {}).get("text") == "移动端回执测试":
                         assert segments[1]["type"] == "image"

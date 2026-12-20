@@ -26,6 +26,8 @@ def package(root=ROOT):
         "scripts/linux-qq/start.sh": "scripts/linux-qq/start.sh",
         "scripts/linux-qq/launcher.cjs": "scripts/linux-qq/launcher.cjs",
         "scripts/linux-qq/friends.cjs": "scripts/linux-qq/friends.cjs",
+        "scripts/windows-groups.mjs": "scripts/linux-qq/windows-groups.mjs",
+        "scripts/napcat-groups.mjs": "scripts/linux-qq/napcat-groups.mjs",
         "bridge/worker.cjs": "bridge/worker.cjs",
         "bridge/protocol.cjs": "bridge/protocol.cjs",
         "bridge/windows-login.cjs": "bridge/windows-login.cjs",

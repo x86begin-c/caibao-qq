@@ -17,9 +17,9 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.9"
-PREVIOUS = "1.8.8"
-MANAGED = (PREVIOUS, "1.8.7", "1.8.6")
+VERSION = "1.8.11"
+PREVIOUS = "1.8.10"
+MANAGED = (PREVIOUS, "1.8.9", "1.8.8", "1.8.7", "1.8.6")
 SUPPORTED = ("1.8.4", "1.8.5", *MANAGED, VERSION)
 UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
 UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
@@ -49,10 +49,10 @@ d=Path('/run/caibao/qq1')
 k=d/'webui-key'
 uid=int(sys.argv[1])
 assert d.is_dir() and not d.is_symlink()
-assert all(p.name in {'webui-key','start-requested','friends.sock'} or re.fullmatch(r'\\.new-[0-9a-f]{16}',p.name) for p in d.iterdir())
-sock = d/'friends.sock'
-if sock.exists() or sock.is_symlink():
-    assert stat.S_ISSOCK(sock.lstat().st_mode) and sock.lstat().st_uid == uid
+assert all(p.name in {'webui-key','start-requested','friends.sock','groups.sock'} or re.fullmatch(r'\\.new-[0-9a-f]{16}',p.name) for p in d.iterdir())
+for sock in (d/'friends.sock', d/'groups.sock'):
+    if sock.exists() or sock.is_symlink():
+        assert stat.S_ISSOCK(sock.lstat().st_mode) and sock.lstat().st_uid == uid
 marker=d/'start-requested'
 assert not marker.is_symlink()
 if marker.exists():
@@ -142,7 +142,7 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.9.sqlite3'
+out = d / 'before-qq-1.8.11.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
@@ -167,8 +167,9 @@ if Path('/dev/shm/caibao-standby').is_file() and not Path('/run/caibao-slot/star
     print('STANDBY')
 else:
     sockets=Path('/proc/net/unix').read_text().splitlines()
-    print('CONNECTED' if any(row.endswith('/qq1/friends.sock') and row.split()[5]=='03'
-                             for row in sockets) else 'WAIT')
+    connected={row.split()[-1] for row in sockets if len(row.split())==8 and row.split()[5]=='03'}
+    print('CONNECTED' if all(any(p.endswith('/qq1/'+channel+'.sock') for p in connected)
+                             for channel in ('friends', 'groups')) else 'WAIT')
 """
 
 
@@ -449,7 +450,7 @@ def prepare(context):
                     continue
                 need(
                     re.fullmatch(
-                        r"(app/[\w.]+\.py|web/dist/[\w./-]+|scripts/linux-qq/(Dockerfile|start\.sh|(launcher|friends)\.cjs)|bridge/(package(-lock)?\.json|(worker|protocol|windows-login)\.cjs))",
+                        r"(app/[\w.]+\.py|web/dist/[\w./-]+|scripts/linux-qq/(Dockerfile|start\.sh|(launcher|friends)\.cjs|(windows|napcat)-groups\.mjs)|bridge/(package(-lock)?\.json|(worker|protocol|windows-login)\.cjs))",
                         name,
                     )
                     and ".." not in name,
@@ -474,6 +475,8 @@ def prepare(context):
                 dest = context / p.relative_to(src)
                 dest.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(p, dest)
+        for name in ("windows-groups.mjs", "napcat-groups.mjs"):
+            shutil.copyfile(src / "scripts" / name, context / "scripts/linux-qq" / name)
     for item in context.rglob("*"):
         item.chmod(0o755 if item.is_dir() else 0o644)
     (context / "Dockerfile").write_text(CONSOLE_DOCKERFILE)
@@ -726,7 +729,7 @@ class Install:
             "python",
             "-c",
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
-            error="此升级工具仅适用于财宝 1.8.4 至 1.8.9 的原版 Compose 部署",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.11 的原版 Compose 部署",
         )
         uid = run(
             "exec",
@@ -1030,13 +1033,18 @@ class Install:
     def verify_channel(self):
         for _ in range(16):
             state = run(
-                "exec", self.qq, "python3", "-c", CHANNEL_CHECK, error="P19 好友申请通道检查异常"
+                "exec",
+                self.qq,
+                "python3",
+                "-c",
+                CHANNEL_CHECK,
+                error="P19 好友或群服务通道检查异常",
             )
             if state in ("STANDBY", "CONNECTED"):
                 return state
             guard(self.before)
             time.sleep(1)
-        raise Stop("P19 好友申请通道未连接，请检查 QQ 组件与后台版本")
+        raise Stop("P19 好友或群服务通道未连接，请检查 QQ 组件与后台版本")
 
     def ensure_managed(self):
         """Check the running managed deployment without starting or re-pairing QQ."""
@@ -1143,7 +1151,7 @@ class Install:
             client_bundle = bundle_digest(context / "scripts/linux-qq", UPSTREAM_ID)
             change_qq = not enabled or old.state.get("client_bundle") != client_bundle
             if change_qq:
-                note("为已配对的 QQ 构建好友申请组件 · 保留原配置与登录资料")
+                note("为已配对的 QQ 构建好友及群服务组件 · 保留原配置与登录资料")
                 qq_image = build(context / "scripts/linux-qq", upstream(), "caibao-qq")
                 guard(self.before, 960)
             note("本机构建财宝后台")

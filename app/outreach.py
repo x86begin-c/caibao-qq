@@ -1,14 +1,15 @@
 """Group friend requests are user-mediated. Only actual QQ evidence closes a request."""
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import Field, StrictBool, model_validator
 from sqlalchemy import select
 
 from . import onebot
 from .auth import admin, staff
 from .core import account, contact, hub, log, one, require
-from .db import DB, Contact, Ticket, now
+from .db import DB, Account, Contact, Log, Ticket, now
 from .people import contacts_query
-from .schemas import QQ, GroupFriendIn, Kind
+from .schemas import QQ, Form, GroupFriendIn, Kind, Small
 
 router = APIRouter(prefix="/api")
 
@@ -136,7 +137,7 @@ def audience(
     u=Depends(staff),
 ):
     """Provide a preview only. Saving and sending both recheck grants using current records."""
-    account(aid)
+    owner = account(aid).qq
     stmt = contacts_query(aid, kind, True, q, "", "", "")
     stmt = stmt.with_only_columns(
         Contact.qq,
@@ -157,7 +158,7 @@ def audience(
             permitted = (
                 c.consent == "allowed"
                 and "job" in c.policy.get("scopes", [])
-                and (kind == "user" or c.policy.get("automation"))
+                and (c.qq != owner if kind == "user" else c.policy.get("automation"))
             )
             if permitted:
                 if c.category:
@@ -191,3 +192,99 @@ def audience(
         categories=sorted(categories),
         tags=sorted(tags),
     )
+
+
+class FriendRef(Form):
+    id: int = Field(strict=True, gt=0, le=2**31 - 1)
+    qq: QQ
+
+
+class FriendSelection(Form):
+    friends: list[FriendRef] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def unique(self):
+        for values in ([f.id for f in self.friends], [f.qq for f in self.friends]):
+            if len(set(values)) != len(values):
+                raise ValueError("请勿重复选择同一好友")
+        return self
+
+
+class BroadcastGrant(FriendSelection):
+    confirmed: StrictBool
+    proof: Small
+
+
+def friend_rows(db, aid, data, lock=False):
+    stmt = (
+        select(Contact)
+        .where(
+            Contact.account == aid,
+            Contact.kind == "user",
+            Contact.id.in_([f.id for f in data.friends]),
+        )
+        .order_by(Contact.id)
+    )
+    rows = {c.id: c for c in db.scalars(stmt.with_for_update() if lock else stmt)}
+    require(
+        all(f.id in rows and rows[f.id].qq == f.qq for f in data.friends),
+        "所选好友或账号已变化，请重新选择。",
+        409,
+    )
+    return [rows[f.id] for f in data.friends]
+
+
+def broadcast_state(c, owner):
+    if c.qq == owner:
+        return "self"
+    if not c.listed:
+        return "removed"
+    if c.consent in ("blocked", "unsubscribed"):
+        return c.consent
+    if c.consent != "allowed":
+        return "unknown"
+    return "ready" if "job" in c.policy.get("scopes", []) else "scope"
+
+
+@router.post("/accounts/{aid}/friends/broadcast-preview")
+def broadcast_preview(aid: int, data: FriendSelection, u=Depends(staff)):
+    with DB() as db:
+        owner = one(db, Account, aid).qq
+        return [
+            dict(id=c.id, qq=c.qq, name=c.alias or c.name or c.qq, state=broadcast_state(c, owner))
+            for c in friend_rows(db, aid, data)
+        ]
+
+
+@router.post("/accounts/{aid}/friends/broadcast-grant")
+async def broadcast_grant(aid: int, data: BroadcastGrant, u=Depends(admin)):
+    """Register previously obtained permission, independently of sending and categorization."""
+    require(data.confirmed and data.proof, "请确认好友已同意群发通知，并填写授权依据。", 422)
+    with DB.begin() as db:
+        if db.get_bind().dialect.name == "sqlite":
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        owner = one(db, Account, aid).qq
+        rows = friend_rows(db, aid, data, lock=True)
+        for c in rows:
+            state = broadcast_state(c, owner)
+            require(
+                state in ("scope", "unknown"), "联系状态发生变化，未登记任何授权。请重新核对。", 409
+            )
+            # A previously inactive policy must not gain unrelated privileges on first opt-in.
+            existing = c.policy.get("scopes", ["manual"]) if state == "scope" else []
+            evidence = (c.proof + "\n" if c.proof else "") + "群发通知 · " + data.proof
+            require(len(evidence) <= 500, "授权记录合计超过 500 字，请在好友详情中单独核对。", 422)
+            c.proof = evidence
+            c.consent, c.consent_at = "allowed", now()
+            c.policy = {**c.policy, "scopes": [*dict.fromkeys(existing), "job"]}
+            db.add(
+                Log(
+                    account=aid,
+                    area="consent",
+                    actor=u.name,
+                    body=f"好友记录 #{c.id} 登记群发通知授权",
+                )
+            )
+    hub.push("contacts", aid)
+    hub.push("logs", aid)
+    return {"changed": len(rows)}

@@ -138,6 +138,19 @@ class RequestAttempt(Base):
     outcome = Column(String(16), nullable=False, default="sending")
 
 
+class GroupCreation(Row):
+    """A durable one-shot claim. Never store client IDs or a list of invitees."""
+
+    __tablename__ = "group_creations"
+    account = Column(ForeignKey("accounts.id"), nullable=False, index=True)
+    operation = Column(String(32), unique=True, nullable=False)
+    signature = Column(String(64), nullable=False)
+    actor = Column(String(64), nullable=False)
+    count = Column(Integer, nullable=False)
+    state = Column(String(16), nullable=False, default="uncertain")
+    group = Column(String(20), default="")
+
+
 class NapCatAccess(Base):
     """Optional encrypted WebUI access, scoped to an operator-configured endpoint."""
 

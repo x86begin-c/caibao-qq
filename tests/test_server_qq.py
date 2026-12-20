@@ -57,7 +57,7 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.9.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.11.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)
@@ -648,3 +648,25 @@ def test_install_friend_channel_updates_qq_retains_pair_and_rolls_back(
     for name, key in ((old.console, "app"), (old.qq, "qq")):
         assert active[name]["Config"]["Image"] == old.state[key]
     assert server.Install("caibao").state["phase"] == "rolled-back"
+
+
+def test_server_payload_includes_private_group_host_and_checks_both_sockets(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(sys, "argv", [server.__file__])
+    server.prepare(tmp_path)
+    folder = tmp_path / "scripts/linux-qq"
+    for name in ("windows-groups.mjs", "napcat-groups.mjs"):
+        assert (folder / name).read_bytes() == (Path(server.__file__).parent / name).read_bytes()
+    proc = tmp_path / "sockets"
+    code = server.CHANNEL_CHECK.replace("/proc/net/unix", str(proc)).replace(
+        "/dev/shm/caibao-standby", str(tmp_path / "standby")
+    )
+    proc.write_text(
+        "0: 2 0 0 1 03 9 /private/qq1/friends.sock\n0: 2 0 0 1 01 8 /private/qq1/groups.sock\n"
+    )
+    exec(code, {})
+    assert capsys.readouterr().out.strip() == "WAIT"
+    proc.write_text(proc.read_text().replace("01 8", "03 8"))
+    exec(code, {})
+    assert capsys.readouterr().out.strip() == "CONNECTED"

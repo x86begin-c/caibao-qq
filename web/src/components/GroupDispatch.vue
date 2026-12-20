@@ -49,6 +49,9 @@ const tooLong = (s: string) => new TextEncoder().encode(s).length > 255
 const pendingAnswers = computed(() =>
   chosen.value.filter((t) => needsAnswer(t) && (!answers[t.id]?.trim() || tooLong(answers[t.id]))),
 )
+function deferAnswers() {
+  disabled.value = [...disabled.value, ...pendingAnswers.value.map((t) => t.id)]
+}
 function nextAnswer() {
   const target = pendingAnswers.value[0]
   if (!target) return
@@ -239,6 +242,13 @@ defineExpose({ open })
         <span>还有 {{ pendingAnswers.length }} 个入群答案待填或修改</span>
         <b>去填写</b>
       </button>
+      <el-button
+        v-if="phase === 'ready' && pendingAnswers.length && chosen.length > pendingAnswers.length"
+        :disabled="busy"
+        @click="deferAnswers"
+      >
+        待答群留到手工处理
+      </el-button>
       <div v-if="entries.length" class="targets">
         <section class="target" v-for="t in entries" :key="t.id">
           <div class="target-title">
@@ -318,7 +328,7 @@ defineExpose({ open })
         }}
       </p>
       <p v-else-if="batch" class="caption">
-        收到本人入群通知或同步群列表后，财宝才会标记为已入群。未提交的群号保留在申请中心。
+        收到本人入群通知或同步群列表后，财宝才会标记为已入群。需要答案或失败的群可在申请中心「待手工处理」中逐个核对。
       </p>
     </div>
     <template #footer>

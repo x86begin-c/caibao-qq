@@ -3,10 +3,10 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from conftest import QQ, create, eventually, ok
+from conftest import QQ, TEST_PASSWORD, create, eventually, ok
 from test_onebot import GROUP, TARGET, connected, grant, message, pull, rpc
 
-from app.db import now
+from app.db import DB, Contact, now
 
 
 def prepare(c, aid, ws, pool):
@@ -143,3 +143,81 @@ def test_scoped_audience_and_mixed_bulk(admin):
         execution = ok(c.get(f"/api/runs?jid={jid}"))["items"][0]
         assert execution["success"] == 2 and not execution["failed"]
         assert ok(c.get("/api/stats"))["trend"][-1]["sent"] == 2
+
+
+def test_selected_friend_grants_are_explicit_limited_and_atomic(admin, acct):
+    other = create(admin, qq="99882233", token="second-test-permission")
+    base = f"/api/accounts/{acct}"
+    path = base + "/friends/broadcast-"
+    with DB.begin() as db:
+        people = []
+        for i, state in enumerate(
+            ["unknown", "allowed", "blocked", "unsubscribed", "allowed", "unknown", "unknown"]
+        ):
+            row = Contact(
+                account=other if i == 6 else acct,
+                kind="user",
+                qq=QQ if i == 4 else str(99880000 + i),
+                listed=i != 5,
+                consent=state,
+                proof="之前的许可" if i == 1 else "",
+                policy={"scopes": ["job"] if i == 4 else ["manual", "ai"], "welcome": "保留"},
+            )
+            db.add(row)
+            people.append(row)
+    refs = [dict(id=r.id, qq=r.qq) for r in people]
+    view = ok(admin.post(path + "preview", json={"friends": refs[:6]}))
+    assert [c["state"] for c in view] == [
+        "unknown",
+        "scope",
+        "blocked",
+        "unsubscribed",
+        "self",
+        "removed",
+    ]
+    assert ok(admin.get(base + "/audience"))["total"] == 0
+    grant = dict(friends=refs[:2], proof="活动报名表中勾选接收通知", confirmed=True)
+    for change in [
+        dict(proof="  "),
+        dict(confirmed=False),
+        dict(confirmed=1),
+        dict(friends=[refs[0]] * 2),
+    ]:
+        assert admin.post(path + "grant", json=grant | change).status_code in (400, 422)
+    for ref in [*refs[2:], dict(refs[1], qq="77889911")]:
+        assert (
+            admin.post(path + "grant", json=dict(grant, friends=[refs[0], ref])).status_code == 409
+        )
+    assert ok(admin.get(base + "/audience"))["total"] == 0
+    assert ok(admin.post(path + "grant", json=grant)) == {"changed": 2}
+    with DB() as db:
+        first, second = [db.get(Contact, c.id) for c in people[:2]]
+        assert first.policy == {"scopes": ["job"], "welcome": "保留"}
+        assert second.policy["scopes"] == ["manual", "ai", "job"]
+        assert "之前的许可" in second.proof and grant["proof"] in second.proof
+    assert admin.post(path + "grant", json=grant).status_code == 409
+    assert ok(admin.get("/api/messages"))["total"] == 0
+    job = dict(
+        account=acct,
+        kind="send",
+        name="选择好友",
+        payload=dict(body="测试通知", targets=[dict(kind="user", qq=QQ)]),
+    )
+    assert admin.post("/api/jobs", json=job).status_code == 400
+    with connected(admin, acct) as ws:
+        job["payload"]["targets"] = [{"kind": "user", "qq": c.qq} for c in people[:2]]
+        jid = ok(admin.post("/api/jobs", json=job))["id"]
+        for i, c in enumerate(people[:2]):
+            assert rpc(ws, "send_private_msg", {"message_id": 501 + i})["user_id"] == int(c.qq)
+        eventually(lambda: ok(admin.get(f"/api/jobs/{jid}"))["state"] == "done")
+        assert ok(admin.get("/api/messages"))["total"] == 2
+    for role in ["operator", "viewer"]:
+        user = dict(name="visitor" + role, password=TEST_PASSWORD)
+        if role == "operator":
+            for r in ["operator", "viewer"]:
+                ok(admin.post("/api/users", json=dict(user, name="visitor" + r, role=r)))
+        ok(admin.post("/api/logout"))
+        ok(admin.post("/api/login", json=user))
+        assert admin.post(path + "grant", json=grant).status_code == 403
+        if role == "viewer":
+            assert admin.post(path + "preview", json=dict(friends=refs[:2])).status_code == 403

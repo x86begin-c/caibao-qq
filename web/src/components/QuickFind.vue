@@ -24,7 +24,7 @@ import { canWrite, isAdmin, state, tickets } from '../state'
 const keywords: Record<string, string> = {
   '/': '首页 仪表盘 工作台',
   '/accounts': '个人 QQ 账号 接入 扫码登录 二维码 NapCat Icalingua++ 令牌 连接 登录',
-  '/friends': '群发 好友申请 批量整理 分组 标签 联系授权 退订',
+  '/friends': '发起群聊 建群 批量发消息 群发 好友申请 批量整理 分组 标签 联系授权 退订',
   '/groups': '群友 群成员 批量整理 分组 标签 加群 添加好友 添加群好友 群发 入群审核',
   '/requests':
     '自动好友 加好友 批量申请加群 进群审核 批量选择好友 自动审批 自动规则 群好友口令 群申请 验证消息',

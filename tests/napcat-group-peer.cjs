@@ -8,7 +8,14 @@ async function run() {
   const handlers = new Map()
   const writes = []
   const service = {
+    async createGroupWithMembers(name, members) {
+      assert.equal(name, '读书讨论')
+      assert.deepEqual(members, ['uid-23456789', 'uid-22334455'])
+      appendFileSync(process.argv[3], JSON.stringify({ created: name, count: members.length }) + '\n')
+      return { errCode: 0, result: { ownerUin: '12345678', groupCode: '22336688' } }
+    },
     async reqToJoinGroup(request) {
+      assert.equal(typeof request.groupCode, 'string')
       assert.equal(request.auth, 'test-private-' + request.groupCode)
       writes.push({ group: String(request.groupCode), message: request.applyMsg })
       if (native) {
@@ -40,6 +47,15 @@ async function run() {
     const { serveGroups } = await import('../scripts/windows-groups.mjs')
     let groupListener, searchListener
     const session = {
+      getBuddyService() {
+        return { isBuddy: (uid) => ['uid-23456789', 'uid-22334455'].includes(uid) }
+      },
+      getProfileService() {
+        return {
+          getUidByUin: (_, list) => new Map(list.map((q) => [q, 'uid-' + q])),
+          getUinByUid: (_, list) => new Map(list.map((u) => [u, u.slice(4)])),
+        }
+      },
       getGroupService() {
         return {
           ...service,

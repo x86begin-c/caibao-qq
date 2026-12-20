@@ -14,6 +14,7 @@ import {
   canWrite,
   isAdmin,
   confirm,
+  takeBroadcast,
   printableSchedule,
   fileText,
   download,
@@ -42,7 +43,7 @@ import JobCalendar from '../components/JobCalendar.vue'
 import Timing from '../components/Timing.vue'
 const FlowEditor = defineAsyncComponent(() => import('../components/FlowEditor.vue'))
 const compact = compactScreen()
-const bulk = ref<'user' | 'group'>()
+const bulk = ref<'user' | 'group' | 'selected'>()
 const router = useRouter(),
   route = useRoute(),
   flow = route.path === '/workflows'
@@ -116,7 +117,7 @@ function sanitize(d: Row) {
     payload: d.payload,
   }
 }
-async function show(j?: Row, duplicate = false, initial?: 'user' | 'group') {
+async function show(j?: Row, duplicate = false, initial?: 'user' | 'group' | 'selected') {
   bulk.value = initial
   id.value = j && !duplicate ? j.id : 0
   if (j) {
@@ -138,7 +139,12 @@ async function show(j?: Row, duplicate = false, initial?: 'user' | 'group') {
         : { targets: [], body: '', image: '' },
     }
   }
-  if (!j && !flow && route.query.template) {
+  if (initial === 'selected') {
+    const targets = takeBroadcast()
+    if (!targets?.length || flow) return warn('所选名单已失效，请返回好友管理重新勾选')
+    form.value.payload.targets = targets
+    form.value.name = '好友群发 · ' + targets.length + ' 人'
+  } else if (!j && !flow && route.query.template) {
     const t = await api('/templates/' + route.query.template)
     form.value.name = t.name
     form.value.payload.body = t.body
@@ -230,7 +236,13 @@ async function openJob() {
     await show(
       undefined,
       false,
-      route.query.bulk === 'group' ? 'group' : route.query.bulk === 'user' ? 'user' : undefined,
+      route.query.bulk === 'selected'
+        ? 'selected'
+        : route.query.bulk === 'group'
+          ? 'group'
+          : route.query.bulk === 'user'
+            ? 'user'
+            : undefined,
     )
     if (route.path === jobPath) router.replace(route.path)
   }
@@ -453,7 +465,7 @@ function clearFilters() {
         <el-input v-model="form.name" maxlength="100" placeholder="输入便于识别的名称" />
       </el-form-item>
       <el-form-item label="接收对象" required>
-        <Audience v-model="form.payload.targets" :initial="bulk" />
+        <Audience v-model="form.payload.targets" :initial="bulk === 'selected' ? undefined : bulk" />
         <Targets v-model="form.payload.targets" auto scope="job" />
       </el-form-item>
       <div class="job-section">

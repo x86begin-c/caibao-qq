@@ -179,7 +179,18 @@ export function avatar(qq: string, group = false) {
     ? 'https://p.qlogo.cn/gh/' + qq + '/' + qq + '/100/'
     : 'https://q1.qlogo.cn/g?b=qq&nk=' + qq + '&s=100'
 }
+// Hand off one selection within this tab only. Never put recipients in navigation history.
+let broadcastDraft: { aid: number; targets: Target[] } | undefined
+export function prepareBroadcast(aid: number, friends: Row[]) {
+  broadcastDraft = { aid, targets: friends.map(({ qq }) => ({ kind: 'user', qq })) }
+}
+export function takeBroadcast() {
+  const draft = broadcastDraft
+  broadcastDraft = undefined
+  if (draft?.aid === state.aid) return draft.targets
+}
 export function choose(aid: number) {
+  if (aid !== state.aid) broadcastDraft = undefined
   state.aid = aid
   localStorage.aid = aid
 }
@@ -444,6 +455,7 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) foreground()
 })
 export function clearSession() {
+  broadcastDraft = undefined
   clearTimeout(confirmationTimer)
   state.confirmation = ''
   state.user = null

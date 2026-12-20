@@ -11,6 +11,7 @@ RUN echo '02e5ff0f79916c1e04c81c1b4590056406fb4293f1f1300c955e71fd08b2829d  NapC
     && chown 10001:10001 /app && chown -R 10001:10001 /app/napcat /app/.config
 COPY --chmod=0444 launcher.cjs /opt/QQ/resources/app/loadNapCat.js
 COPY --chmod=0444 friends.cjs /opt/QQ/resources/app/caibao-friends.cjs
+COPY --chmod=0444 windows-groups.mjs napcat-groups.mjs /opt/QQ/resources/app/
 COPY --chmod=0555 start.sh /usr/local/bin/caibao-qq
 ENV HOME=/app
 USER 10001:10001

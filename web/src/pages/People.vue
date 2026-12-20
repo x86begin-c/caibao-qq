@@ -27,6 +27,7 @@ import {
   compactScreen,
   api,
   state,
+  selected,
   query,
   listen,
   ok,
@@ -47,6 +48,9 @@ import {
 import DirectorySegments from '../components/DirectorySegments.vue'
 import OrganizeContacts from '../components/OrganizeContacts.vue'
 import GroupFriends from '../components/GroupFriends.vue'
+import CreateChat from '../components/CreateChat.vue'
+import FriendActions from '../components/FriendActions.vue'
+const friendActions = ref<InstanceType<typeof FriendActions>>()
 const groupFriends = ref<InstanceType<typeof GroupFriends>>()
 const compact = compactScreen()
 const route = useRoute(),
@@ -55,11 +59,12 @@ const group = route.path === '/groups',
   crm = route.path === '/crm',
   kind = group ? 'group' : 'user'
 const label = group ? '群组' : crm ? '客户' : '好友'
+const friends = !group && !crm
 const note = group
   ? '同步已加入的群聊，设置群运营权限与入群审批。'
   : crm
     ? '管理客户来源、跟进进度、联系授权与成交状态。'
-    : '同步当前账号的 QQ 好友，管理分类和联系授权。'
+    : '勾选好友可发起群聊，也可以向已授权的好友群发通知。'
 const q = ref(typeof route.query.q === 'string' ? route.query.q.slice(0, 100) : ''),
   consent = ref(''),
   category = ref(''),
@@ -76,13 +81,40 @@ const segment = computed({
     else consent.value = value
   },
 })
+watch(
+  () => state.aid,
+  () => {
+    selection.value = []
+    selecting.value = false
+  },
+)
+const picking = computed(() => friends && canWrite.value && !selecting.value)
+function excluded(c: Row) {
+  return (
+    picking.value && (c.qq === selected.value?.qq || ['blocked', 'unsubscribed'].includes(c.consent))
+  )
+}
+const available = computed<Row[]>(() => data.value.items.filter((c: Row) => !excluded(c)))
+const allPicked = computed(() => available.value.length > 0 && available.value.every(checked))
+function togglePage() {
+  const previous = selection.value.filter((c) => !available.value.some((v) => v.id === c.id))
+  if (allPicked.value) selection.value = previous
+  else if (previous.length + available.value.length > 100) warn('所选超过 100 位，请减少选择')
+  else selection.value = [...previous, ...available.value]
+}
+function broadcast() {
+  if (picking.value && selection.value.length) friendActions.value?.show(selection.value)
+  else router.push({ path: '/tasks', query: { bulk: kind } })
+}
 function checked(c: Row) {
   return selection.value.some((v) => v.id === c.id)
 }
 function toggle(c: Row) {
+  if (excluded(c)) return
+  const limit = picking.value ? 100 : 200
   if (checked(c)) selection.value = selection.value.filter((v) => v.id !== c.id)
-  else if (selection.value.length < 200) selection.value.push(c)
-  else warn('单次最多选择 200 条')
+  else if (selection.value.length < limit) selection.value.push(c)
+  else warn('单次最多选择 ' + limit + ' 条')
 }
 const filterCount = computed(
   () => [consent.value, stage.value, category.value.trim()].filter(Boolean).length,
@@ -266,13 +298,8 @@ function chat(c: Row) {
     <el-button v-if="group && canWrite" :icon="UserRoundPlus" @click="groupFriends?.show()">
       添加群好友
     </el-button>
-    <el-button
-      v-if="canWrite"
-      :icon="Send"
-      @click="router.push({ path: '/tasks', query: { bulk: kind } })"
-    >
-      发起群发
-    </el-button>
+    <CreateChat v-if="picking" :selection="selection" @created="selection = []" />
+    <el-button v-if="canWrite" :icon="Send" @click="broadcast">发起群发</el-button>
     <template v-if="crm">
       <template v-if="isAdmin">
         <input ref="upload" hidden type="file" accept=".csv,text/csv" @change="importCsv" />
@@ -405,6 +432,22 @@ function chat(c: Row) {
         <el-button :icon="X" @click="reset">重置</el-button>
       </div>
     </el-collapse-transition>
+    <div v-if="picking && (data.items.length || selection.length)" class="friend-picker">
+      <el-checkbox
+        :model-value="allPicked"
+        :indeterminate="!allPicked && available.some(checked)"
+        :disabled="!available.length"
+        @change="togglePage"
+      >
+        全选本页好友
+      </el-checkbox>
+      <span v-if="!selection.length" class="muted">勾选后可群发或建群</span>
+      <template v-else>
+        <b>已选 {{ selection.length }} 位</b>
+        <button class="text-link" @click="selection = []">清空</button>
+        <el-button :icon="Send" type="primary" size="small" @click="broadcast">批量发消息</el-button>
+      </template>
+    </div>
     <OrganizeContacts
       v-if="canWrite && selecting"
       v-model="selection"
@@ -440,7 +483,8 @@ function chat(c: Row) {
         <div class="between">
           <div class="cell-person">
             <el-checkbox
-              v-if="selecting"
+              v-if="selecting || picking"
+              :disabled="excluded(c)"
               :model-value="checked(c)"
               :aria-label="'选择 ' + c.qq"
               @change="toggle(c)"
@@ -451,7 +495,16 @@ function chat(c: Row) {
               <p>{{ c.qq }}</p>
             </div>
           </div>
-          <Badge :value="c.consent" :label="consents[c.consent]" />
+          <span v-if="friends && c.qq === selected?.qq" class="muted">本人</span>
+          <Badge
+            v-else
+            :value="c.consent"
+            :label="
+              friends && c.consent === 'allowed' && c.policy.scopes?.includes('job')
+                ? '可群发'
+                : consents[c.consent]
+            "
+          />
         </div>
         <div class="about inline">
           <span>{{ c.category || '未分组' }}</span>
@@ -475,9 +528,10 @@ function chat(c: Row) {
       </article>
     </template>
     <el-table v-else :data="data.items" row-key="id">
-      <el-table-column v-if="selecting" width="46" fixed="left">
+      <el-table-column v-if="selecting || picking" width="46" fixed="left">
         <template #default="{ row }">
           <el-checkbox
+            :disabled="excluded(row)"
             :model-value="checked(row)"
             :aria-label="'选择 ' + row.qq"
             @change="toggle(row)"
@@ -510,7 +564,16 @@ function chat(c: Row) {
       </el-table-column>
       <el-table-column label="联系状态" width="111">
         <template #default="{ row: c }">
-          <Badge :value="c.consent" :label="consents[c.consent]" />
+          <span v-if="friends && c.qq === selected?.qq" class="muted">本人</span>
+          <Badge
+            v-else
+            :value="c.consent"
+            :label="
+              friends && c.consent === 'allowed' && c.policy.scopes?.includes('job')
+                ? '可群发'
+                : consents[c.consent]
+            "
+          />
         </template>
       </el-table-column>
       <el-table-column v-if="group" label="自动化" width="89">
@@ -607,13 +670,13 @@ function chat(c: Row) {
         <el-form-item v-if="form.consent === 'allowed'" label="获准的联系用途" required>
           <el-checkbox-group v-model="form.policy.scopes" :disabled="!isAdmin">
             <el-checkbox value="manual">人工消息</el-checkbox>
-            <el-checkbox value="job">定时通知</el-checkbox>
+            <el-checkbox value="job">群发通知（立即 / 定时）</el-checkbox>
             <el-checkbox value="flow">工作流回复</el-checkbox>
             <el-checkbox value="welcome">欢迎语与首条回复</el-checkbox>
             <el-checkbox value="ai">AI 回复</el-checkbox>
           </el-checkbox-group>
           <p class="hint">
-            仅勾选客户明确许可的用途。AI 回复涉及第三方模型处理消息，定时通知包含立即执行及按计划群发。
+            仅勾选客户明确许可的用途。AI 回复涉及第三方模型处理消息，群发通知包含立即发送及按计划发送。
           </p>
         </el-form-item>
         <el-form-item label="授权依据或变更原因">
@@ -743,10 +806,40 @@ function chat(c: Row) {
       <el-button type="primary" @click="createTicket">创建待办</el-button>
     </template>
   </el-dialog>
+  <FriendActions v-if="picking" ref="friendActions" @changed="load" />
   <GroupFriends v-if="group && canWrite" ref="groupFriends" />
 </template>
 
 <style scoped>
+.friend-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.friend-picker .el-checkbox {
+  margin: 0;
+}
+.friend-picker b {
+  color: var(--primary);
+}
+.friend-picker .el-button {
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  .friend-picker {
+    gap: 4px 9px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .friend-picker :deep(.el-checkbox__label) {
+    padding-left: 5px;
+    font-size: 12px;
+  }
+}
 .finder {
   flex-wrap: nowrap;
   flex: 1;
@@ -896,7 +989,7 @@ function chat(c: Row) {
     padding: 9px;
     min-height: 40px;
   }
-  .people-heading.group :deep(.el-button) {
+  .people-heading:not(.crm) :deep(.el-button) {
     font-size: 12px;
   }
   .people-heading.crm :deep(.el-button) {
@@ -945,13 +1038,13 @@ function chat(c: Row) {
   }
 }
 @media (max-width: 380px) {
-  .people-heading.group :deep(.el-button) {
+  .people-heading:not(.crm) :deep(.el-button) {
     padding-inline: 7px;
   }
-  .people-heading.group :deep(.el-button .el-icon) {
+  .people-heading:not(.crm) :deep(.el-button .el-icon) {
     display: none;
   }
-  .people-heading.group :deep(.el-button > span) {
+  .people-heading:not(.crm) :deep(.el-button > span) {
     margin: 0;
   }
 }

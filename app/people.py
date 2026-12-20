@@ -97,7 +97,7 @@ def directory_summary(aid: int, kind: Kind = "user", listed: bool = True, u=Depe
 
 @router.post("/accounts/{aid}/contacts/organize")
 async def organize(aid: int, data: ContactOrganization, u=Depends(staff)):
-    """Modify only categorization, atomically. Batch actions never grant contact consent."""
+    """Modify only categorization, atomically. Organizing contacts never grants consent."""
     with DB.begin() as db:
         if db.get_bind().dialect.name == "sqlite":
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
