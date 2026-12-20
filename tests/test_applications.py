@@ -337,3 +337,73 @@ def test_only_matching_account_and_contact_type_affect_search(admin, acct):
     url = path(acct)
     assert ok(admin.get(url, params={"q": "同号群聊"}))["total"] == 0
     assert ok(admin.get(url, params={"q": "同号个人"}))["items"][0]["id"] == tid
+
+
+def test_exact_number_without_group_uses_only_verified_profile(admin, acct):
+    url = path(acct) + "/prepare"
+    blocked, unknown, found = "55556666", "56789012", "4123456789"
+    register(admin, acct, blocked, consent="unsubscribed")
+    payload = {
+        "kind": "add_friend",
+        "by_number": True,
+        "numbers": [QQ, blocked, TARGET, found, found, unknown, "00", "4294967296"],
+        "verification": "你好{昵称} {QQ号}",
+    }
+    for bad in (
+        {"by_number": False},
+        {"by_number": 1},
+        {"kind": "join_group"},
+        {"group": GROUP},
+        {"verification": "{群号}"},
+    ):
+        assert admin.post(url, json={**payload, **bad}).status_code == 422
+    with connected(admin, acct) as ws, ThreadPoolExecutor(1) as pool:
+        for preview in (True, False):
+            task = pool.submit(admin.post, url, json={**payload, "preview": preview})
+            rpc(ws, "get_friend_list", [{"user_id": int(TARGET)}])
+            assert rpc(
+                ws,
+                "get_stranger_info",
+                {
+                    "user_id": int(found),
+                    "nickname": "小溪",
+                    "other": "private data",
+                },
+            ) == {"user_id": int(found), "no_cache": True}
+            assert rpc(
+                ws,
+                "get_stranger_info",
+                {
+                    "user_id": int(found),
+                    "nickname": "错误账号",
+                },
+            )["user_id"] == int(unknown)
+            result = ok(task.result(5))
+            rows = result["items"]
+            assert result["count"] == 1 and "private data" not in str(result)
+            assert [r["reason"] for r in rows[:5]] == [
+                "当前账号",
+                "已拒绝联系或退订",
+                "已是好友，请同步名单",
+                "",
+                "本批重复",
+            ]
+            assert all(r["reason"] and "id" not in r for r in rows[5:])
+            assert rows[3]["verification"] == "你好小溪 " + found
+            if preview:
+                assert "id" not in rows[3]
+                with DB() as db:
+                    assert not db.query(Ticket).filter_by(account=acct, qq=found).count()
+        tid = rows[3]["id"]
+        duplicate = ok(admin.post(url, json={**payload, "numbers": [found]}))
+        assert duplicate["count"] == 0 and "已有待处理" in duplicate["items"][0]["reason"]
+        with DB() as db:
+            t = db.get(Ticket, tid)
+            assert t.group == "" and t.qq == found and t.subtype == "prepared"
+            assert db.query(Contact).filter_by(account=acct, qq=found).one().source == "QQ 号搜索"
+        assert (
+            admin.post(path(acct) + "/submit", json={"ids": [tid], "confirmed": True}).status_code
+            == 409
+        )
+        marked = ok(admin.post(f"/api/tickets/{tid}/submitted"))
+        assert marked["subtype"] == "submitted" and marked["status"] == "pending"

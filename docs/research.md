@@ -51,6 +51,8 @@
 
 ### 好友与群申请
 
+**1.8.7 增加按号查找。** 两种接入均通过精确号码读取陌生人资料。只返回号码和昵称，并核对上游返回的号码。NapCat 使用 [OneBot 11 公开动作](https://napcat.napneko.icu/develop/) `get_stranger_info`，`set_friend_add_request` 只处理带原始标识的收到的申请。手机名片跳转仅在点击时触发，取决于浏览器、系统和 QQ 版本。可复制号码到 QQ 处理。Icalingua++ 通过已锁定版本的 [addFriend](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/core/troop.js#L461-L486) 发起申请。只有明确选择按号添加时才传入无群来源标志，群内申请仍然核实群成员身份。真实受理取决于登录状态、平台规则和收件人的设置。
+
 **1.8.4 增加后台入群批次。** 2026-12-19 核对[Windows 组件与摘要](qq-components.md#下载核验)，检查 QQ 9.9.31-49738 提供的 `getGroupService`、`getSearchService`、`getGroupList`、`searchGroup`、监听器注册方法及 `reqToJoinGroup`。4.18.42 的插件加载器会拒绝未列入名单的插件，4.20.0、NapCat-M 4.18.45 的代码也有此限制。Windows 托管进程通过独立的财宝入口运行原有 QQ 启动脚本，直接调用客户端的群服务。没有改写发行包、替换插件身份或虚构 OneBot 动作。
 
 - 查询依据包括 [QQ 搜索回调结构](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/listeners/NodeIKernelSearchListener.ts) 及 4.18.42 发行包的 `GroupApi`。外层和 `searchGroupInfo` 均可能带群号，需要同时核对，问题和入群条件在内层。验证授权字段、上游原始错误、参考答案不传给网页。

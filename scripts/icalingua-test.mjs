@@ -100,8 +100,15 @@ try {
     assert.equal(account.online, true)
     const modal = page.locator('.el-dialog.application-modal:visible')
     const drawer = page.locator('.el-drawer:visible').last()
-    async function submit(kind) {
-      await button('预检名单', modal).click()
+    async function submit(kind, byNumber = false) {
+      await button(byNumber ? '搜索并核对' : '预检名单', modal).click()
+      if (byNumber) {
+        await modal.getByText('本批重复', { exact: true }).waitFor()
+        await modal
+          .getByText(/按号测试/)
+          .first()
+          .waitFor()
+      }
       await button('继续提交（2）', modal).click()
       if (kind === '入群') {
         const batch = page.getByRole('dialog', { name: '批量提交入群申请' })
@@ -157,24 +164,22 @@ try {
     await modal.getByLabel('批量验证消息').fill('你好 {昵称}，我们在 {群号}')
     await submit('好友')
     await drawer.waitFor({ state: 'hidden' })
+    await button('按 QQ 号搜索').click()
+    const outside = mobile ? 4123456790 : 4123456780
+    await modal.getByLabel('好友 QQ 号').fill([outside, outside + 1, outside].join('\n'))
+    await modal.getByLabel('批量验证消息').fill('你好 {昵称}')
+    await submit('好友', true)
     const summary = await api('/requests/summary?aid=1')
-    assert.equal(summary.submitted, mobile ? 8 : 4)
+    assert.equal(summary.submitted, mobile ? 12 : 6)
     assert.equal(summary.prepared, 0)
     await shot('waiting')
     if (mobile) {
-      // The desktop runs first and its attempts may be older than 60 s on
-      // slow CI. Set this isolated account's limit against the just-submitted
-      // mobile batch. Never depend on the duration of the entire browser run.
+      // Obsolete policy fields from 1.8.6 must not block independent submissions.
       await api(
         '/accounts/' + account.id,
-        {
-          qq: account.qq,
-          policy: { ...account.policy, per_minute: 2 },
-        },
+        { qq: account.qq, policy: { ...account.policy, per_minute: 1, per_day: 1 } },
         'PUT',
       )
-      // Save first, reload the prepared queue, try a selection and verify that
-      // cancelling and hitting the account limit both preserve unsent entries.
       await go('/requests?tab=groups')
       await button('批量申请加群').click()
       await modal.getByLabel('批量群号').fill('99887787\n99887788')
@@ -189,12 +194,10 @@ try {
       assert.equal((await api('/requests/summary?aid=1')).prepared, 2)
       await button('继续核对').click()
       await button('确认提交（2）', confirm).click()
-      await confirm.getByText(/已达每分钟限额，将在/).waitFor()
-      await button('停止后续', confirm).click()
-      await confirm.getByText('本批次已停止', { exact: true }).waitFor()
+      await confirm.getByText('已受理 2 个', { exact: true }).waitFor()
       await button('完成', confirm).click()
-      assert.equal((await api('/requests/summary?aid=1')).prepared, 2)
-      console.log('保存、继续核对、分钟限额排队、手动停止并保留未提交项通过')
+      assert.equal((await api('/requests/summary?aid=1')).prepared, 0)
+      console.log('保存、继续核对、旧版条数设置不再拦截、按号申请通过')
     }
     console.log(name, '登录、群号去重、群友选择、确认、逐项提交和等待核验通过')
     await engine.close()

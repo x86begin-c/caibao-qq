@@ -469,11 +469,10 @@ async def batch(j, rid, ctx, cursor=None):
             step(rid, f"{t.qq} {t.member} · " + ctx["failure"], False)
         hub.push("jobs", j.account)
         if i + 1 < len(targets):
-            per_minute = Policy(**account(j.account).policy).per_minute
-            for _ in range((60 + per_minute - 1) // per_minute):
-                await asyncio.sleep(1)
-                if not checkpoint(j, rid, ctx, i + 1):
-                    return
+            # Give the operator a chance to pause between recipients.
+            await asyncio.sleep(1)
+            if not checkpoint(j, rid, ctx, i + 1):
+                return
     failure = ctx.get("failure", "")
     finish(rid, "failed" if failure else "success", failure)
 

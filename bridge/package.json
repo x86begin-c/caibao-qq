@@ -1,6 +1,6 @@
 {
   "name": "caibao-icalingua",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "private": true,
   "description": "Private stdio transport for the Icalingua++ OICQ client",
   "type": "commonjs",

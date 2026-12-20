@@ -138,6 +138,8 @@ async def run(sock, port, webui=None):
                     "get_group_member_info": candidate,
                     "send_private_msg": {"message_id": mid},
                 }.get(op)
+                if test_requests and op == "get_stranger_info":
+                    value = {"user_id": action["params"]["user_id"], "nickname": "按号查找测试"}
                 if test_requests and op == "get_group_list" and not announced:
                     announced = True
                     if os.getenv("UI_TEST_REPORTS") == "1":

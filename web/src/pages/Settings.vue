@@ -138,7 +138,7 @@ async function backup() {
           </div>
           <router-link to="/accounts" class="text-link">
             <Settings2 :size="16" />
-            管理账号规则、限额和重复过滤
+            管理账号规则、重复过滤和失败保护
           </router-link>
         </div>
       </section>

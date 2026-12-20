@@ -30,7 +30,7 @@ from .db import (
     now,
     today,
 )
-from .delivery import QUOTA_STATUSES
+from .delivery import OUTGOING_STATUSES
 from .people import listing
 from .schemas import AccountIn, KnowledgeIn, TemplateIn
 
@@ -340,7 +340,7 @@ def account_usage(u=Depends(current)):
             )
             .where(
                 Message.direction == "out",
-                Message.status.in_(QUOTA_STATUSES),
+                Message.status.in_(OUTGOING_STATUSES),
                 Message.created >= min(timestamp - 60, midnight),
             )
             .group_by(Message.account)

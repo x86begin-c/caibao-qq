@@ -3,11 +3,11 @@
 import json
 import re
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from . import onebot
 from .core import JobStopped, Problem, contact, digest, error_text, hub, log, one
-from .db import DB, Account, Job, Message, Run, Ticket, now, today
+from .db import DB, Account, Job, Message, Run, Ticket, now
 from .schemas import Policy, Target, TextImage
 
 
@@ -56,16 +56,15 @@ def segments(target, body, image):
     return items
 
 
-# A pending or uncertain receipt still consumes quota. Share this definition
-# with the operator's account monitor to prevent misleading "remaining" counts.
-QUOTA_STATUSES = ("sending", "sent", "unknown")
+# An uncertain receipt may still have been delivered. Do not replay it.
+OUTGOING_STATUSES = ("sending", "sent", "unknown")
 
 
-def limits(db, aid, p, fp):
+def check_duplicate(db, aid, p, fp):
     scope = [
         Message.account == aid,
         Message.direction == "out",
-        Message.status.in_(QUOTA_STATUSES),
+        Message.status.in_(OUTGOING_STATUSES),
     ]
     if db.scalar(
         select(Message.id)
@@ -77,11 +76,6 @@ def limits(db, aid, p, fp):
         .limit(1)
     ):
         raise Problem("重复内容已拦截，请核实近期记录")
-    count = select(func.count(Message.id)).where(*scope)
-    if db.scalar(count.where(Message.created >= today())) >= p.per_day:
-        raise Problem("已达到账号每日限额")
-    if db.scalar(count.where(Message.created > now() - 60)) >= p.per_minute:
-        raise Problem("已达到账号每分钟限额")
 
 
 async def send(
@@ -130,7 +124,7 @@ async def send(
                 raise Problem("QQ 未在线，无法发送")
             if key and db.scalar(select(Message.id).filter_by(key=key)):
                 raise Problem("本次执行已尝试发送，禁止重发")
-            limits(db, aid, Policy(**a.policy), fp)
+            check_duplicate(db, aid, Policy(**a.policy), fp)
             msg = Message(
                 account=aid,
                 kind=target.kind,

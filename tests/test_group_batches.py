@@ -12,7 +12,7 @@ from test_napcat import CREDENTIAL, SOURCE
 from test_onebot import connected
 
 from app import group_batches as batches
-from app import napcat, napcat_client, submission
+from app import napcat, napcat_client
 from app.db import DB, Account, Log, NapCatBinding, RequestAttempt, Ticket
 
 pytest_plugins = ["test_napcat"]
@@ -242,32 +242,14 @@ def test_queue_waits_and_stop_does_not_abort_an_existing_call(admin, acct, plugi
         assert len(plugin.sent) == 1
 
 
-@pytest.mark.parametrize("stop", [True, False])
-def test_minute_limit_queues_without_new_confirmation(admin, acct, plugin, monkeypatch, stop):
+def test_obsolete_limits_do_not_queue_or_stop_a_confirmed_batch(admin, acct, plugin):
     ids = prepare(admin, acct, 2)
     with DB.begin() as db:
-        db.get(Account, acct).policy = {"per_minute": 1}
-    original = submission.capacity
-
-    def capacity(db, a, policy):
-        delay = original(db, a, policy)
-        if delay and not stop:
-            # Test doubles advance only the local cooldown; use the real lock and claim.
-            monkeypatch.setattr(submission, "capacity", lambda *args: 0)
-            return 1
-        return delay
-
-    monkeypatch.setattr(submission, "capacity", capacity)
+        db.get(Account, acct).policy = {"per_minute": 1, "per_day": 1}
     with connected(admin, acct):
         b = check(admin, acct, ids)
         body = payload(b, {"id": ids[0]}, {"id": ids[1], "answer": "answer"})
         ok(admin.post(path(acct) + "/send", json=body))
-        eventually(lambda: view(admin, acct)["items"][1].get("resume"))
-        assert len(plugin.sent) == 1
-        if stop:
-            ok(admin.post(path(acct) + "/stop", json={"batch": b["batch"]}))
-            assert wait(admin, acct, "stopped")["items"][1]["state"] == "skipped"
-            assert len(plugin.sent) == 1
-        else:
-            assert wait(admin, acct, "done")["items"][1]["state"] == "submitted"
-            assert len(plugin.sent) == 2
+        rows = wait(admin, acct, "done")["items"]
+        assert [r["state"] for r in rows] == ["submitted", "submitted"]
+        assert len(plugin.sent) == 2

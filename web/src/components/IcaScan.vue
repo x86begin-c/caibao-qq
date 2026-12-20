@@ -63,6 +63,7 @@ defineExpose({ open })
     @closed="afterClose"
   >
     <form v-if="phase === 'form'" class="stack" @submit.prevent="begin(method)">
+      <p class="sub">Icalingua++ 登录后可按 QQ 号或从群内选择好友，确认后批量提交申请。</p>
       <div v-if="localPassword" role="group" aria-label="登录方式" class="ica-modes">
         <button type="button" :aria-pressed="method === 'qr'" @click="form('qr')">
           <QrCode :size="16" />

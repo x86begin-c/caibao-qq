@@ -144,9 +144,9 @@ def test_two_accounts_scope_and_live(admin, acct):
     assert not ok(c.get("/api/stats"))["online"]
 
 
-def test_authorized_delivery_duplicates_rate_and_optout(admin):
+def test_authorized_delivery_duplicates_legacy_limits_and_optout(admin):
     c = admin
-    aid = create(c, policy={"per_minute": 1})
+    aid = create(c, policy={"per_minute": 1, "per_day": 1})
     path = f"/api/accounts/{aid}"
     data = {
         "target": {"kind": "user", "qq": TARGET},
@@ -164,17 +164,19 @@ def test_authorized_delivery_duplicates_rate_and_optout(admin):
         assert params["message"][0] == {"type": "text", "data": {"text": data["body"]}}
         assert params["message"][1]["data"]["file"].startswith("base64://")
         assert sorted([f1.result(5).status_code, f2.result(5).status_code]) == [200, 400]
-        assert "限额" in c.post(path + "/send", json={**data, "body": "另一次"}).text
+        another = pool.submit(c.post, path + "/send", json={**data, "body": "另一次"})
+        rpc(ws, "send_private_msg", {"message_id": -223})
+        assert another.result(5).status_code == 200
         message(ws, 11, "退订")
         message(ws, 11, "退订")
         eventually(lambda: ok(c.get(path + "/contacts"))["items"][0]["consent"] == "unsubscribed")
         assert "退订" in c.post(path + "/send", json=data).text
-        assert ok(c.get("/api/messages"))["total"] == 2
+        assert ok(c.get("/api/messages"))["total"] == 3
         s = ok(c.get("/api/stats"))
         assert (
             s["friends"] == 1
             and s["new_friends"] == 0
-            and s["trend"][-1]["sent"] == 1
+            and s["trend"][-1]["sent"] == 2
             and s["trend"][-1]["consult"] == 1
         )
         message(ws, 12, "同意联系")

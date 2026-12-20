@@ -432,7 +432,7 @@ function clearFilters() {
     {{
       flow
         ? '事件触发后会执行所有匹配的工作流，已匹配时不再触发默认 AI 回复。人工审核在待办中心处理。'
-        : '同账号的任务共用限额。暂停后会保存剩余进度，恢复时从未发送的对象继续。取消不会撤回已提交的消息。'
+        : '任务按名单顺序执行。暂停后会保存剩余进度，恢复时从未发送的对象继续。取消不会撤回已提交的消息。'
     }}
   </div>
   <FlowEditor v-if="flow && edit" :initial="form" :saving="saving" @close="edit = false" @save="save" />

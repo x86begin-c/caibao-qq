@@ -90,7 +90,6 @@ class Batch:
     error: str = ""
     stopped: bool = False
     expires: int = 0
-    interrupt: asyncio.Event = field(default_factory=asyncio.Event)
 
     def view(self):
         # A notification or a group-list sync may have overtaken the receipt.
@@ -351,21 +350,6 @@ async def inspect(client, b, row):
 
 
 async def apply_one(client, b, row, answer):
-    while not b.stopped:
-        delay = await attempt(client, b, row, answer)
-        if not delay:
-            return
-        row.update(state="waiting", reason="已达每分钟限额，下一时段自动继续", resume=now() + delay)
-        # Do not hold database, ticket or account locks during the wait.
-        try:
-            await asyncio.wait_for(b.interrupt.wait(), delay)
-        except TimeoutError:
-            pass
-        finally:
-            row.pop("resume", None)
-
-
-async def attempt(client, b, row, answer):
     tid = row["id"]
     async with hub.lock("submit", b.aid), hub.lock("ticket", tid):
         if b.stopped:
@@ -375,9 +359,7 @@ async def attempt(client, b, row, answer):
             t = ticket(db, b.aid, tid, row)
             if b.endpoint is None:
                 submission.eligible(db, b.aid, tid)
-            delay = submission.claim(db, a, t, b.actor, queue=True)
-            if delay:
-                return delay
+            submission.claim(db, a, t, b.actor)
         row.update(state="sending", reason="等待 QQ 回执")
         try:
             if b.endpoint is None:
@@ -515,7 +497,6 @@ async def stop(aid: int, data: Stop, req: Request, u=Depends(staff)):
     b = current(aid, req, data.batch)
     require(b.phase in ("checking", "sending", "ready"), "本批次已结束。", 409)
     b.stopped = True
-    b.interrupt.set()
     if b.phase == "ready":
         for row in b.items:
             if row["state"] == "ready":

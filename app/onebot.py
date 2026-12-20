@@ -29,6 +29,7 @@ ACTIONS = frozenset(
         "get_status",
         "get_version_info",
         "get_friend_list",
+        "get_stranger_info",
         "get_group_list",
         "get_group_member_info",
         "get_group_member_list",
@@ -294,6 +295,26 @@ async def sync(aid, kind):
         source = "群列表" if is_group else "好友列表"
         log("review", f"已通过{source}核验 {confirmed} 条申请记录", aid)
     return {"count": len(data), "confirmed": confirmed}
+
+
+async def stranger_name(aid, qq):
+    """Only the exact requested account and its public nickname enter a preview."""
+    data = await call(aid, "get_stranger_info", user_id=int(qq), no_cache=True)
+    if not isinstance(data, dict) or str(data.get("user_id")) != qq:
+        raise Problem("未查到匹配的 QQ 资料")
+    nickname = data.get("nickname")
+    if not isinstance(nickname, str) or not nickname.strip():
+        raise Problem("QQ 未返回可核对的昵称")
+    return " ".join(nickname.split())[:100]
+
+
+async def friend_numbers(aid):
+    data = await call(aid, "get_friend_list")
+    if not isinstance(data, list) or any(
+        not isinstance(x, dict) or not QQ.fullmatch(str(x.get("user_id"))) for x in data
+    ):
+        raise Problem("无法核实当前好友名单，请先同步好友")
+    return {str(x["user_id"]) for x in data}
 
 
 async def member_info(aid, gid, qq, admin=False):

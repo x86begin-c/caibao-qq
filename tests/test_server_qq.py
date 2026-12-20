@@ -57,7 +57,7 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.6.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.7.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)
@@ -122,6 +122,9 @@ def deployment(tmp_path, monkeypatch):
 
     def item(service, img, env):
         return {
+            "Id": service + "-id",
+            "RestartCount": 0,
+            "HostConfig": {"Privileged": False, "PortBindings": {}},
             "Config": {
                 "Image": img,
                 "Labels": {**labels, "com.docker.compose.service": service},
@@ -231,6 +234,12 @@ def deployment(tmp_path, monkeypatch):
         if args[0] == "exec":
             if "os.getuid()" in args[-1]:
                 return phase["uid"]
+            if args[-1] == server.ONLINE:
+                if phase["action"] == "lost" and active[console]["Config"]["Image"].endswith(
+                    ":next"
+                ):
+                    return "-"
+                return "b" * 64
             if args[-1] == server.BACKUP:
                 assert phase["probe"] in {"QR", "ONLINE"}
             if phase["action"] == "fail-home" and "urlopen" in args[-1]:
@@ -257,20 +266,39 @@ def deployment(tmp_path, monkeypatch):
                     {"type": "volume", "target": "/run/caibao/qq1", "source": "qq1_pair"}
                 )
                 doc["services"]["qq1"] = patch["services"]["qq1"] | {
-                    "mem_limit": str(640 * server.MIB)
+                    "mem_limit": str(640 * server.MIB),
+                    "volumes": [
+                        {
+                            "type": "volume",
+                            "target": target,
+                            "source": key,
+                            "read_only": key == server.PAIR,
+                        }
+                        for key, target in server.VOLUMES.items()
+                    ],
                 }
             return json.dumps(doc)
         if cmd[0] == "up":
             assert "--no-deps" in cmd and "--no-build" in cmd
             if cmd[-1] == "qq1":
                 active[qq] = item("qq1", "caibao-qq:new", [])
+                active[qq]["Mounts"] = [
+                    {"Name": "caibao_" + key, "Destination": target, "RW": key != server.PAIR}
+                    for key, target in server.VOLUMES.items()
+                ]
+                active[qq]["NetworkSettings"]["Networks"] = {"caibao_qq1_private": {}}
             else:
                 assert cmd[-1] == "console"
                 active[console] = (
-                    item("console", "caibao-console:new", ["CAIBAO_QQ_COUNT=1"])
+                    item("console", patch["services"]["console"]["image"], ["CAIBAO_QQ_COUNT=1"])
                     if patched
                     else copy.deepcopy(before)
                 )
+                if patched:
+                    active[console]["Mounts"].append(
+                        {"Name": pair, "Destination": "/run/caibao/qq1", "RW": True}
+                    )
+                    active[console]["NetworkSettings"]["Networks"]["caibao_qq1_private"] = {}
         elif cmd[0] == "stop":
             assert cmd[-1] == "qq1"
         elif cmd[0] == "rm":
@@ -283,6 +311,49 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "inspect", inspect)
     monkeypatch.setattr(server, "run", run)
     return phase
+
+
+@pytest.mark.parametrize("action", ["upgrade", "lost", "drift", "mount", "unhealthy"])
+def test_upgrade_managed_preserves_qq_and_rolls_back_only_console(deployment, monkeypatch, action):
+    old = server.Install("caibao", version=server.PREVIOUS)
+    old.execute("apply", False)
+    original = old.state_file.read_bytes()
+    qq = deployment["active"]["caibao-qq1-1"]
+    tls = deployment["active"]["caibao-https-1"]
+    deployment["calls"].clear()
+    deployment["action"] = action
+    monkeypatch.setattr(server.time, "sleep", lambda _: None)
+    monkeypatch.setattr(server, "build", lambda ctx, src, app: app + ":next")
+    monkeypatch.setattr(server, "upstream", lambda: pytest.fail("QQ must not be rebuilt"))
+    install = server.Install("caibao")
+    if action == "drift":
+        old.patch_file.write_text("{}")
+    if action == "mount":
+        qq["Mounts"][0]["Name"] = "other"
+    if action == "unhealthy":
+        qq["State"]["Health"]["Status"] = "unhealthy"
+    if action in ("drift", "mount", "unhealthy"):
+        with pytest.raises(server.Stop):
+            install.execute("apply", False)
+        assert not any("up" in cmd for cmd in deployment["calls"])
+        return
+    install.execute("check", False)
+    assert not install.state_file.exists()
+    if action == "lost":
+        with pytest.raises(server.Stop, match="未重新连接"):
+            install.execute("apply", False)
+    else:
+        install.execute("apply", False)
+        assert install.state["phase"] == "active"
+        assert deployment["active"]["caibao-console-1"]["Config"]["Image"] == "caibao-console:next"
+        server.Install("caibao").execute("check", False)
+        server.Install("caibao", restoring=True).execute("rollback", False)
+    assert old.state_file.read_bytes() == original
+    assert deployment["active"]["caibao-console-1"]["Config"]["Image"] == old.state["app"]
+    assert deployment["active"]["caibao-qq1-1"] is qq
+    assert deployment["active"]["caibao-https-1"] is tls
+    assert not any(cmd[-1] == "qq1" for cmd in deployment["calls"])
+    assert server.Install("caibao").state["phase"] == "rolled-back"
 
 
 def test_success_no_secrets_repeat_and_rollback(deployment, capsys):

@@ -163,7 +163,7 @@ function shortcut(e: KeyboardEvent) {
           </b>
           <p v-if="!inspection.configured">尚未配置模型，仍可检查知识库匹配结果。</p>
           <p v-else-if="!inspection.enabled">自动回复已关闭，可切到多轮试答单独验证。</p>
-          <p v-else>实际回复还需匹配触发范围、联系授权和发送限额。</p>
+          <p v-else>实际回复还需匹配触发范围和联系授权。</p>
           <b class="knowledge">
             <BookOpenText :size="15" />
             命中 {{ inspection.documents.length }} 条知识

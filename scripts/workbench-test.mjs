@@ -231,11 +231,13 @@ try {
   const usage = await api('/account-usage')
   const used = usage.accounts['1']
   await page
-    .locator('.usage .cap b')
+    .locator('.usage .activity b')
     .last()
     .filter({ hasText: String(used.day) })
     .waitFor()
   assert.equal(await page.locator('.usage .totals b').first().innerText(), String(used.friends))
+  assert.equal(await page.getByText('发送限额').count(), 0)
+  await page.getByText('Icalingua++ · 批量添加好友', { exact: true }).waitFor()
   await snap('accounts')
   await page.locator('.usage .totals button').first().click()
   await page.locator('.directory .el-table__row').first().waitFor()

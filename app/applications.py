@@ -4,6 +4,7 @@ Preparing a list never dispatches add requests. Inbound decisions always use the
 encrypted flag, the per-ticket lock and the same role checks as individual decisions.
 """
 
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -319,9 +320,9 @@ async def reconcile(aid: int, tid: int, data: Decision, u=Depends(staff)):
     return t.fields("flag")
 
 
-def batch_rows(db, a, data, members, actor):
+def batch_rows(db, a, data, members, actor, *, skipped=None):
     friends = data.kind == "add_friend"
-    if friends:
+    if friends and not data.by_number:
         check_group(db, a.id, data.group)
     direct = db.get(IcalinguaBinding, a.id) is not None
     field = Ticket.qq if friends else Ticket.group
@@ -343,7 +344,11 @@ def batch_rows(db, a, data, members, actor):
     rows, seen = [], set()
     for number in data.numbers:
         c = existing.get(number)
-        name = (c.alias or c.name if c else "") or members.get(number, "")
+        name = (
+            members.get(number, "")
+            if data.by_number
+            else ((c.alias or c.name if c else "") or members.get(number, ""))
+        )
         text = data.verification.replace("{群号}", data.group or number)
         if friends:
             text = text.replace("{QQ号}", number).replace("{昵称}", name or number)
@@ -351,6 +356,8 @@ def batch_rows(db, a, data, members, actor):
         rows.append(row)
         if not onebot.QQ.fullmatch(number):
             row["reason"] = "号码格式不正确"
+        elif data.by_number and not 10000 <= int(number) <= 0xFFFFFFFF:
+            row["reason"] = "请填写有效的个人 QQ 号"
         elif direct and not 10000 <= int(number) <= 0xFFFFFFFF:
             row["reason"] = "号码超出 Icalingua++ 支持范围"
         elif number in seen:
@@ -363,22 +370,25 @@ def batch_rows(db, a, data, members, actor):
             row["reason"] = "已是好友" if friends else "已加入群聊"
         elif number in queued:
             row["reason"] = "已有待处理的申请"
+        elif skipped and number in skipped:
+            row["reason"] = skipped[number]
         elif friends and number not in members:
-            row["reason"] = "当前群成员名单内未找到"
+            row["reason"] = "未核实 QQ 资料" if data.by_number else "当前群成员名单内未找到"
         elif len(text) > 100:
             row["reason"] = "替换后的验证消息超过 100 字"
         elif (direct or not friends) and len(text.encode()) > 255:
             row["reason"] = "验证消息超过 255 个 UTF-8 字节，请缩短"
         elif not data.preview:
             if friends and not c:
-                c = contact(db, a.id, "user", number, True, source="群成员 · " + data.group)
+                source = "QQ 号搜索" if data.by_number else "群成员 · " + data.group
+                c = contact(db, a.id, "user", number, True, source=source)
                 c.name = (name or number)[:100]
             ticket = Ticket(
                 account=a.id,
                 kind=data.kind,
                 subtype="prepared",
                 qq=number if friends else "",
-                group=data.group or number,
+                group=data.group if friends else number,
                 body=text,
                 actor=actor,
             )
@@ -389,12 +399,45 @@ def batch_rows(db, a, data, members, actor):
     return rows
 
 
+async def lookup_numbers(a, data):
+    # Filter locally before making any profile request. No transaction is kept
+    # open during QQ I/O. The write transaction rechecks eligibility below.
+    with DB() as db:
+        preview = data.model_copy(update={"preview": True, "verification": ""})
+        rows = batch_rows(db, a, preview, dict.fromkeys(data.numbers, ""), "")
+    pending = [row["number"] for row in rows if not row["reason"]]
+    names, skipped = {}, {}
+    if not pending:
+        return names, skipped
+    peer = onebot.links.get(a.id)
+    async with hub.lock("friend-lookup", a.id):
+        friends = await onebot.friend_numbers(a.id)
+        # Bound a slow batch below the reverse proxy's request timeout.
+        deadline = asyncio.get_running_loop().time() + 35
+        for qq in pending:
+            if qq in friends:
+                skipped[qq] = "已是好友，请同步名单"
+                continue
+            if asyncio.get_running_loop().time() >= deadline:
+                skipped[qq] = "本次查询超时，请单独重试"
+                continue
+            try:
+                async with asyncio.timeout_at(deadline):
+                    names[qq] = await onebot.stranger_name(a.id, qq)
+            except (Problem, TimeoutError):
+                skipped[qq] = "未查到匹配资料，请核对号码或在 QQ 中搜索"
+        require(onebot.links.get(a.id) is peer, "连接已变更，请重新查询。", 409)
+    return names, skipped
+
+
 @router.post("/accounts/{aid}/requests/prepare")
 async def prepare(aid: int, data: ApplicationBatch, u=Depends(staff)):
-    """Check fresh membership once per group, then commit in one short transaction."""
+    """Check fresh profiles or group membership, then commit in one short transaction."""
     a = account(aid)
-    members = {}
-    if data.kind == "add_friend":
+    members, skipped = {}, {}
+    if data.by_number:
+        members, skipped = await lookup_numbers(a, data)
+    elif data.kind == "add_friend":
         with DB() as db:
             check_group(db, aid, data.group)
         remote = await onebot.call(aid, "get_group_member_list", group_id=int(data.group))
@@ -408,10 +451,16 @@ async def prepare(aid: int, data: ApplicationBatch, u=Depends(staff)):
                 members[number] = str(m.get("card") or m.get("nickname") or "")[:100]
     async with hub.lock("prepare-applications", aid):
         with DB.begin() as db:
-            rows = batch_rows(db, a, data, members, u.name)
+            rows = batch_rows(db, a, data, members, u.name, skipped=skipped)
     count = sum(not r["reason"] for r in rows)
     if not data.preview and count:
-        label = "添加群好友" if data.kind == "add_friend" else "申请入群"
+        label = (
+            "按号添加好友"
+            if data.by_number
+            else "添加群好友"
+            if data.kind == "add_friend"
+            else "申请入群"
+        )
         log(
             "review",
             f"{label} · 登记 {count} 条待提交，跳过 {len(rows) - count} 条",

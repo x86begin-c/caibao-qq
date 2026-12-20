@@ -341,7 +341,7 @@ function clearFilters() {
         </el-form-item>
         <Composer v-model:body="body" v-model:image="image" />
         <div class="note">
-          发送前再次核验授权、名单、限额及重复内容。回执表示协议端已接受消息，不代表对方已读。
+          发送前再次核验授权、名单及重复内容。回执表示协议端已接受消息，不代表对方已读。
         </div>
       </el-form>
       <template #footer>

@@ -222,7 +222,7 @@ def test_batch_stops_on_error_without_retries(admin, transport, mode, expected):
         assert db.get(RequestAttempt, ids[0]).outcome == expected
 
 
-def test_concurrent_clicks_and_limit(admin, transport):
+def test_concurrent_clicks_and_retired_minute_limit(admin, transport):
     transport["mode"] = "delay"
     aid = login(admin)
     ids = prepare(admin, aid)
@@ -232,8 +232,8 @@ def test_concurrent_clicks_and_limit(admin, transport):
         calls = [pool.submit(submit, admin, aid, [ids[0]]) for _ in range(2)]
         assert sorted(j.result().status_code for j in calls) == [200, 409]
     result = ok(submit(admin, aid, [ids[1]]))["items"][0]
-    assert result["state"] == "skipped" and "限额" in result["reason"]
-    assert [n for n, p in transport["calls"]].count("add_group") == 1
+    assert result["state"] == "submitted"
+    assert [n for n, p in transport["calls"]].count("add_group") == 2
 
 
 def test_contact_rechecks_and_protocol_scope(admin, transport):
@@ -358,7 +358,7 @@ def test_recover_does_not_repeat_unacknowledged_applications(admin, transport):
     assert not any(n.startswith("add_") for n, _ in transport["calls"])
 
 
-def test_two_accounts_crossed_targets_and_independent_limits(admin, transport):
+def test_two_accounts_isolated_and_retired_day_limit(admin, transport):
     first = login(admin)
     second = login(admin, qq="23456789")
     assert len(ic.workers) == 2
@@ -372,7 +372,10 @@ def test_two_accounts_crossed_targets_and_independent_limits(admin, transport):
     with DB.begin() as db:
         account = db.get(Account, first)
         account.policy = dict(account.policy, per_day=1)
-    assert [i["state"] for i in ok(submit(admin, first, left))["items"]] == ["submitted", "skipped"]
+    assert [i["state"] for i in ok(submit(admin, first, left))["items"]] == [
+        "submitted",
+        "submitted",
+    ]
     assert [i["state"] for i in ok(submit(admin, second, right))["items"]] == [
         "submitted",
         "submitted",
@@ -641,3 +644,39 @@ def test_background_group_queue_with_local_sdk(admin, transport, mode, phase, ou
     assert [r["state"] for r in ok(admin.get(path))["items"]] == outcomes
     assert admin.post(path + "/send", json=data).status_code == 409
     assert [n for n, p in transport["calls"]].count("add_group") == (2 if phase == "done" else 1)
+
+
+def test_ica_by_number_search_submit_and_recheck(admin, transport):
+    aid = login(admin)
+    url = f"/api/accounts/{aid}/requests/prepare"
+    numbers = ["4123456780", "4123456781"]
+    payload = dict(kind="add_friend", by_number=True, numbers=numbers, verification="你好 {QQ号}")
+    preview = ok(admin.post(url, json=payload))
+    assert preview["count"] == 2 and not any("id" in r for r in preview["items"])
+    assert all("private" not in str(r) for r in preview["items"])
+    rows = ok(admin.post(url, json={**payload, "preview": False}))["items"]
+    ids = [r["id"] for r in rows]
+    assert not any(n == "add_friend" for n, p in transport["calls"])
+    assert submit(admin, aid, ids, confirmed=False).status_code == 422
+    result = ok(submit(admin, aid, ids))["items"]
+    assert [r["state"] for r in result] == ["submitted", "submitted"]
+    assert [p for n, p in transport["calls"] if n == "add_friend"] == [
+        {"by_number": True, "user_id": int(q), "comment": "你好 " + q} for q in numbers
+    ]
+    assert sum(n == "get_stranger_info" for n, _ in transport["calls"]) == 6
+    assert not any(n.startswith("get_group_member") for n, _ in transport["calls"])
+    assert submit(admin, aid, ids).status_code == 409
+    with DB() as db:
+        assert all(db.get(Ticket, tid).status == "pending" for tid in ids)
+
+
+def test_ica_number_protected_after_registration(admin, transport):
+    aid = login(admin)
+    url = f"/api/accounts/{aid}/requests/prepare"
+    target = "4123456782"
+    data = dict(kind="add_friend", by_number=True, numbers=[target], preview=False)
+    tid = ok(admin.post(url, json=data))["items"][0]["id"]
+    with DB.begin() as db:
+        db.scalar(select(Contact).filter_by(qq=target)).consent = "blocked"
+    assert submit(admin, aid, [tid]).status_code == 403
+    assert not any(n == "add_friend" for n, _ in transport["calls"])

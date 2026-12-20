@@ -25,6 +25,8 @@ def package(root=ROOT):
         "scripts/linux-qq/Dockerfile": "scripts/linux-qq/Dockerfile",
         "scripts/linux-qq/start.sh": "scripts/linux-qq/start.sh",
         "bridge/worker.cjs": "bridge/worker.cjs",
+        "bridge/protocol.cjs": "bridge/protocol.cjs",
+        "bridge/windows-login.cjs": "bridge/windows-login.cjs",
         "bridge/package.json": "bridge/package.json",
         "bridge/package-lock.json": "bridge/package-lock.json",
     }

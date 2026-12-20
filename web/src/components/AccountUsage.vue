@@ -17,17 +17,13 @@ const totals = computed(() => [
   { title: '群组', icon: UsersRound, value: props.usage?.groups, path: '/groups' },
   { title: '生效中任务', icon: Clock3, value: props.usage?.active, path: '/tasks' },
 ])
-const limits = computed(() => [
-  { name: '最近 60 秒', amount: props.usage?.minute, ceiling: props.account.policy.per_minute },
-  { name: '今日已用', amount: props.usage?.day, ceiling: props.account.policy.per_day },
-])
 </script>
 <template>
   <div class="usage">
     <div class="between title">
       <h3>
         <Gauge :size="18" />
-        账号用量
+        账号概况
       </h3>
       <button class="text-link" @click="$emit('visit', '/stats')">
         <ChartNoAxesCombined :size="15" />
@@ -53,35 +49,11 @@ const limits = computed(() => [
         </b>
       </button>
     </div>
-    <div class="between limit">
-      <b>发送限额</b>
+    <div class="between activity">
+      <b>今日消息 {{ usage?.day ?? '—' }} 条</b>
       <small v-if="updated">{{ stamp(updated) }} 更新</small>
     </div>
-    <div class="limit-grid">
-      <div v-for="v in limits" :key="v.name">
-        <div class="between">
-          <span>{{ v.name }}</span>
-          <span class="cap">
-            <b :class="{ bad: v.amount >= v.ceiling }">{{ v.amount ?? '—' }}</b>
-            / {{ v.ceiling }} 条
-          </span>
-        </div>
-        <el-progress
-          v-if="usage && v.ceiling"
-          :stroke-width="6"
-          :percentage="Math.min(100, (v.amount / v.ceiling) * 100)"
-          :show-text="false"
-          :color="
-            v.amount >= v.ceiling
-              ? 'var(--danger)'
-              : v.amount >= 0.85 * v.ceiling
-                ? 'var(--amber)'
-                : 'var(--meter-start)'
-          "
-        />
-      </div>
-    </div>
-    <small>按北京时间 0 点重置日限额。发送中、成功和待核实的消息均占用额度。</small>
+    <small>按北京时间统计发送中、已发送和回执待核实的消息。</small>
     <button
       v-if="usage?.unknown"
       class="unknown"
@@ -152,25 +124,12 @@ const limits = computed(() => [
 .totals button + button {
   border-left: 1px solid var(--stroke);
 }
-.limit {
+.activity {
   margin-top: 2px;
 }
-.limit-grid {
-  display: grid;
-  gap: 17px;
-}
-.limit-grid .between {
-  font-size: 13px;
-  color: var(--body);
-  margin-bottom: 8px;
-}
-.cap,
 small {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.cap b:not(.bad) {
-  color: var(--ink);
 }
 .unknown {
   color: var(--amber);

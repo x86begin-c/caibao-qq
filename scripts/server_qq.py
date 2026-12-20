@@ -17,8 +17,9 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.6"
-SUPPORTED = ("1.8.4", "1.8.5", VERSION)
+VERSION = "1.8.7"
+PREVIOUS = "1.8.6"
+SUPPORTED = ("1.8.4", "1.8.5", PREVIOUS, VERSION)
 UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
 UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
 MIB = 1024**2
@@ -137,7 +138,7 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.6.sqlite3'
+out = d / 'before-qq-1.8.7.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
@@ -151,6 +152,19 @@ else:
     with sqlite3.connect(out.as_uri()+'?mode=ro', uri=True) as old:
         assert old.execute("PRAGMA integrity_check").fetchall() == [('ok',)]
         assert not old.execute("PRAGMA foreign_key_check").fetchall()
+"""
+
+
+ONLINE = """
+import hashlib, json, sqlite3
+from pathlib import Path
+from app.compat import local_database
+p = local_database(Path('/app/data'))
+with sqlite3.connect(p.as_uri()+'?mode=ro', uri=True) as db:
+    rows = db.execute('''SELECT a.id, a.qq FROM accounts a JOIN napcat_bindings b
+                         ON a.id=b.account WHERE a.online AND a.enabled AND b.configured
+                         ORDER BY a.id''').fetchall()
+print(hashlib.sha256(json.dumps(rows).encode()).hexdigest() if rows else '-')
 """
 
 
@@ -404,7 +418,7 @@ def prepare(context):
                     continue
                 need(
                     re.fullmatch(
-                        r"(app/[\w.]+\.py|web/dist/[\w./-]+|scripts/linux-qq/(Dockerfile|start\.sh)|bridge/(package(-lock)?\.json|worker\.cjs))",
+                        r"(app/[\w.]+\.py|web/dist/[\w./-]+|scripts/linux-qq/(Dockerfile|start\.sh)|bridge/(package(-lock)?\.json|(worker|protocol|windows-login)\.cjs))",
                         name,
                     )
                     and ".." not in name,
@@ -420,6 +434,8 @@ def prepare(context):
             *src.glob("web/dist/**/*"),
             *src.glob("scripts/linux-qq/*"),
             src / "bridge/worker.cjs",
+            src / "bridge/protocol.cjs",
+            src / "bridge/windows-login.cjs",
             src / "bridge/package.json",
             src / "bridge/package-lock.json",
         ]:
@@ -577,13 +593,14 @@ def verify_base(config, live, project):
 
 
 class Install:
-    def __init__(self, project, *, restoring=False):
+    def __init__(self, project, *, restoring=False, version=VERSION):
         need(
             re.fullmatch(r"caibao(?:[-_][a-z0-9_-]+)?", project),
             "请指定以 caibao 命名的 Compose 项目",
         )
         self.project = project
-        self.home = ROOT / project / VERSION
+        need(version in (PREVIOUS, VERSION), "不支持的托管版本")
+        self.home = ROOT / project / version
         self.state_file = self.home / "state.json"
         self.patch_file = self.home / OVERLAY
         self.console = project + "-console-1"
@@ -672,7 +689,7 @@ class Install:
             "python",
             "-c",
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
-            error="此升级工具仅适用于财宝 1.8.4 至 1.8.6 的原版 Compose 部署",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.7 的原版 Compose 部署",
         )
         uid = run(
             "exec",
@@ -945,8 +962,143 @@ class Install:
             tls = inspect("container", self.https)
             self.wait(self.https, tls["Config"]["Image"])
 
+    def previous(self):
+        old = Install(self.project, restoring=True, version=PREVIOUS)
+        need(old.state.get("phase") == "active", "原托管后台状态不完整")
+        old.check_files()
+        if self.state.get("previous"):
+            need(
+                fingerprint(old.state_file) == self.state["previous"]
+                and inspect("image", old.state["app"])["Id"] == self.state["previous_id"],
+                "前一版本状态或回滚镜像已改变",
+            )
+        return old
+
+    def online(self):
+        result = run("exec", self.console, "python", "-c", ONLINE, error="在线账号核对失败")
+        need(result == "-" or re.fullmatch("[0-9a-f]{64}", result), "在线账号检查返回异常")
+        return result
+
+    def ensure_managed(self):
+        """Check the running managed deployment without starting or re-pairing QQ."""
+        self.check_files()
+        self.check_console()
+        config = self.config(original=False)
+        ids = {}
+        for service, name, image in (
+            ("console", self.console, self.state["app"]),
+            ("qq1", self.qq, self.state["qq"]),
+        ):
+            live = inspect("container", name)
+            spec = config["services"][service]
+            need(
+                label(live, "project") == self.project
+                and label(live, "service") == service
+                and live["State"].get("Health", {}).get("Status") == "healthy"
+                and live["Config"]["Image"] == image == spec["image"]
+                and live["Image"] == inspect("image", image)["Id"]
+                and not live["HostConfig"]["Privileged"],
+                "托管服务或镜像与部署记录不一致",
+            )
+            mounts = {
+                v["target"]: (config["volumes"][v["source"]]["name"], not v.get("read_only"))
+                for v in spec["volumes"]
+                if v["type"] == "volume"
+            }
+            actual = {m["Destination"]: (m.get("Name"), m["RW"]) for m in live["Mounts"]}
+            networks = {config["networks"][key]["name"] for key in spec["networks"]}
+            need(
+                mounts == actual and networks == set(live["NetworkSettings"]["Networks"]),
+                "托管服务网络或卷与部署记录不一致",
+            )
+            if service == "qq1":
+                need(not live["HostConfig"]["PortBindings"], "QQ 服务端口意外对外开放")
+                ids["qq"] = [live["Id"], live["RestartCount"]]
+        if self.state["tls"]:
+            tls = inspect("container", self.https)
+            need(
+                label(tls, "project") == self.project and label(tls, "service") == "https",
+                "原 HTTPS 入口不匹配",
+            )
+            ids["https"] = [tls["Id"], tls["RestartCount"]]
+        return ids
+
+    def restore_console(self):
+        old = self.previous()
+        current = inspect("container", self.console, optional=True)
+        if current:
+            need(
+                label(current, "project") == self.project
+                and label(current, "service") == "console"
+                and current["Config"]["Image"] in (self.state["app"], old.state["app"]),
+                "财宝已经另外更新，停止回滚",
+            )
+        self.update(phase="restoring")
+        old.up("console")
+        old.check_console(reload=True)
+        self.update(phase="rolled-back")
+        note(f"已回退至财宝 {PREVIOUS} · 保留 QQ 容器、HTTPS 及全部数据卷")
+
+    def upgrade_console(self, old, ids):
+        """Reuse the verified QQ service and the previous immutable rollback overlay."""
+        old_config = old.config(original=False)
+        previous_id = inspect("container", self.console)["Image"]
+        with tempfile.TemporaryDirectory() as d:
+            context = Path(d)
+            prepare(context)
+            guard(self.before, 1024)
+            note("本机构建财宝后台 · 沿用已配对的 QQ 服务")
+            app = build(context, old.state["app"], "caibao-console")
+            index = fingerprint(context / "web/dist/index.html")
+        self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        patch = json.loads(old.patch_file.read_text())
+        patch["services"]["console"]["image"] = app
+        atomic(self.patch_file, patch)
+        self.state = dict(old.state)
+        self.update(
+            phase="staged",
+            previous=fingerprint(old.state_file),
+            previous_id=previous_id,
+            overlay=fingerprint(self.patch_file),
+            app=app,
+            index=index,
+        )
+        old_config["services"]["console"]["image"] = app
+        need(self.config(original=False) == old_config, "合并配置除后台镜像外发生变化，已停止")
+        self.check_files()
+        need(self.previous().ensure_managed() == ids, "原托管服务发生变化，已停止")
+        guard(self.before, 960)
+        note("备份并验证 SQLite · 核对原登录连接")
+        run("exec", self.console, "python", "-c", BACKUP, timeout=150, error="财宝数据库备份失败")
+        online = self.online()
+        guard(self.before, 960)
+        self.update(phase="switching")
+        try:
+            self.up("console")
+            self.check_console(reload=True)
+            if online != "-":
+                note("等待原 QQ 在线身份重新核验")
+                for _ in range(25):
+                    guard(self.before)
+                    if self.online() == online:
+                        break
+                    time.sleep(2)
+                else:
+                    raise Stop("原 QQ 账号未重新连接")
+            need(self.ensure_managed() == ids, "QQ 或 HTTPS 容器发生变化")
+            guard(self.before)
+            self.update(phase="active")
+        except (Exception, KeyboardInterrupt):
+            note("升级核验失败，回退财宝后台")
+            self.restore_console()
+            raise
+        note(f"财宝 {VERSION} 后台升级成功 · 已保留 QQ 服务和数据卷")
+
     def rollback(self):
         self.check_files()
+        if self.state.get("previous"):
+            self.restore_console()
+            return
         need(
             inspect("image", self.state["base"])["Id"] == self.state["base_id"],
             "原镜像已变更，无法安全回滚",
@@ -1035,10 +1187,29 @@ class Install:
             self.check_files()
             self.check_console()
             self.wait(self.qq, self.state["qq"])
+            if self.state.get("previous"):
+                self.previous()
+                self.ensure_managed()
             guard(self.before)
             if clean:
                 cleanup(self.project)
             note("当前版本已部署，保留现有 QQ 连接")
+            return
+        previous_file = ROOT / self.project / PREVIOUS / "state.json"
+        if (
+            previous_file.is_file()
+            and json.loads(previous_file.read_text()).get("phase") == "active"
+        ):
+            old = self.previous()
+            ids = old.ensure_managed()
+            machine()
+            guard(self.before)
+            if action == "check":
+                note(f"财宝 {PREVIOUS} 已托管 QQ · 仅更新后台，原版回滚路径已核验")
+                return
+            if clean:
+                cleanup(self.project)
+            self.upgrade_console(old, ids)
             return
         config = self.discover()
         if clean:

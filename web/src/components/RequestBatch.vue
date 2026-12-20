@@ -14,7 +14,8 @@ import {
   FileText,
 } from 'lucide-vue-next'
 import SubmitRequests from './SubmitRequests.vue'
-import { api, base, fileText, ok, state, selected, warn, type Row } from '../state'
+import QQProfileLink from './QQProfileLink.vue'
+import { api, base, copy, fileText, ok, state, selected, warn, type Row } from '../state'
 const router = useRouter()
 const nativeGroups = computed(() => !friends.value && selected.value?.group_applications === 'napcat')
 const direct = computed(() => selected.value?.protocol === 'icalingua' || nativeGroups.value)
@@ -27,7 +28,7 @@ function openSubmit() {
       name: r.name,
       body: r.verification,
       qq: friends.value ? r.number : '',
-      group: group.value || r.number,
+      group: friends.value ? group.value : r.number,
       kind: friends.value ? 'add_friend' : 'join_group',
     }))
   if (entries.length && aid === state.aid) {
@@ -47,6 +48,7 @@ const step = ref(0),
   result = ref<Row>(),
   fileName = ref(''),
   skippedOnly = ref(false)
+const byNumber = computed(() => friends.value && !group.value)
 const numbers = computed(() => raw.value.split(/[\s,，、;；]+/).filter(Boolean))
 const rows = computed<Row[]>(
   () => result.value?.items.filter((i: Row) => !skippedOnly.value || i.reason) || [],
@@ -58,11 +60,11 @@ const disabled = computed(
 )
 let session = 0,
   aid = 0
-function show(gid = '', chosen: string[] = []) {
+function show(gid = '', chosen: string[] = [], search = false) {
   session++
   aid = state.aid
   group.value = gid
-  friends.value = !!gid
+  friends.value = !!gid || search
   step.value = 0
   result.value = undefined
   raw.value = chosen.join('\n')
@@ -71,7 +73,10 @@ function show(gid = '', chosen: string[] = []) {
   skippedOnly.value = false
   visible.value = true
 }
-defineExpose({ show })
+function showNumbers() {
+  show('', [], true)
+}
+defineExpose({ show, showNumbers })
 async function read(e: Event) {
   const file = fileText(e)
   if (!file) return
@@ -119,6 +124,7 @@ async function check(preview: boolean, send = false) {
     const response = await api(base(aid) + '/requests/prepare', 'POST', {
       kind: friends.value ? 'add_friend' : 'join_group',
       group: group.value,
+      by_number: byNumber.value,
       numbers: targets,
       verification: verification.value,
       preview,
@@ -155,7 +161,15 @@ function visit() {
     v-model="visible"
     width="580px"
     class="application-modal"
-    :title="friends ? '批量添加群好友' : direct ? '批量申请加群' : '批量登记群号'"
+    :title="
+      byNumber
+        ? '按 QQ 号添加好友'
+        : friends
+          ? '批量添加群好友'
+          : direct
+            ? '批量申请加群'
+            : '批量登记群号'
+    "
     append-to-body
     destroy-on-close
     :show-close="!busy"
@@ -166,7 +180,7 @@ function visit() {
       <div class="steps" aria-label="批量申请进度">
         <div
           v-for="(name, i) in [
-            friends ? '选择成员' : '导入群号',
+            byNumber ? '输入 QQ 号' : friends ? '选择成员' : '导入群号',
             '核对名单',
             direct ? '提交申请' : '加入待办',
           ]"
@@ -181,7 +195,25 @@ function visit() {
         </div>
       </div>
       <template v-if="step === 0">
-        <div v-if="friends" class="chosen">
+        <div v-if="byNumber">
+          <div class="between">
+            <b>好友 QQ 号</b>
+            <small class="muted">{{ numbers.length }} / 100</small>
+          </div>
+          <el-input
+            type="textarea"
+            v-model="raw"
+            :rows="4"
+            resize="vertical"
+            :disabled="busy"
+            placeholder="输入一个或多个 QQ 号，用换行、空格或逗号分隔"
+            aria-label="好友 QQ 号"
+          />
+          <p class="hint" :class="{ danger: disabled && numbers.length }">
+            无需同群。每次最多核对 100 个号码，搜索不会发送申请。
+          </p>
+        </div>
+        <div v-else-if="friends" class="chosen">
           <UserRoundPlus :size="20" />
           <span>来自群 {{ group }}</span>
           <b>已选 {{ numbers.length }} 人</b>
@@ -241,7 +273,11 @@ function visit() {
           <div class="tokens">
             插入
             <button
-              v-for="token in friends ? ['{昵称}', '{QQ号}', '{群号}'] : ['{群号}']"
+              v-for="token in byNumber
+                ? ['{昵称}', '{QQ号}']
+                : friends
+                  ? ['{昵称}', '{QQ号}', '{群号}']
+                  : ['{群号}']"
               :key="token"
               :disabled="busy || verification.length + token.length > 100"
               @click="verification += token"
@@ -270,6 +306,15 @@ function visit() {
             <div class="flex">
               <b class="clamp">{{ r.name || (friends ? 'QQ ' + r.number : '群 ' + r.number) }}</b>
               <small v-if="r.name" class="muted">{{ r.number }}</small>
+              <el-button
+                v-if="friends && !direct && !r.reason"
+                link
+                type="primary"
+                @click="copy(r.number)"
+              >
+                复制 QQ 号
+              </el-button>
+              <QQProfileLink v-if="friends && !direct && !r.reason" :qq="r.number" />
               <p v-if="r.verification && !r.reason" class="break">{{ r.verification }}</p>
             </div>
             <span :class="r.reason ? 'warn' : 'good'">
@@ -302,9 +347,14 @@ function visit() {
         <div>
           <b v-if="!friends">当前连接仅支持登记群号</b>
           <p v-if="!friends">请用财宝的「扫码登录个人 QQ」完成配对。已有名单可在申请中心勾选后提交。</p>
-          <b v-if="friends">需在 QQ 客户端提交</b>
+          <b v-if="friends">NapCat · 在 QQ 客户端提交</b>
           <p v-if="friends">
-            请在来源群的成员名片提交好友申请。收到好友通知或同步名单后，财宝会自动核验结果。
+            {{
+              byNumber
+                ? '在手机 QQ 名片点“加好友”。若未唤起 QQ，请复制号码搜索。'
+                : '在来源群的成员名片点“加好友”。'
+            }}
+            请核对手机登录的是当前账号。想在财宝批量添加好友，请选择 Icalingua++ 登录。
           </p>
         </div>
       </div>
@@ -325,7 +375,7 @@ function visit() {
           :disabled="disabled"
           @click="check(true)"
         >
-          预检名单
+          {{ byNumber ? '搜索并核对' : '预检名单' }}
         </el-button>
         <el-button
           v-else-if="step === 1"

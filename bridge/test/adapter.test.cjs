@@ -47,6 +47,7 @@ test('pinned public SDK constructs an offline client and reports the expected AB
       'addFriend',
       'addGroup',
       'getGroupMemberInfo',
+      'getStrangerInfo',
       'getGroupMemberList',
       'getLoginInfo',
       'getVersionInfo',
@@ -280,4 +281,38 @@ test('QR diagnostic only opens the fixed TCP endpoint and writes no network data
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
+})
+
+test('direct friend lookup projects a matching profile and uses an explicit number source', async () => {
+  const calls = []
+  const bot = {
+    uin,
+    isOnline: () => true,
+    getStrangerInfo(id, fresh) {
+      assert.equal(fresh, true)
+      return ok({ user_id: id, nickname: '测试昵称', private: 'unused' })
+    },
+    addFriend(...args) {
+      calls.push(args)
+      return ok()
+    },
+  }
+  const params = { user_id: uid, comment: '你好' }
+  const info = await dispatch(bot, 'get_stranger_info', params)
+  assert.deepEqual(info, ok({ user_id: uid, nickname: '测试昵称' }))
+  bot.getStrangerInfo = () => ok({ user_id: uid + 1, nickname: '其他用户' })
+  assert.equal((await dispatch(bot, 'get_stranger_info', params)).retcode, 404)
+  for (const extra of [
+    {},
+    { group_id: 0 },
+    { by_number: 'yes' },
+    { by_number: true, group_id: gid },
+    { by_number: true, user_id: uin },
+  ]) {
+    assert.equal((await dispatch(bot, 'add_friend', { ...params, ...extra })).retcode, 400)
+  }
+  assert.equal((await dispatch(bot, 'add_group', { ...params, by_number: true })).retcode, 400)
+  assert.deepEqual(calls, [])
+  assert.deepEqual(await dispatch(bot, 'add_friend', { ...params, by_number: true }), ok())
+  assert.deepEqual(calls, [[0, uid, '你好']])
 })

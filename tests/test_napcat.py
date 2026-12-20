@@ -197,7 +197,7 @@ def test_qr_lifecycle_admin_can_pair_without_entering_qq_or_onebot_token(admin, 
     with DB() as db:
         a = db.get(Account, aid)
         assert reveal(a.token) == entry["token"] and a.token != entry["token"]
-        assert not a.online and a.policy["per_minute"] == 8
+        assert not a.online and "per_minute" not in a.policy and "per_day" not in a.policy
         stored = db.get(NapCatAccess, SOURCE).secret
         assert TOKEN not in stored and reveal(stored) == digest(TOKEN + ".napcat")
         assert db.get(NapCatBinding, aid).configured

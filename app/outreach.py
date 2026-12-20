@@ -24,6 +24,10 @@ def check_group(db, aid, group):
 
 def check_member(db, aid, group, qq):
     check_group(db, aid, group)
+    return check_friend(db, aid, qq)
+
+
+def check_friend(db, aid, qq):
     c = contact(db, aid, "user", qq)
     require(not c or c.consent not in ("blocked", "unsubscribed"), "对方拒绝联系或已退订", 403)
     require(not c or not c.listed, "已经是好友，请直接查看好友记录", 409)
@@ -80,7 +84,9 @@ async def submitted(tid: int, u=Depends(staff)):
             409,
         )
         if t.kind == "add_friend":
-            check_member(db, t.account, t.group, t.qq)
+            if t.group:
+                check_group(db, t.account, t.group)
+            check_friend(db, t.account, t.qq)
         else:
             g = contact(db, t.account, "group", t.group)
             require(

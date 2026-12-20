@@ -85,20 +85,18 @@ async function send() {
         <div v-for="r in rows" :key="r.id">
           <div class="between">
             <b class="clamp">{{ label(r) }}</b>
-            <small class="muted">来自群 {{ r.group }}</small>
+            <small class="muted">{{ r.group ? '来自群 ' + r.group : '按 QQ 号添加' }}</small>
           </div>
           <p class="break">{{ r.body || '未填写验证消息' }}</p>
         </div>
       </div>
       <div class="terms">
         <ShieldCheck :size="17" />
-        <span>
-          逐条提交，每分钟最多 {{ selected?.policy?.per_minute }} 条，每日最多
-          {{ selected?.policy?.per_day }}
-          条。遇到拒绝、限额或回执不明将停止后续提交。发出后无法从财宝撤回。
-        </span>
+        <span>逐条提交，遇到拒绝、断线或回执不明会停止。发出后无法从财宝撤回。</span>
       </div>
-      <el-checkbox v-model="accepted" class="consent">已核对名单，所选群友同意接收好友申请</el-checkbox>
+      <el-checkbox v-model="accepted" class="consent">
+        已核对名单，所选联系人同意接收好友申请
+      </el-checkbox>
       <p v-if="!selected?.online" class="note amber">账号离线，请先在账号管理中重新连接。</p>
     </div>
     <template #footer>

@@ -86,6 +86,9 @@ function manual() {
     @close="close"
   >
     <div class="scan-flow">
+      <p v-if="phase !== 'connected'" class="sub">
+        NapCat 登录支持搜号与查找群友。要在财宝批量添加好友，请选择 Icalingua++ 登录。
+      </p>
       <div v-if="instances.length > 1 && phase !== 'connected'" class="source">
         <label for="napcat-source">{{ active?.server ? '登录位置' : '登录实例' }}</label>
         <el-select
@@ -120,7 +123,7 @@ function manual() {
         </div>
         <p>管理员只需在服务器上启用一次 QQ 服务。之后打开这里，用手机 QQ 扫码并确认登录即可。</p>
         <a
-          href="https://github.com/x86begin-c/caibao-qq/blob/v1.8.6/docs/server-qq.md#现有财宝一键升级"
+          href="https://github.com/x86begin-c/caibao-qq/blob/v1.8.7/docs/server-qq.md#现有财宝一键升级"
           target="_blank"
           rel="noopener noreferrer"
           referrerpolicy="no-referrer"

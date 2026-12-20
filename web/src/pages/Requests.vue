@@ -39,6 +39,7 @@ import {
   type Row,
 } from '../state'
 import GroupFriends from '../components/GroupFriends.vue'
+import QQProfileLink from '../components/QQProfileLink.vue'
 import RequestBatch from '../components/RequestBatch.vue'
 import RequestRules from '../components/RequestRules.vue'
 import BatchProgress from '../components/BatchProgress.vue'
@@ -270,7 +271,9 @@ function itemLabel(t: Row) {
       ? '好友申请'
       : t.kind === 'join_group'
         ? '申请加群'
-        : '群好友'
+        : t.group
+          ? '群好友'
+          : '按号添加'
 }
 function label(t: Row) {
   if (t.status === 'pending')
@@ -493,10 +496,13 @@ function viewRules() {
         <b v-if="nativeGroups">
           {{ selected?.protocol === 'icalingua' ? 'Icalingua++' : '个人 QQ' }} · 批量申请入群
         </b>
-        <b v-else-if="direct">Icalingua++ · {{ friends ? '添加群友' : '申请入群' }}</b>
-        <b v-else>{{ friends ? '在 QQ 群成员名片中添加好友' : '仅连接了 OneBot，当前可登记群号' }}</b>
+        <b v-else-if="direct">Icalingua++ · {{ friends ? '批量添加好友' : '申请入群' }}</b>
+        <b v-else>{{ friends ? 'NapCat · 按 QQ 号或群成员查找' : '仅连接了 OneBot，当前可登记群号' }}</b>
         <p v-if="nativeGroups">
           勾选群号并确认后，财宝会在后台逐条提交。收到入群通知或同步群名单后自动核验。
+        </p>
+        <p v-else-if="friends && !direct">
+          搜号无需同群。用 NapCat 时在 QQ 客户端发送申请。想在财宝批量添加好友，请选择 Icalingua++ 登录。
         </p>
         <p v-else-if="!direct && !friends">
           用财宝扫码配对个人 QQ 后，可勾选已有群号并直接提交。无需重新录入。
@@ -509,6 +515,9 @@ function viewRules() {
         </p>
       </div>
       <div class="actions" v-if="canWrite">
+        <el-button v-if="friends" :icon="UserRoundPlus" type="primary" @click="batch?.showNumbers()">
+          按 QQ 号搜索
+        </el-button>
         <el-button
           v-if="!direct && !friends && isAdmin"
           type="primary"
@@ -711,6 +720,7 @@ function viewRules() {
           </div>
           <div class="inline muted byline">
             <span v-if="t.name">QQ {{ t.qq }}</span>
+            <span v-if="t.kind === 'add_friend' && !t.group">按 QQ 号添加</span>
             <span v-if="t.group && (t.qq || t.group_name)">
               {{ t.group_name || '群' }} {{ t.group }}
             </span>
@@ -829,7 +839,7 @@ function viewRules() {
       <div class="between">
         <div class="flex">
           <b class="clamp">{{ title(focus) }}</b>
-          <p v-if="focus.qq">来自群 {{ focus.group }}</p>
+          <p v-if="focus.qq">{{ focus.group ? '来自群 ' + focus.group : '按 QQ 号添加' }}</p>
         </div>
         <el-button :icon="Copy" @click="copy(focus.qq || focus.group)">
           复制{{ focus.qq ? ' QQ 号' : '群号' }}
@@ -843,10 +853,16 @@ function viewRules() {
         <p class="break">{{ focus.body }}</p>
       </div>
       <div class="note">
+        <div v-if="focus.qq">
+          <QQProfileLink :qq="focus.qq" />
+          <p>核对手机 QQ 登录账号，打开名片后手动发起申请。如果没有打开，可复制号码搜索。</p>
+        </div>
         当前协议不支持主动发送申请。请在 QQ
         {{
           focus.qq
-            ? '打开来源群，查找成员 ' + focus.qq + ' 的名片，点“加好友”。'
+            ? focus.group
+              ? '打开来源群，查找成员 ' + focus.qq + ' 的名片，点“加好友”。'
+              : '搜索 QQ 号 ' + focus.qq + '，核对昵称后点“加好友”。'
             : '搜索群号 ' + focus.group + '，点“申请加群”。'
         }}若对方不允许添加，请停止跟进。
       </div>

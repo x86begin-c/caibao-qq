@@ -71,6 +71,17 @@ async function dispatch(bot, action, p = {}) {
   if (!bot.isOnline()) return failure(104)
   let result
   switch (action) {
+    case 'get_stranger_info':
+      if (!valid(uid) || uid === bot.uin) return failure(400)
+      result = await bot.getStrangerInfo(uid, true)
+      if (!success(result)) return rejected(result)
+      if (
+        result.data?.user_id !== uid ||
+        typeof result.data.nickname !== 'string' ||
+        !result.data.nickname.trim()
+      )
+        return failure(404)
+      return good({ user_id: uid, nickname: text(result.data.nickname, 100) })
     case 'get_friend_list':
     case 'get_group_list': {
       const friends = action === 'get_friend_list'
@@ -95,12 +106,14 @@ async function dispatch(bot, action, p = {}) {
       break
     case 'add_friend':
     case 'add_group':
-      if (!valid(gid) || typeof p.comment !== 'string' || Buffer.byteLength(p.comment) > 255)
-        return failure(400)
+      if (typeof p.comment !== 'string' || Buffer.byteLength(p.comment) > 255) return failure(400)
+      if (p.by_number === true) {
+        if (action !== 'add_friend' || gid !== undefined) return failure(400)
+      } else if (!valid(gid) || p.by_number !== undefined) return failure(400)
       if (action === 'add_friend') {
         if (!valid(uid) || uid === bot.uin) return failure(400)
         if (bot.fl?.has(uid)) return failure(409)
-        result = await bot.addFriend(gid, uid, p.comment)
+        result = await bot.addFriend(p.by_number ? 0 : gid, uid, p.comment)
       } else {
         if (bot.gl?.has(gid)) return failure(409)
         result = await bot.addGroup(gid, p.comment)

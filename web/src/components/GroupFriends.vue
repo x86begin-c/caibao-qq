@@ -25,6 +25,7 @@ import {
   type Row,
 } from '../state'
 import RequestBatch from './RequestBatch.vue'
+import QQProfileLink from './QQProfileLink.vue'
 const batch = ref<InstanceType<typeof RequestBatch>>()
 const chosen = ref<string[]>([])
 const syncing = ref(false),
@@ -217,6 +218,13 @@ defineExpose({ show })
     destroy-on-close
   >
     <div class="stack">
+      <div class="pick-mode">
+        <div class="flex">
+          <b>知道对方的 QQ 号？</b>
+          <p>无需同群。想在财宝批量添加好友，请选择 Icalingua++ 登录。</p>
+        </div>
+        <el-button :icon="Search" @click="batch?.showNumbers()">按 QQ 号搜索</el-button>
+      </div>
       <div class="row member-selector">
         <el-select
           v-model="gid"
@@ -455,9 +463,11 @@ defineExpose({ show })
         />
       </div>
       <div class="note">
-        OneBot 11 不支持主动加好友。请在 QQ
-        群内打开成员资料，点「加好友」提交申请。若对方禁止添加，请停止操作。此处仅登记进度，好友关系由 QQ
-        确认。
+        <QQProfileLink :qq="String(person.user_id)" />
+        <p>
+          请核对手机 QQ 登录账号，打开名片点「加好友」。若未能唤起
+          QQ，请在群内搜索该号码。此处只登记进度，收到好友通知或同步名单后核验。
+        </p>
       </div>
     </div>
     <template #footer>

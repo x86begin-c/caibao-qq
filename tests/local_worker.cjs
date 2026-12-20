@@ -84,10 +84,11 @@ const bot = Object.assign(new EventEmitter(), {
   reloadGroupList: () => ok(),
   getGroupList: () => ok(groups),
   getFriendList: () => ok(friends),
+  getStrangerInfo: (uid) => ok({ user_id: uid, nickname: '按号测试 ' + uid, area: 'private' }),
   getGroupMemberList: () => ok(new Map(members.map((m) => [m.user_id, m]))),
   getGroupMemberInfo: (group, uid) => ok(members.find((m) => m.user_id === uid && m.group_id === group)),
   addFriend(group, uid, comment) {
-    if (group !== gid || !members.find((m) => m.user_id === uid))
+    if (group !== 0 && (group !== gid || !members.find((m) => m.user_id === uid)))
       return { retcode: 102, status: 'failed', error: { code: 3 } }
     if (mode === 'notice') {
       friends.set(uid, { user_id: uid, nickname: '测试好友' })

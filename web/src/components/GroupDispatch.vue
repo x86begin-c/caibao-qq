@@ -10,7 +10,6 @@ type Entry = {
   state: string
   body: string
   reason: string
-  resume?: number
   option?: number
   question?: string
 }
@@ -57,7 +56,6 @@ function nextAnswer() {
   field?.focus()
   field?.scrollIntoView({ block: 'center', behavior: 'instant' })
 }
-const queued = computed(() => entries.value.find((t) => t.resume))
 const invalid = computed(() =>
   chosen.value.some((t) =>
     needsAnswer(t) ? !answers[t.id]?.trim() || tooLong(answers[t.id]) : tooLong(t.body),
@@ -241,10 +239,6 @@ defineExpose({ open })
         <span>还有 {{ pendingAnswers.length }} 个入群答案待填或修改</span>
         <b>去填写</b>
       </button>
-      <p v-if="queued?.resume" class="caption" role="status">
-        已达每分钟限额，将在
-        {{ new Date(queued.resume * 1000).toLocaleTimeString('zh-CN', { hour12: false }) }} 继续提交。
-      </p>
       <div v-if="entries.length" class="targets">
         <section class="target" v-for="t in entries" :key="t.id">
           <div class="target-title">
@@ -312,8 +306,7 @@ defineExpose({ open })
         此连接无法预读入群问题。请核对群号和验证消息，QQ 拒绝时会停止。
       </p>
       <p v-if="phase === 'ready' && ready.length" class="caption">
-        仅提交勾选的群，每分钟最多 {{ selected?.policy?.per_minute }} 条，每日最多
-        {{ selected?.policy?.per_day }} 条。超出分钟额度会排队。拒绝、日限额或回执不明会停止后续申请。
+        仅逐条提交勾选的群。遇到拒绝、断线或回执不明时会停止后续申请。
       </p>
       <p v-else-if="live" class="caption">
         {{

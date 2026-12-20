@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -118,10 +119,16 @@ class FriendRule(Form):
 class Policy(FriendRule):
     welcome: Body = ""
     first_reply: Body = ""
-    per_minute: int = Field(default=8, ge=1, le=60)
-    per_day: int = Field(default=150, ge=1, le=2000)
     dedup_seconds: int = Field(default=300, ge=30, le=86400)
     pause_after: int = Field(default=3, ge=1, le=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_limits(cls, value):
+        # Accept existing 1.8.x policies without rewriting the database on startup.
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if k not in ("per_minute", "per_day")}
+        return value
 
 
 class AccountIn(Form):
@@ -243,6 +250,7 @@ class GroupFriendIn(Form):
 class ApplicationBatch(Form):
     kind: Literal["add_friend", "join_group"]
     group: QQ | Literal[""] = ""
+    by_number: StrictBool = False
     numbers: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
         min_length=1, max_length=100
     )
@@ -251,6 +259,10 @@ class ApplicationBatch(Form):
 
     @model_validator(mode="after")
     def source_group(self):
+        if self.by_number:
+            if self.kind != "add_friend" or self.group or "{群号}" in self.verification:
+                raise ValueError("按 QQ 号添加好友不使用来源群或群号变量")
+            return self
         if (self.kind == "add_friend") != bool(self.group):
             raise ValueError("添加群好友须指定来源群，申请加群无需来源群")
         return self

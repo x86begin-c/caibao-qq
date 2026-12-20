@@ -150,8 +150,6 @@ function show(a?: Row) {
         friend_keywords: '',
         first_reply: '',
         welcome: '',
-        per_minute: 8,
-        per_day: 150,
         dedup_seconds: 300,
         pause_after: 3,
       },
@@ -214,7 +212,7 @@ function openLogin() {
 }
 </script>
 <template>
-  <Heading note="接入个人 QQ，独立管理每个账号的好友规则和发送限额。">
+  <Heading note="接入个人 QQ，独立管理每个账号的登录方式和好友规则。">
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
     <el-button v-if="isAdmin" :icon="QrCode" type="default" @click="ica?.open()">
       Icalingua++ 登录
@@ -229,6 +227,16 @@ function openLogin() {
     </el-button>
   </Heading>
   <div class="stack">
+    <section v-if="isAdmin" class="login-methods" aria-label="两种登录方式">
+      <div>
+        <b>NapCat · 扫码登录个人 QQ</b>
+        <p>服务器自动启动 QQ。支持按 QQ 号查找和搜索群友，发送好友申请需在 QQ 中确认。</p>
+      </div>
+      <div>
+        <b>Icalingua++ · 批量添加好友</b>
+        <p>想在财宝批量添加好友，请选择 Icalingua++ 登录。无需同群，核对名单后逐条提交。</p>
+      </div>
+    </section>
     <ConnectionGuide v-if="!state.accounts.length" @create="scan?.open()" />
     <template v-else>
       <div v-if="state.accounts.length > 1" class="account-tools between">
@@ -501,14 +509,8 @@ function openLogin() {
             只向已授权客户发送。退订、敏感问题、待人工处理和已匹配工作流的消息优先。
           </div>
         </el-tab-pane>
-        <el-tab-pane label="安全限额" name="safe">
+        <el-tab-pane label="重复与失败保护" name="safe">
           <div class="form-grid">
-            <el-form-item label="每分钟发送上限">
-              <el-input-number v-model="form.policy.per_minute" :min="1" :max="60" />
-            </el-form-item>
-            <el-form-item label="每日发送上限">
-              <el-input-number v-model="form.policy.per_day" :min="1" :max="2000" />
-            </el-form-item>
             <el-form-item label="相同内容拦截时长（秒）">
               <el-input-number v-model="form.policy.dedup_seconds" :min="30" :max="86400" />
             </el-form-item>
@@ -516,9 +518,7 @@ function openLogin() {
               <el-input-number v-model="form.policy.pause_after" :min="1" :max="10" />
             </el-form-item>
           </div>
-          <div class="note">
-            人工发送、工作流、AI 回复和定时任务共用上限。结果不明的消息会计入限额，需人工核查。
-          </div>
+          <div class="note">同一对象的重复内容会被拦截。回执不明时请先在 QQ 核实，避免重复发送。</div>
         </el-tab-pane>
       </el-tabs>
     </el-form>
@@ -592,6 +592,27 @@ function openLogin() {
   </el-drawer>
 </template>
 <style scoped>
+.login-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+}
+.login-methods > div {
+  background: var(--surface, var(--pale));
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  padding: 15px 18px;
+}
+.login-methods b {
+  font-size: 14px;
+}
+.login-methods p {
+  margin: 5px 0 0;
+  color: var(--body);
+  line-height: 1.6;
+  font-size: 13px;
+}
+
 .account-card {
   position: relative;
   display: flex;

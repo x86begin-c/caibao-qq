@@ -5,13 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, StrictBool
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from . import icalingua, onebot
 from .auth import staff
 from .core import Problem, contact, error_text, hub, log, one, require
-from .db import DB, Account, IcalinguaBinding, RequestAttempt, Ticket, now, today
-from .outreach import check_member
+from .db import DB, Account, IcalinguaBinding, RequestAttempt, Ticket, now
+from .outreach import check_friend, check_group
 from .schemas import Form, Policy
 
 router = APIRouter(prefix="/api")
@@ -43,7 +43,10 @@ def eligible(db, aid, tid):
         "此记录已变更或已提交，请先刷新。",
         409,
     )
-    for value in (t.group, t.qq) if t.kind == "add_friend" else (t.group,):
+    numbers = [t.group] if t.kind == "join_group" or t.group else []
+    if t.kind == "add_friend":
+        numbers.append(t.qq)
+    for value in numbers:
         require(
             onebot.QQ.fullmatch(value) and 10000 <= int(value) <= 0xFFFFFFFF,
             "目标号码超出 Icalingua++ 支持范围。",
@@ -52,7 +55,9 @@ def eligible(db, aid, tid):
     require(len(t.body.encode()) <= 255, "验证消息超过 255 个 UTF-8 字节，请缩短后重新登记。", 422)
     if t.kind == "add_friend":
         require(t.qq != a.qq, "不能添加本人")
-        check_member(db, aid, t.group, t.qq)
+        if t.group:
+            check_group(db, aid, t.group)
+        check_friend(db, aid, t.qq)
     else:
         g = contact(db, aid, "group", t.group)
         require(
@@ -74,36 +79,9 @@ def eligible(db, aid, tid):
     return a, t, peer
 
 
-def capacity(db, a, policy):
-    attempts = select(func.count(RequestAttempt.ticket)).filter_by(account=a.id)
-    cutoff = now()
-    require(
-        db.scalar(attempts.where(RequestAttempt.created >= today())) < policy.per_day,
-        "已达到账号每日申请限额。",
-        429,
-    )
-    first = db.scalar(
-        select(RequestAttempt.created)
-        .filter_by(account=a.id)
-        .where(RequestAttempt.created > cutoff - 60)
-        .order_by(RequestAttempt.created.desc())
-        .offset(policy.per_minute - 1)
-        .limit(1)
-    )
-    return max(0, first + 60 - cutoff) if first is not None else 0
-
-
-def claim(db, a, t, actor, *, queue=False):
+def claim(db, a, t, actor):
     target = t.qq if t.kind == "add_friend" else t.group
     policy = Policy(**a.policy)
-    delay = capacity(db, a, policy)
-    if delay and queue:
-        return delay
-    require(
-        not delay,
-        "已达到账号每分钟申请限额。未提交项保留在待提交列表。",
-        429,
-    )
     duplicate = db.scalar(
         select(RequestAttempt.ticket)
         .filter_by(account=a.id, kind=t.kind, target=target)
@@ -112,7 +90,6 @@ def claim(db, a, t, actor, *, queue=False):
     require(duplicate is None, "近期已有相同申请，请先核实上一条结果。", 409)
     db.add(RequestAttempt(ticket=t.id, account=a.id, kind=t.kind, target=target, actor=actor))
     t.actor, t.subtype, t.result = actor, "sending", "已确认申请范围，正在等待 QQ 回执"
-    return 0
 
 
 def finish(aid, tid, state, reason, actor):
@@ -143,12 +120,20 @@ async def submit_one(aid, tid, actor):
         with DB() as db:
             _, t, peer = eligible(db, aid, tid)
         if t.kind == "add_friend":
-            await onebot.member_info(aid, t.group, t.qq)
+            if t.group:
+                await onebot.member_info(aid, t.group, t.qq)
+            else:
+                require(t.qq not in await onebot.friend_numbers(aid), "已是好友，请同步名单。", 409)
+                await onebot.stranger_name(aid, t.qq)
         with DB.begin() as db:
             a, t, current = eligible(db, aid, tid)
             require(current is peer, "连接已变更，请重新检查申请。", 409)
             claim(db, a, t, actor)
-        params = {"group_id": int(t.group), "comment": t.body}
+        params = {"comment": t.body}
+        if t.group:
+            params["group_id"] = int(t.group)
+        else:
+            params["by_number"] = True
         if t.kind == "add_friend":
             params["user_id"] = int(t.qq)
         try:
