@@ -1,0 +1,231 @@
+"""Confirmed friend applications over a dedicated, private Linux QQ slot."""
+
+import asyncio
+import contextlib
+import json
+import os
+import secrets
+import socket
+import stat
+import struct
+from dataclasses import dataclass
+from functools import partial
+
+from fastapi import HTTPException
+
+from . import hosted, napcat, onebot
+from .core import Problem, digest, hub, require
+from .db import now
+
+OFFLINE = "本实例的好友申请通道未连接，请在账号管理中核对登录状态。"
+CHANGED = "登录账号或申请内容已变更，请刷新后重新核对。"
+RECEIPT_DELAYS = (2, 5)
+NOTICES = {
+    "busy": "此账号正在处理另一条申请，请稍后再试。",
+    "offline": OFFLINE,
+    "unsupported": "当前 QQ 组件不支持直接添加好友，请更新服务器 QQ 组件。",
+    "invalid": "QQ 号或验证消息格式无效。",
+    "mismatch": "对方的 QQ 号与查询结果不一致，已停止。",
+    "closed": "对方不允许添加好友。",
+    "question": "对方要求回答验证问题，请在 QQ 中核对并作答。",
+    "rule": "对方设置了其他验证要求，请在 QQ 中核对。",
+    "lookup": "未能核实对方的好友验证要求，未发送。",
+    "profile": "QQ 未返回可核实的用户标识，请稍后重新查找。",
+    "changed": CHANGED,
+    "rejected": "QQ 拒绝了好友申请，请在 QQ 中核对。",
+}
+RECEIPTS = {
+    "ack_only": "QQ 已返回对应号码的回执，外发记录尚未核实。请稍后核对，勿重复提交。",
+    "outgoing": "QQ 发送端已查到本次申请。是否送达请以对方的“新朋友”为准。",
+    "missing": "QQ 发送端未查到这次外发记录。请先核实，财宝不会自动重发。",
+    "unavailable": "暂时未能读取 QQ 外发记录，请稍后再核对。财宝不会自动重发。",
+    "verification": "QQ 要求额外验证，请在本人 QQ 查看提示。财宝不会自动重发。",
+    "declined": "QQ 外发记录显示申请未通过，已停止后续提交。",
+}
+channels = {}
+servers = []
+
+
+class Unverified(Problem):
+    """Only client-side status labels, never raw QQ diagnostics."""
+
+
+def notice(frame):
+    reason = NOTICES.get(frame.get("state"), "未获得有效的好友验证要求，未发送。")
+    code = frame.get("code")
+    if type(code) is int and 0 < abs(code) < 2**31:
+        return f"{reason}（QQ 返回码 {code}）"
+    return reason
+
+
+class Channel:
+    """One private socket per managed instance. Never replay a write on reconnect."""
+
+    def __init__(self, writer):
+        self.writer = writer
+        self.pending = None
+
+    async def rpc(self, packet):
+        if self.pending or self.writer.is_closing():
+            raise Problem(OFFLINE)
+        self.pending = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(20):
+                self.writer.write(json.dumps(packet, ensure_ascii=False).encode() + b"\n")
+                await self.writer.drain()
+                reply = await self.pending
+                if not reply or reply.get("id") != packet["id"]:
+                    raise Problem(OFFLINE)
+                return reply
+        except (TimeoutError, OSError, Problem) as exc:
+            self.writer.close()
+            raise Problem(OFFLINE) from exc
+        finally:
+            self.pending = None
+
+
+async def accept(endpoint, reader, writer):
+    link = Channel(writer)
+    try:
+        peer = writer.get_extra_info("socket")
+        creds = peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        _, uid, _ = struct.unpack("3i", creds)
+        if uid != 10001 or endpoint in channels:
+            return
+        async with asyncio.timeout(5):
+            if await reader.readline() != b'{"friends":1}\n' or endpoint in channels:
+                return
+        channels[endpoint] = link
+        recovery = hub.spawn(napcat.restore_slot(endpoint, link))
+        hub.push("accounts")
+        while line := await reader.readline():
+            data = json.loads(line)
+            if not isinstance(data, dict) or not link.pending or link.pending.done():
+                break
+            link.pending.set_result(data)
+    except (ValueError, OSError, TimeoutError):
+        pass
+    finally:
+        if channels.get(endpoint) is link:
+            del channels[endpoint]
+            recovery.cancel()
+            hub.push("accounts")
+        if link.pending and not link.pending.done():
+            link.pending.set_result(None)
+        writer.close()
+
+
+async def start():
+    if hosted.desktop or os.getenv("CAIBAO_QQ_FRIENDS") != "1":
+        return
+    for slot, url in enumerate(hosted.endpoints(), 1):
+        path = hosted.ROOT / f"qq{slot}" / "friends.sock"
+        with contextlib.suppress(FileNotFoundError):
+            item = path.lstat()
+            if not stat.S_ISSOCK(item.st_mode) or item.st_uid != os.geteuid():
+                raise RuntimeError("好友申请通道路径异常")
+            path.unlink()
+        server = await asyncio.start_unix_server(partial(accept, digest(url)), path, limit=4096)
+        os.chown(path, -1, 10001)
+        os.chmod(path, 0o600 if os.geteuid() == 10001 else 0o660)
+        servers.append((server, path))
+
+
+async def shutdown():
+    for server, path in servers:
+        server.close()
+        await server.wait_closed()
+        with contextlib.suppress(FileNotFoundError):
+            if stat.S_ISSOCK(path.lstat().st_mode):
+                path.unlink()
+    servers.clear()
+    for link in list(channels.values()):
+        link.writer.close()
+    channels.clear()
+
+
+def channel(binding):
+    if binding and binding.configured:
+        return channels.get(binding.endpoint)
+
+
+@dataclass(frozen=True)
+class Check:
+    link: Channel
+    operation: str
+    qq: str
+    target: str
+    rule: int
+
+    async def send(self, peer):
+        since = now()
+        try:
+            result = await self.link.rpc(
+                dict(
+                    action="apply",
+                    id=self.operation,
+                    qq=self.qq,
+                    target=self.target,
+                    confirmed=True,
+                )
+            )
+        except Problem as exc:
+            raise onebot.ReplyLost("未收到提交回执") from exc
+        if result.get("state") == "submitted":
+            return
+        if result.get("state") == "ack_only":
+            # QQ can update its outgoing list AFTER the matching addBuddy response.
+            # Poll the read-only action, never apply again, even across a disconnect.
+            try:
+                async with asyncio.timeout(16):
+                    for delay in RECEIPT_DELAYS:
+                        await asyncio.sleep(delay)
+                        if (
+                            peer.qq != self.qq
+                            or not peer.ready
+                            or onebot.links.get(peer.aid) is not peer
+                        ):
+                            break
+                        outcome = await receipt(self.link, peer, self.target, since)
+                        if outcome == "outgoing":
+                            return
+                        if outcome in ("declined", "verification"):
+                            result = {"state": outcome}
+                            break
+            except (TimeoutError, Problem, HTTPException):
+                pass
+        if result.get("state") in ("verification", "missing", "unavailable", "ack_only"):
+            raise Unverified(RECEIPTS[result["state"]])
+        if result.get("state") == "declined":
+            raise Problem(RECEIPTS["declined"])
+        if result.get("state") in {"rejected", "changed", "offline", "busy", "invalid"}:
+            raise Problem(notice(result))
+        raise onebot.ReplyLost("未收到提交回执")
+
+
+async def verify_login(peer):
+    login = await peer.rpc("get_login_info")
+    require(isinstance(login, dict) and str(login.get("user_id")) == peer.qq, CHANGED, 409)
+
+
+async def receipt(link, peer, target, since):
+    await verify_login(peer)
+    result = await link.rpc(
+        dict(action="receipt", id=secrets.token_hex(16), qq=peer.qq, target=target, since=since)
+    )
+    state = result.get("state")
+    if state not in RECEIPTS:
+        raise Problem(notice(result))
+    return state
+
+
+async def inspect(link, peer, ticket):
+    operation = secrets.token_hex(16)
+    result = await link.rpc(
+        dict(action="inspect", id=operation, qq=peer.qq, target=ticket.qq, comment=ticket.body)
+    )
+    rule = result.get("rule")
+    if result.get("state") != "ready" or type(rule) is not int or rule not in (0, 1):
+        raise Problem(notice(result))
+    await verify_login(peer)
+    return Check(link, operation, peer.qq, ticket.qq, rule)

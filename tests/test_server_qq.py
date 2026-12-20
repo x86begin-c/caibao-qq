@@ -57,10 +57,17 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.7.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.8.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)
+
+
+def test_native_profile_uses_existing_napcat_configuration():
+    launcher = (Path(server.__file__).parent / "linux-qq/start.sh").read_text("utf-8")
+    assert "export NAPCAT_QQ_DATA_DIR=/app/.config/QQ/caibao-client" in launcher
+    assert "export NAPCAT_WORKDIR=/app/napcat\n" in launcher
+    assert '[[ ! -L "$NAPCAT_QQ_DATA_DIR" ]]' in launcher
 
 
 def test_no_sensitive_docker_output(monkeypatch):
@@ -202,7 +209,8 @@ def deployment(tmp_path, monkeypatch):
                 "original_data" not in arg and "private-test-value" not in arg for arg in args
             )
             assert "DATA_DIR=/tmp/check" in args and "CAIBAO_KEY=" in args
-            assert args[-5:-2] == ("caibao-console:new", "-sB", "-c")
+            expected = "caibao-console:next" if phase["action"] == "cold" else "caibao-console:new"
+            assert args[-5:-2] == (expected, "-sB", "-c")
             code = args[-2]
             compile(code, "<check>", "exec")
             assert args[-1] == phase["uid"]
@@ -234,7 +242,11 @@ def deployment(tmp_path, monkeypatch):
         if args[0] == "exec":
             if "os.getuid()" in args[-1]:
                 return phase["uid"]
+            if args[-1] == server.CHANNEL_CHECK:
+                return "WAIT" if phase["action"] == "no-channel" else "CONNECTED"
             if args[-1] == server.ONLINE:
+                if phase["action"] == "cold":
+                    return "-"
                 if phase["action"] == "lost" and active[console]["Config"]["Image"].endswith(
                     ":next"
                 ):
@@ -281,7 +293,7 @@ def deployment(tmp_path, monkeypatch):
         if cmd[0] == "up":
             assert "--no-deps" in cmd and "--no-build" in cmd
             if cmd[-1] == "qq1":
-                active[qq] = item("qq1", "caibao-qq:new", [])
+                active[qq] = item("qq1", patch["services"]["qq1"]["image"], [])
                 active[qq]["Mounts"] = [
                     {"Name": "caibao_" + key, "Destination": target, "RW": key != server.PAIR}
                     for key, target in server.VOLUMES.items()
@@ -589,3 +601,43 @@ def test_pair_failure_reports_only_stage_and_type(monkeypatch):
         server.run("run", error="P03")
     assert "P03" in str(exc.value) and "第 23 行" in str(exc.value)
     assert "文件权限不足" in str(exc.value) and "sensitive" not in str(exc.value)
+
+
+@pytest.mark.parametrize("bad_channel", [False, True])
+def test_install_friend_channel_updates_qq_retains_pair_and_rolls_back(
+    deployment, monkeypatch, bad_channel
+):
+    old = server.Install("caibao", version=server.PREVIOUS)
+    old.execute("apply", False)
+    # A 1.8.7 overlay has neither the client channel nor its opt-in flag.
+    patch = json.loads(old.patch_file.read_text())
+    del patch["services"]["console"]["environment"]["CAIBAO_QQ_FRIENDS"]
+    server.atomic(old.patch_file, patch)
+    old.update(overlay=server.fingerprint(old.patch_file))
+    active = deployment["active"]
+    original = old.state_file.read_bytes()
+    mounts = active[old.qq]["Mounts"]
+    tls = active[old.https]
+    deployment["calls"].clear()
+    monkeypatch.setattr(server.time, "sleep", lambda _: None)
+    monkeypatch.setattr(server, "build", lambda ctx, src, app: app + ":next")
+    install = server.Install("caibao")
+    install.skip_backup = True
+    if bad_channel:
+        deployment["action"] = "no-channel"
+        with pytest.raises(server.Stop, match="P19"):
+            install.execute("apply", False)
+    else:
+        deployment["action"] = "cold"
+        install.execute("apply", False)
+        assert any(server.PROBE in args for args in deployment["calls"])
+        assert active[old.qq]["Config"]["Image"] == "caibao-qq:next"
+        assert active[old.qq]["Mounts"] == mounts
+        server.Install("caibao", restoring=True).execute("rollback", False)
+    assert not any(server.BACKUP in args for args in deployment["calls"])
+    assert any(server.CHECK_DATABASE in args for args in deployment["calls"])
+    assert old.state_file.read_bytes() == original
+    assert active[old.qq]["Mounts"] == mounts and active[old.https] is tls
+    for name, key in ((old.console, "app"), (old.qq, "qq")):
+        assert active[name]["Config"]["Image"] == old.state[key]
+    assert server.Install("caibao").state["phase"] == "rolled-back"

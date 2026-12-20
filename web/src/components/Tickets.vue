@@ -11,6 +11,7 @@ import {
   listen,
   ok,
   state,
+  directFriends,
   ticketTypes,
   choose,
   warn,
@@ -142,7 +143,8 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
         </el-select>
       </div>
       <div v-if="kind === 'add_friend'" class="note">
-        Icalingua++ 可在申请中心提交，NapCat 请在 QQ 群成员名片中提交。核验通过后记录会移入
+        请在申请中心核对名单。已接入好友申请的账号可直接提交，其他账号请在 QQ
+        中发送。核验通过后记录会移入
         <button class="text-link" @click="status = 'approved'">已处理</button>
         。
       </div>
@@ -175,7 +177,7 @@ async function advance(t: Row, action: 'submitted' | 'sync' | 'manual-consent') 
             (t.kind === 'join_group' ||
               (t.kind === 'add_friend' &&
                 t.status === 'pending' &&
-                state.accounts.some((a) => a.id === t.account && a.protocol === 'icalingua')) ||
+                state.accounts.some((a) => a.id === t.account && directFriends(a))) ||
               t.status === 'unknown') &&
             canWrite
           "

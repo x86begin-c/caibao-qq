@@ -62,6 +62,7 @@ class Scan:
     migration: tuple[int, str] | None = None
     bound: int | None = None
     timer: asyncio.TimerHandle | None = None
+    recovery_requested: bool = False
 
     @property
     def key(self):
@@ -133,6 +134,66 @@ def resolve(key):
                 return url, hosted.access(index + 1)
             return url, os.getenv("NAPCAT_WEBUI_TOKEN", "") if not index else ""
     raise Problem("登录实例已变更，请重新打开扫码登录。")
+
+
+def offline_owner(key):
+    with DB() as db:
+        rows = db.execute(
+            select(Account.id, Account.qq)
+            .join(NapCatBinding)
+            .filter(
+                NapCatBinding.endpoint == key,
+                NapCatBinding.configured,
+                Account.enabled,
+                ~Account.online,
+            )
+        ).all()
+        if len(rows) == 1:
+            aid, qq = rows[0]
+            if aid not in onebot.links and not db.get(IcalinguaBinding, aid):
+                return qq
+    return None
+
+
+async def waiting_for_code(client):
+    state = await client.state()
+    return (
+        state.get("isLogin") is False
+        and state.get("loginPhase") == "waiting_qrcode"
+        and not any(
+            state.get(k)
+            for k in ("coreReady", "qrLoginAccepted", "isOffline", "qrcodeurl", "loginError")
+        )
+        and (await client.scan())["phase"] == "preparing"
+    )
+
+
+async def restore_slot(key, link):
+    """Defer to normal startup and any interactive scan. Never choose a different account."""
+    await asyncio.sleep(12)
+    async with hub.lock("webui", key):
+        if any(f.key == key for f in scans.values()) or not (qq := offline_owner(key)):
+            return
+        base, access = resolve(key)
+        if base not in hosted.endpoints() or hosted.desktop:
+            return
+        client = WebUI(base)
+        try:
+            await wait_for_new_credential(base)
+            if not await client.authorize(parse_access(access, base), ""):
+                return
+            if (
+                await client.request("QQLogin/GetQuickLoginQQ") == qq
+                and await client.request("QQLogin/GetQuickLoginList") == []
+                and await waiting_for_code(client)
+                and offline_owner(key) == qq
+            ):
+                await link.rpc(dict(action="restore", id=secrets.token_hex(16), qq=qq))
+        except (Problem, HTTPException, TimeoutError):
+            pass  # Interactive login remains available. Do not retry a login automatically.
+        finally:
+            if client.credential:
+                await revoke(client)
 
 
 @router.get("/instances")
@@ -324,6 +385,22 @@ async def poll(scan, req, refresh=False):
             return connection_status(flow)
         data = await flow.client.scan(refresh)
         check_flow(scan, req)
+        if (
+            data["phase"] == "preparing"
+            and flow.hosted
+            and not hosted.desktop
+            and not flow.recovery_requested
+            and not flow.issued_qr
+            and now() >= flow.expires - TIMEOUT + 12
+        ):
+            from .napcat_friends import channels
+
+            link = channels.get(flow.key)
+            if link and await waiting_for_code(flow.client):
+                check_flow(scan, req)
+                flow.recovery_requested = True
+                await link.rpc(dict(action="refresh", id=secrets.token_hex(16)))
+                check_flow(scan, req)
         if data["phase"] == "qr":
             flow.issued_qr = True
         elif data["phase"] in ("expired", "offline"):

@@ -22,6 +22,7 @@ from . import (
     jobs,
     management,
     napcat,
+    napcat_friends,
     onebot,
     outreach,
     people,
@@ -129,6 +130,7 @@ async def lifespan(app):
     initialize_schema()
     auth.initialize()
     count = recover()
+    await napcat_friends.start()
     hub.started = now()
     scheduler = AsyncIOScheduler(timezone=TZ)
     scheduler.add_job(
@@ -151,6 +153,7 @@ async def lifespan(app):
     finally:
         scheduler.shutdown(wait=False)
         await icalingua.shutdown()
+        await napcat_friends.shutdown()
         await napcat.shutdown()
         await hub.stop()
         group_batches.batches.clear()
@@ -160,7 +163,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.8.7",
+    version="1.8.8",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,

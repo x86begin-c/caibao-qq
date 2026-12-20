@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, StrictBool
 from sqlalchemy import select
 
-from . import icalingua, onebot
+from . import icalingua, napcat_friends, onebot
 from .auth import staff
 from .core import Problem, contact, error_text, hub, log, one, require
-from .db import DB, Account, IcalinguaBinding, RequestAttempt, Ticket, now
+from .db import DB, Account, IcalinguaBinding, NapCatBinding, RequestAttempt, Ticket, now
 from .outreach import check_friend, check_group
 from .schemas import Form, Policy
 
@@ -25,19 +25,35 @@ class Submit(Form):
     confirmed: StrictBool
 
 
-def eligible(db, aid, tid):
-    a = one(db, Account, aid)
+def connection(a, link):
+    peer = onebot.links.get(a.id)
     require(
-        db.get(IcalinguaBinding, aid),
-        "此接口仅支持 Icalingua++ 账号。NapCat 入群请在申请中心核对群要求，添加好友需在 QQ 提交。",
+        a.online
+        and a.enabled
+        and peer
+        and (peer.protocol == "napcat" if link else isinstance(peer, icalingua.LocalPeer))
+        and peer.ready
+        and peer.aid == a.id
+        and peer.qq == a.qq,
+        "QQ 未在线，请重新登录。",
         409,
     )
+    return peer
+
+
+def eligible(db, aid, tid):
+    a = one(db, Account, aid)
     t = db.get(Ticket, tid)
     require(
         t and t.account == aid and t.kind in ("add_friend", "join_group"),
         "不属于本账号的主动申请",
         403,
     )
+    link = None
+    if not db.get(IcalinguaBinding, aid):
+        require(t.kind == "add_friend", "NapCat 入群请在申请中心核对群要求。", 409)
+        link = napcat_friends.channel(db.get(NapCatBinding, aid))
+        require(link, napcat_friends.OFFLINE, 409)
     require(
         t.status == "pending" and t.subtype == "prepared" and not db.get(RequestAttempt, tid),
         "此记录已变更或已提交，请先刷新。",
@@ -49,7 +65,7 @@ def eligible(db, aid, tid):
     for value in numbers:
         require(
             onebot.QQ.fullmatch(value) and 10000 <= int(value) <= 0xFFFFFFFF,
-            "目标号码超出 Icalingua++ 支持范围。",
+            "目标号码超出客户端支持范围。",
             422,
         )
     require(len(t.body.encode()) <= 255, "验证消息超过 255 个 UTF-8 字节，请缩短后重新登记。", 422)
@@ -65,18 +81,7 @@ def eligible(db, aid, tid):
             "已在群内或此群拒绝联系",
             409,
         )
-    peer = onebot.links.get(aid)
-    require(
-        a.online
-        and a.enabled
-        and isinstance(peer, icalingua.LocalPeer)
-        and peer.ready
-        and peer.aid == aid
-        and peer.qq == a.qq,
-        "Icalingua++ 未在线，请重新登录。",
-        409,
-    )
-    return a, t, peer
+    return a, t, connection(a, link), link
 
 
 def claim(db, a, t, actor):
@@ -115,19 +120,29 @@ def finish(aid, tid, state, reason, actor):
     return {"id": tid, "state": state, "reason": reason}
 
 
-async def submit_one(aid, tid, actor):
+async def submit_one(aid, tid, actor, *, preview=False):
     async with hub.lock("submit", aid), hub.lock("ticket", tid):
         with DB() as db:
-            _, t, peer = eligible(db, aid, tid)
+            _, t, peer, link = eligible(db, aid, tid)
+            require(not preview or link, napcat_friends.OFFLINE, 409)
         if t.kind == "add_friend":
             if t.group:
                 await onebot.member_info(aid, t.group, t.qq)
-            else:
+            if link or not t.group:
                 require(t.qq not in await onebot.friend_numbers(aid), "已是好友，请同步名单。", 409)
+            if not t.group:
                 await onebot.stranger_name(aid, t.qq)
+        check = await napcat_friends.inspect(link, peer, t) if link else None
+        original = (t.kind, t.group, t.qq, t.body)
         with DB.begin() as db:
-            a, t, current = eligible(db, aid, tid)
-            require(current is peer, "连接已变更，请重新检查申请。", 409)
+            a, t, current, channel = eligible(db, aid, tid)
+            require(
+                current is peer and channel is link and original == (t.kind, t.group, t.qq, t.body),
+                napcat_friends.CHANGED,
+                409,
+            )
+            if preview:
+                return {"id": tid, "rule": check.rule}
             claim(db, a, t, actor)
         params = {"comment": t.body}
         if t.group:
@@ -137,18 +152,73 @@ async def submit_one(aid, tid, actor):
         if t.kind == "add_friend":
             params["user_id"] = int(t.qq)
         try:
-            # This route handles the local SDK. NapCat has a separate, checked group flow.
-            await peer.rpc("add_friend" if t.kind == "add_friend" else "add_group", **params)
+            if check:
+                await check.send(peer)
+            else:
+                await peer.rpc("add_friend" if t.kind == "add_friend" else "add_group", **params)
         except asyncio.CancelledError:
             finish(aid, tid, "uncertain", UNCERTAIN, actor)
             raise
         except onebot.ReplyLost:
             return finish(aid, tid, "uncertain", UNCERTAIN, actor)
+        except napcat_friends.Unverified as exc:
+            return finish(aid, tid, "uncertain", error_text(exc), actor)
         except Problem as exc:
             return finish(aid, tid, "failed", error_text(exc), actor)
         except Exception:
             return finish(aid, tid, "uncertain", UNCERTAIN, actor)
-        return finish(aid, tid, "submitted", "协议端已受理，等待好友或群名单核验。", actor)
+        reason = (
+            napcat_friends.RECEIPTS["outgoing"] if check else "协议端已受理，等待好友或群名单核验。"
+        )
+        return finish(aid, tid, "submitted", reason, actor)
+
+
+@router.post("/accounts/{aid}/requests/{tid}/friend-check")
+async def check_requirements(aid: int, tid: int, u=Depends(staff)):
+    """Read the target's requirements only. Submission rechecks them under the same account lock."""
+    return await submit_one(aid, tid, u.name, preview=True)
+
+
+def receipt_source(db, aid, tid):
+    a = one(db, Account, aid)
+    t, attempt = db.get(Ticket, tid), db.get(RequestAttempt, tid)
+    require(
+        t
+        and t.account == aid
+        and t.kind == "add_friend"
+        and t.status == "pending"
+        and t.subtype in ("submitted", "uncertain")
+        and attempt
+        and attempt.account == aid
+        and attempt.target == t.qq
+        and attempt.kind == t.kind,
+        "没有可核对的财宝外发记录，请同步好友名单。",
+        409,
+    )
+    link = napcat_friends.channel(db.get(NapCatBinding, aid))
+    require(link and not db.get(IcalinguaBinding, aid), napcat_friends.OFFLINE, 409)
+    return link, connection(a, link), t.qq, attempt.created
+
+
+@router.post("/accounts/{aid}/requests/{tid}/friend-receipt")
+async def friend_receipt(aid: int, tid: int, u=Depends(staff)):
+    """Correlate one historical attempt, never retry it or infer a friendship."""
+    async with hub.lock("submit", aid), hub.lock("ticket", tid):
+        with DB() as db:
+            source = receipt_source(db, aid, tid)
+        state = await napcat_friends.receipt(*source)
+        reason = napcat_friends.RECEIPTS[state]
+        with DB.begin() as db:
+            require(receipt_source(db, aid, tid) == source, napcat_friends.CHANGED, 409)
+            t = one(db, Ticket, tid)
+            if state in ("outgoing", "declined"):
+                t.subtype = "submitted" if state == "outgoing" else "failed"
+                t.result = reason
+            elif state == "missing" and t.result == "QQ 客户端已受理，等待好友名单核验。":
+                # Earlier clients counted a zero return code alone as acceptance.
+                t.subtype, t.result = "uncertain", reason
+        hub.push("tickets", aid)
+        return {"id": tid, "state": state, "reason": reason}
 
 
 @router.post("/accounts/{aid}/requests/submit")

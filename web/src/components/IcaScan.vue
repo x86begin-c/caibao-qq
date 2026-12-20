@@ -153,7 +153,7 @@ defineExpose({ open })
         :password="method === 'password'"
       />
       <p class="switch-note" v-if="offerPassword">
-        改用 NapCat 后可批量申请入群，主动加好友仍需在 QQ 内提交。
+        NapCat 可批量申请入群，新版服务器也支持直接发送好友申请。
       </p>
       <div v-else-if="canSwitch" class="alternative">
         <h4>{{ serverScan ? '服务器扫码已启用' : '使用 NapCat 登录个人 QQ' }}</h4>

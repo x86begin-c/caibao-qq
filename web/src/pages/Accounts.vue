@@ -230,7 +230,7 @@ function openLogin() {
     <section v-if="isAdmin" class="login-methods" aria-label="两种登录方式">
       <div>
         <b>NapCat · 扫码登录个人 QQ</b>
-        <p>服务器自动启动 QQ。支持按 QQ 号查找和搜索群友，发送好友申请需在 QQ 中确认。</p>
+        <p>服务器自动启动 QQ。新版服务器支持按 QQ 号或选群友直接申请，兼容性以申请中心显示为准。</p>
       </div>
       <div>
         <b>Icalingua++ · 批量添加好友</b>

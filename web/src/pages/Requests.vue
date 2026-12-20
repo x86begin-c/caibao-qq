@@ -33,6 +33,7 @@ import {
   ok,
   query,
   selected,
+  directFriends,
   state,
   UnconfirmedOperation,
   warn,
@@ -116,7 +117,7 @@ const nativeGroups = computed(
 )
 const activeBatch = ref('')
 const direct = computed(
-  () => !review.value && (selected.value?.protocol === 'icalingua' || nativeGroups.value),
+  () => !review.value && (friends.value ? directFriends(selected.value) : nativeGroups.value),
 )
 const limit = computed(() => (direct.value ? 100 : 50))
 const bulk = computed(
@@ -366,6 +367,21 @@ async function sync() {
     load()
   }
 }
+const receipts = ref<Record<number, string>>({})
+async function receipt(t: Row) {
+  if (!valid() || busy.value || !canWrite.value) return
+  busy.value = true
+  try {
+    const result = await api(endpoint + '/' + t.id + '/friend-receipt', 'POST')
+    if (!valid() || result.id !== t.id) return
+    receipts.value[t.id] = result.reason
+    if (result.state === 'outgoing') ok(result.reason)
+    else warn(result.reason)
+    await load()
+  } finally {
+    busy.value = false
+  }
+}
 async function handoff(t: Row, action: 'submitted' | 'cancel' | 'consent', next = false) {
   if (!valid() || busy.value) return
   const msg =
@@ -496,13 +512,21 @@ function viewRules() {
         <b v-if="nativeGroups">
           {{ selected?.protocol === 'icalingua' ? 'Icalingua++' : '个人 QQ' }} · 批量申请入群
         </b>
-        <b v-else-if="direct">Icalingua++ · {{ friends ? '批量添加好友' : '申请入群' }}</b>
+        <b v-else-if="direct">
+          {{ selected?.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }} ·
+          {{ friends ? '批量添加好友' : '申请入群' }}
+        </b>
         <b v-else>{{ friends ? 'NapCat · 按 QQ 号或群成员查找' : '仅连接了 OneBot，当前可登记群号' }}</b>
         <p v-if="nativeGroups">
           勾选群号并确认后，财宝会在后台逐条提交。收到入群通知或同步群名单后自动核验。
         </p>
+        <p v-else-if="friends && direct && selected?.protocol === 'napcat'">
+          可搜索 QQ 号或选择群友，无需同群。勾选并确认后由服务器 QQ
+          逐条提交。可核对发送记录，收到通过通知或同步好友名单后确认好友关系。
+        </p>
         <p v-else-if="friends && !direct">
-          搜号无需同群。用 NapCat 时在 QQ 客户端发送申请。想在财宝批量添加好友，请选择 Icalingua++ 登录。
+          搜号无需同群。当前实例未接入直接申请，请在 QQ 客户端发送。想在财宝批量添加好友，请选择
+          Icalingua++ 登录。
         </p>
         <p v-else-if="!direct && !friends">
           用财宝扫码配对个人 QQ 后，可勾选已有群号并直接提交。无需重新录入。
@@ -733,6 +757,12 @@ function viewRules() {
           <p class="break outcome" v-if="t.result || t.handled">
             {{ t.actor }} {{ t.result }} {{ t.handled ? fmt(t.handled, true) : '' }}
           </p>
+          <p
+            v-if="t.status === 'pending' && receipts[t.id] && receipts[t.id] !== t.result"
+            class="break outcome"
+          >
+            {{ receipts[t.id] }}
+          </p>
         </div>
         <div v-if="canWrite" class="actions">
           <template v-if="t.status === 'pending'">
@@ -759,6 +789,17 @@ function viewRules() {
               </el-button>
               <el-button :icon="Copy" @click="copy(t.qq || t.group)">
                 {{ friends ? '复制 QQ' : '复制群号' }}
+              </el-button>
+              <el-button
+                v-if="
+                  friends &&
+                  selected?.friend_applications === 'napcat' &&
+                  ['submitted', 'uncertain'].includes(t.subtype)
+                "
+                :disabled="busy || !selected?.online"
+                @click="receipt(t)"
+              >
+                核对发送记录
               </el-button>
               <el-button
                 v-if="direct && t.subtype === 'prepared'"

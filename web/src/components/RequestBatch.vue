@@ -15,10 +15,14 @@ import {
 } from 'lucide-vue-next'
 import SubmitRequests from './SubmitRequests.vue'
 import QQProfileLink from './QQProfileLink.vue'
-import { api, base, copy, fileText, ok, state, selected, warn, type Row } from '../state'
+import { api, base, copy, directFriends, fileText, ok, state, selected, warn, type Row } from '../state'
 const router = useRouter()
 const nativeGroups = computed(() => !friends.value && selected.value?.group_applications === 'napcat')
-const direct = computed(() => selected.value?.protocol === 'icalingua' || nativeGroups.value)
+const direct = computed(() =>
+  friends.value
+    ? directFriends(selected.value)
+    : nativeGroups.value || selected.value?.protocol === 'icalingua',
+)
 const submit = ref<InstanceType<typeof SubmitRequests>>()
 function openSubmit() {
   const entries = (result.value?.items || [])
@@ -327,7 +331,16 @@ function visit() {
       <div v-if="direct" class="handoff">
         <Users :size="17" />
         <div>
-          <b>{{ nativeGroups ? '个人 QQ' : 'Icalingua++ · QQ' }} {{ selected?.qq }}</b>
+          <b>
+            {{
+              nativeGroups
+                ? '个人 QQ'
+                : selected?.protocol === 'icalingua'
+                  ? 'Icalingua++ · QQ'
+                  : 'NapCat · QQ'
+            }}
+            {{ selected?.qq }}
+          </b>
           <p v-if="nativeGroups">
             {{
               selected?.online

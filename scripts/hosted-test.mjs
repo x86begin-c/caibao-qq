@@ -148,7 +148,7 @@ try {
     const body = await dialog(page).innerText()
     assert.ok(body.includes(windows ? '个人 QQ 运行在本机' : '个人 QQ 运行在服务器'))
     if (windows) assert.doesNotMatch(body, /服务器登录/)
-    assert.match(body, /NapCat 登录支持搜号与查找群友/)
+    assert.match(body, /NapCat 支持搜号与查找群友，新版服务器可直接提交/)
     assert.match(body, /批量添加好友，请选择 Icalingua\+\+ 登录/)
     assert.doesNotMatch(body, /NapCat 管理|管理链接|OneBot|WebUI|管理授权|令牌|密码/)
     assert.equal(await dialog(page).locator('input:not([type=checkbox])').count(), 0)

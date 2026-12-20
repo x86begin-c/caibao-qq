@@ -33,6 +33,9 @@ export const state = reactive({
   disconnected: false,
 })
 export const selected = computed(() => state.accounts.find((a) => a.id === state.aid))
+export function directFriends(account?: Row) {
+  return account?.protocol === 'icalingua' || account?.friend_applications === 'napcat'
+}
 export const isAdmin = computed(() => state.user?.role === 'admin')
 export const canWrite = computed(() => !!state.user && state.user.role !== 'viewer')
 export const roles: Row = { admin: '管理员', operator: '运营人员', viewer: '只读成员' }

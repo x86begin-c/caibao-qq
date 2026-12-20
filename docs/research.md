@@ -106,3 +106,11 @@ SDK 的额外功能不自动等同于 HTTP 合同兼容性。当前仅依赖 `mo
 已逐层核验该架构的镜像数据，隔离离线启动实际 Linux 客户端，并验证非 root 运行、WebUI 授权、`base/GetNapCatVersion`、`QQLogin/CheckLoginStatus` 和会话退出。使用财宝自己的启动入口，QQ 与后台只通过专用网络通信，配对卷只读。离线验证不代表腾讯必然发码，实际部署时额外校验 `txz.qq.com` 的登录数据格式，账号本人仍需用手机 QQ 完成登录。
 
 R3 还核对了南京大学镜像服务 `ghcr.nju.edu.cn` 返回的相同架构清单及全部 9 个镜像层。固定的配置摘要为 `sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573`。本机已有相符镜像时直接复用，未命中时由[分段下载器](../scripts/server_fetch.py)检查全部内容。QQ 组件仍由第三方提供。
+
+### Linux 托管好友申请的兼容范围
+
+财宝 1.8.8 的 Linux 专用镜像使用独立的 QQ 数据目录，并保留原 NapCat 工作目录。参阅 [NapCat 路径处理](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-common/src/path.ts)。安装前校验基础镜像和启动入口，运行包不含上游二进制文件。
+
+公开的社区类型声明 [Int64String](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/common/primitives.d.ts)、[验证要求](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelAddBuddyService.d.ts) 和 [好友请求与事件](https://github.com/CloverNT/NtKernelDts/blob/a4052c4862b00f3783c678bb31a3567c5fb707b2/services/NodeIKernelBuddyService.d.ts) 用于判断接口形状。号码以十进制字符串传入，核对资料中的号码与用户标识。客户端接口并无送达保证，需结合 [QQ 申请列表事件](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/apis/friend.ts) 与好友名单判断。不会将验证链接、完整的申请列表或客户端原始响应发到浏览器。
+
+服务器版使用 [QQ 登录服务](https://github.com/XingYunStar/NapCatQQ/blob/72912f293924f43463b5976b01fc094a8ae11481/packages/napcat-core/services/NodeIKernelLoginService.ts) 与 WebUI 双重核对自动恢复条件。按号查询和主动申请使用 QQ 号码搜索的来源字段，参见[社区接入示例](https://github.com/CloverNT/CloverCore/blob/847596448580ae337d8c7cd27cf3531c6e486024/src/Core/Nt/Services/FriendService.cpp#L494-L610)。对方标识被隐藏时，以资料和验证要求中精确相同的完整 QQ 号为准，隐藏标识不用于提交和比对。核对接收情况时只处理同一目标、本人发起、时间相符的记录。外发记录无从核对时停留在待核实，原始尝试记录保留。

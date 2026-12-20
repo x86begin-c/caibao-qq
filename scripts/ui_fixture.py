@@ -89,6 +89,31 @@ async def run(sock, port, webui=None):
             await asyncio.sleep(0.1)
         if task.done():
             return
+        if os.getenv("UI_TEST_NAPCAT_FRIENDS") == "1":
+            from app import napcat_friends
+            from app.db import NapCatBinding
+
+            class FixtureChannel:
+                prepared = None
+
+                async def rpc(self, packet):
+                    if packet["action"] == "receipt":
+                        assert packet["since"] > 0 and "confirmed" not in packet
+                        return {"state": "outgoing"}
+                    if packet["action"] == "inspect":
+                        self.prepared = packet
+                        return {"state": "ready", "rule": 1}
+                    assert packet["action"] == "apply" and packet["confirmed"]
+                    for k in ("qq", "target", "id"):
+                        assert self.prepared[k] == packet[k]
+                    self.prepared = None
+                    return {"state": "submitted"}
+
+            with DB.begin() as db:
+                db.add(
+                    NapCatBinding(account=1, endpoint="fixture", configured=True, qq_version="1")
+                )
+            napcat_friends.channels["fixture"] = FixtureChannel()
         token = await webui.token() if webui else "UI-integration-token"
         headers = {
             "X-Self-ID": "12345678",

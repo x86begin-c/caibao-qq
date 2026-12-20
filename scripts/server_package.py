@@ -24,6 +24,8 @@ def package(root=ROOT):
         "docs/THIRD-PARTY-NOTICES.txt": "NOTICE.txt",
         "scripts/linux-qq/Dockerfile": "scripts/linux-qq/Dockerfile",
         "scripts/linux-qq/start.sh": "scripts/linux-qq/start.sh",
+        "scripts/linux-qq/launcher.cjs": "scripts/linux-qq/launcher.cjs",
+        "scripts/linux-qq/friends.cjs": "scripts/linux-qq/friends.cjs",
         "bridge/worker.cjs": "bridge/worker.cjs",
         "bridge/protocol.cjs": "bridge/protocol.cjs",
         "bridge/windows-login.cjs": "bridge/windows-login.cjs",

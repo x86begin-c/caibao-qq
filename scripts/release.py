@@ -37,6 +37,8 @@ FILES = (
     "scripts/qq-entrypoint.sh",
     "scripts/linux-qq/Dockerfile",
     "scripts/linux-qq/start.sh",
+    "scripts/linux-qq/launcher.cjs",
+    "scripts/linux-qq/friends.cjs",
     "pyproject.toml",
     "requirements.txt",
     "requirements-dev.txt",

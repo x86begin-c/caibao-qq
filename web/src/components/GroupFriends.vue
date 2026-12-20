@@ -22,6 +22,7 @@ import {
   compactScreen,
   state,
   selected,
+  directFriends,
   type Row,
 } from '../state'
 import RequestBatch from './RequestBatch.vue'
@@ -173,7 +174,7 @@ function review() {
   tickets('add_friend')
 }
 function select(m: Row) {
-  if (selected.value?.protocol === 'icalingua') return batch.value?.show(gid.value, [String(m.user_id)])
+  if (directFriends(selected.value)) return batch.value?.show(gid.value, [String(m.user_id)])
   person.value = m
   verification.value = ''
 }
@@ -221,7 +222,10 @@ defineExpose({ show })
       <div class="pick-mode">
         <div class="flex">
           <b>知道对方的 QQ 号？</b>
-          <p>无需同群。想在财宝批量添加好友，请选择 Icalingua++ 登录。</p>
+          <p v-if="directFriends(selected)">
+            无需同群。输入一个或多个 QQ 号，核对后由当前账号提交申请。
+          </p>
+          <p v-else>无需同群。想在财宝批量添加好友，请选择 Icalingua++ 登录。</p>
         </div>
         <el-button :icon="Search" @click="batch?.showNumbers()">按 QQ 号搜索</el-button>
       </div>
@@ -257,7 +261,7 @@ defineExpose({ show })
             {{
               multiple
                 ? '跨页保留已选项。切换群或刷新会清空选择。'
-                : selected?.protocol === 'icalingua'
+                : directFriends(selected)
                   ? '勾选已同意接收申请的群友，核对名单后提交。'
                   : '可单独添加，也可以批量勾选后在 QQ 中提交。'
             }}

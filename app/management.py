@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, case, distinct, func, or_, select
 
-from . import icalingua, onebot
+from . import icalingua, napcat_friends, onebot
 from .auth import admin, current, staff
 from .core import hub, log, one, public_account, require, reveal, seal
 from .db import (
@@ -46,6 +46,11 @@ async def accounts(u=Depends(current)):
                 "connected": a.id in onebot.links,
                 "paired": binding is not None or local is not None,
                 "protocol": "icalingua" if local else "napcat",
+                "friend_applications": "icalingua"
+                if local
+                else "napcat"
+                if napcat_friends.channel(binding)
+                else "manual",
                 "group_applications": "icalingua"
                 if local
                 else "napcat"
