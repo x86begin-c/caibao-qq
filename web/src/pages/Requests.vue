@@ -40,12 +40,14 @@ import {
   type Row,
 } from '../state'
 import GroupFriends from '../components/GroupFriends.vue'
+import FriendTasks from '../components/FriendTasks.vue'
 import QQProfileLink from '../components/QQProfileLink.vue'
 import RequestBatch from '../components/RequestBatch.vue'
 import RequestRules from '../components/RequestRules.vue'
 import BatchProgress from '../components/BatchProgress.vue'
 import SubmitRequests from '../components/SubmitRequests.vue'
 const submit = ref<InstanceType<typeof SubmitRequests>>()
+const tasks = ref<InstanceType<typeof FriendTasks>>()
 const router = useRouter(),
   route = useRoute()
 const aid = state.aid,
@@ -88,6 +90,7 @@ const states = computed<Row>(() =>
     : {
         pending: '未完成',
         prepared: '待提交',
+        ...(friends.value ? { question: '待答题', queued: '任务中' } : {}),
         ...(tab.value === 'groups' ? { manual: '待手工处理' } : {}),
         submitted: '待验证',
         uncertain: '待核实',
@@ -120,10 +123,12 @@ const activeBatch = ref('')
 const direct = computed(
   () => !review.value && (friends.value ? directFriends(selected.value) : nativeGroups.value),
 )
-const limit = computed(() => (direct.value ? 100 : 50))
+const limit = computed(() => (direct.value ? (friends.value ? 10000 : 100) : 50))
+const searching = ref(false)
 const bulk = computed(
   () =>
     canWrite.value &&
+    !searching.value &&
     (review.value
       ? status.value === 'pending'
       : direct.value && ['pending', 'prepared', 'manual'].includes(status.value)),
@@ -131,7 +136,7 @@ const bulk = computed(
 function selectable(t: Row) {
   return review.value
     ? t.reviewable
-    : direct.value && t.status === 'pending' && t.subtype === 'prepared' && !t.blocked
+    : direct.value && t.status === 'pending' && t.subtype === 'prepared' && !t.blocked && !t.queued
 }
 const visibleRequests = computed<Row[]>(() => list.value.items.filter(selectable))
 function submitted() {
@@ -143,7 +148,13 @@ const allChecked = computed(
 )
 const blocked = computed(() => selection.value.some((t) => t.blocked))
 const prepared = computed<Row[]>(() =>
-  list.value.items.filter((t: Row) => t.status === 'pending' && t.subtype === 'prepared' && !t.blocked),
+  list.value.items.filter(
+    (t: Row) =>
+      t.status === 'pending' &&
+      !t.blocked &&
+      !t.queued &&
+      (t.subtype === 'question' || (!direct.value && t.subtype === 'prepared')),
+  ),
 )
 const invited = ref<Row>()
 const focus = ref<Row>(),
@@ -219,6 +230,7 @@ listen(['tickets', 'contacts'], () => {
 })
 function reset() {
   clearTimeout(searchTimer)
+  searching.value = false
   term.value = q.value = ''
   page.value = 1
   selection.value = []
@@ -235,10 +247,13 @@ watch(
 watch(page, load)
 function search(immediate = false) {
   clearTimeout(searchTimer)
+  searching.value = true
+  selection.value = []
   searchTimer = window.setTimeout(
     () => {
       term.value = q.value.trim()
-      selection.value = []
+      list.value = { items: [], total: 0 }
+      searching.value = false
       if (page.value !== 1) page.value = 1
       else load()
     },
@@ -261,6 +276,32 @@ function flip() {
     selection.value = others.concat(visibleRequests.value)
   else warn('每批最多 ' + limit.value + ' 条，请先处理当前选择')
 }
+async function pickAllFriends() {
+  if (!friends.value || !bulk.value || busy.value || !valid()) return
+  const url = route.fullPath
+  const filter = term.value
+  const found = new Map<number, Row>()
+  busy.value = true
+  try {
+    let total = 0
+    for (let n = 1; ; n++) {
+      const data = await api(
+        endpoint + query({ section: 'friends', status: 'prepared', q: filter, page: n, size: 100 }),
+      )
+      if (!valid() || url !== route.fullPath || filter !== term.value || !bulk.value) return
+      if (n === 1) total = data.total
+      if (data.total !== total || total > limit.value)
+        return warn('名单已变化或过长，请刷新后缩小筛选范围')
+      for (const row of data.items) found.set(row.id, row)
+      if (n * 100 >= total) break
+    }
+    if (found.size !== total) return warn('名单在选择时有变化，请刷新后再试')
+    selection.value = [...found.values()].filter(selectable)
+    if (!selection.value.length) warn('没有符合条件的待提交好友')
+  } finally {
+    busy.value = false
+  }
+}
 function title(t: Row) {
   return t.kind === 'join_group' ? t.group_name || '群 ' + t.group : t.name || 'QQ ' + t.qq
 }
@@ -278,6 +319,7 @@ function itemLabel(t: Row) {
           : '按号添加'
 }
 function label(t: Row) {
+  if (t.queued) return '任务中'
   if (t.status === 'pending')
     return review.value
       ? '待审核'
@@ -404,6 +446,21 @@ async function recheck() {
       submitted()
       submit.value?.open([row])
     }
+  } finally {
+    busy.value = false
+  }
+}
+async function checkQuestion(t: Row) {
+  if (!valid() || busy.value || t.account !== aid) return
+  busy.value = true
+  try {
+    const r = await api(endpoint + '/' + t.id + '/friend-check', 'POST')
+    if (!valid()) return
+    if (r.code === 'friend_question') return warn('对方仍要求答题，请在 QQ 作答')
+    if (![0, 1].includes(r.rule)) return warn(r.reason || '未能核对验证方式')
+    focus.value = undefined
+    ok('对方已无需答题，记录已回到待提交列表')
+    await load()
   } finally {
     busy.value = false
   }
@@ -584,6 +641,9 @@ function viewRules() {
                 : '最近批次'
           }}
         </el-button>
+        <el-button v-if="friends && canWrite" :icon="ListChecks" @click="tasks?.open()">
+          添加任务
+        </el-button>
         <el-button :icon="RefreshCw" :loading="busy" @click="sync">同步核验</el-button>
         <el-button
           v-if="prepared.length && !direct"
@@ -603,6 +663,17 @@ function viewRules() {
       <span>{{ summary.unknown }} 条审批未收到确定回执，请在 QQ 核实</span>
       <ChevronRight :size="16" />
     </button>
+    <button
+      v-if="friends && summary.question && status !== 'question'"
+      class="between note amber failure"
+      @click="navigate('friends', 'status', 'question')"
+    >
+      <span>待答题 {{ summary.question }} 人 · 已跳过，查看名单</span>
+      <ChevronRight :size="16" />
+    </button>
+    <div v-if="friends && status === 'question'" class="note amber failure">
+      这些好友需要回答验证问题，申请尚未发出。在 QQ 作答后可回来登记提交或同步核验。
+    </div>
     <button
       v-if="tab === 'groups' && summary.manual_groups && status !== 'manual'"
       class="between note amber failure"
@@ -666,7 +737,7 @@ function viewRules() {
         </div>
       </div>
       <div
-        v-if="bulk && (visibleRequests.length || selection.length)"
+        v-if="bulk && (visibleRequests.length || selection.length || (friends && list.total > 20))"
         class="strip between"
         :class="{ choosing: selection.length }"
       >
@@ -679,10 +750,13 @@ function viewRules() {
           >
             {{ direct ? '本页可提交' : '本页可审核' }}
           </el-checkbox>
+          <button v-if="friends" class="text-link" :disabled="busy" @click="pickAllFriends">
+            跨页全选
+          </button>
           <span>
             已选
             <b>{{ selection.length }}</b>
-            / {{ limit }}
+            <template v-if="!friends">/ {{ limit }}</template>
           </span>
           <button v-if="selection.length" class="text-link" @click="selection = []">清空</button>
         </div>
@@ -821,7 +895,11 @@ function viewRules() {
               <span v-else class="muted">请在 QQ 核实</span>
             </template>
             <template v-else>
-              <el-button link :disabled="busy || t.subtype === 'sending'" @click="handoff(t, 'cancel')">
+              <el-button
+                link
+                :disabled="busy || t.queued || t.subtype === 'sending'"
+                @click="handoff(t, 'cancel')"
+              >
                 停止跟进
               </el-button>
               <el-button :icon="Copy" @click="copy(t.qq || t.group)">
@@ -845,6 +923,17 @@ function viewRules() {
                 @click="openRecheck(t)"
               >
                 手工重新申请
+              </el-button>
+              <el-button v-else-if="t.queued" :disabled="busy" @click="tasks?.open()">
+                查看任务
+              </el-button>
+              <el-button
+                v-else-if="friends && t.subtype === 'question'"
+                type="primary"
+                :disabled="busy || t.blocked"
+                @click="focus = t"
+              >
+                去 QQ 作答
               </el-button>
               <el-button
                 v-else-if="direct && t.subtype === 'prepared'"
@@ -902,6 +991,7 @@ function viewRules() {
     </template>
   </el-dialog>
   <GroupFriends v-if="canWrite" ref="members" />
+  <FriendTasks v-if="canWrite" ref="tasks" @finished="submitted" />
   <RequestBatch v-if="canWrite" ref="batch" @saved="load" @finished="submitted" />
   <SubmitRequests v-if="canWrite" ref="submit" @finished="submitted" />
   <BatchProgress ref="progress" />
@@ -962,7 +1052,10 @@ function viewRules() {
           <QQProfileLink :qq="focus.qq" />
           <p>核对手机 QQ 登录账号，打开名片后手动发起申请。如果没有打开，可复制号码搜索。</p>
         </div>
-        当前协议不支持主动发送申请。请在 QQ
+        <span v-if="focus.subtype === 'question'">
+          对方要求回答验证问题，请在 QQ 作答。财宝没有向此人发送申请。
+        </span>
+        <span v-else>当前协议不支持主动发送申请。请在 QQ</span>
         {{
           focus.qq
             ? focus.group
@@ -975,6 +1068,13 @@ function viewRules() {
     <template #footer>
       <div class="actions end" v-if="focus">
         <el-button :disabled="busy" @click="focus = undefined">稍后</el-button>
+        <el-button
+          v-if="focus.subtype === 'question' && selected?.friend_applications === 'napcat'"
+          :disabled="busy || !selected?.online"
+          @click="checkQuestion(focus)"
+        >
+          复查要求
+        </el-button>
         <el-button
           type="primary"
           :icon="ArrowRight"

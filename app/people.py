@@ -19,6 +19,7 @@ from .schemas import (
     ContactPolicy,
     Decision,
     Kind,
+    LevelLookup,
     SendIn,
     TicketIn,
 )
@@ -244,7 +245,9 @@ async def members(aid: int, gid: QQ, u=Depends(staff)):
         require(
             g and g.listed and g.consent not in ("blocked", "unsubscribed"), "当前无法访问此群", 403
         )
+    peer = onebot.links.get(aid)
     data = await onebot.call(aid, "get_group_member_list", group_id=int(gid))
+    require(peer is onebot.links.get(aid), "连接已变更，请刷新群成员", 409)
     require(isinstance(data, list), "无法获取群成员", 502)
     log("audit", f"查看群 {gid} 成员", aid, actor=u.name)
     states = {account(aid).qq: "self"}
@@ -269,9 +272,58 @@ async def members(aid: int, gid: QQ, u=Depends(staff)):
         qq = str(m.get("user_id", ""))
         if onebot.QQ.fullmatch(qq):
             item = {k: m.get(k) for k in ("user_id", "nickname", "card", "role", "join_time")}
+            item["qq_level"] = onebot.qq_level(m)
             # Preserve long QQ identifiers across JavaScript's safe integer boundary.
             rows.append({**item, "user_id": qq, "relation": states.get(qq, "available")})
+    onebot.remember_roster(peer, gid, rows)
     return rows
+
+
+@router.post("/accounts/{aid}/groups/{gid}/member-levels")
+async def member_levels(aid: int, gid: QQ, data: LevelLookup, u=Depends(staff)):
+    """Read only selected, visible members. Never return or persist profile details."""
+    numbers = data.numbers
+    require(len(set(numbers)) == len(numbers), "请勿重复查询同一成员", 422)
+    async with hub.lock("member-levels", aid):
+        peer = onebot.links.get(aid)
+        levels = onebot.levels_for(peer, gid)
+        require(all(q in levels for q in numbers), "当前成员列表不可用，请刷新后再试", 409)
+        with DB() as db:
+            g = contact(db, aid, "group", gid)
+            require(
+                g and g.listed and g.consent not in ("blocked", "unsubscribed"),
+                "当前无法访问此群",
+                403,
+            )
+            blocked = set(
+                db.scalars(
+                    select(Contact.qq)
+                    .filter_by(account=aid, kind="user")
+                    .where(
+                        Contact.qq.in_(numbers),
+                        or_(
+                            Contact.listed.is_(True),
+                            Contact.consent.in_(("blocked", "unsubscribed")),
+                        ),
+                    )
+                )
+            )
+        results = []
+        for qq in numbers:
+            require(
+                onebot.links.get(aid) is peer and onebot.levels_for(peer, gid) is levels,
+                "QQ 或群成员名单已变更，请刷新",
+                409,
+            )
+            if qq in blocked:
+                continue
+            if levels[qq] is None:
+                member = await onebot.member_info(aid, gid, qq)
+                info = await onebot.complete_member_level(peer, member)
+                require(onebot.links.get(aid) is peer, "QQ 连接已变更，请刷新", 409)
+                levels[qq] = onebot.qq_level(info)
+            results.append({"user_id": qq, "qq_level": levels[qq]})
+        return results
 
 
 @router.get("/messages")

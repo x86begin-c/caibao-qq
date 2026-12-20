@@ -20,11 +20,14 @@ class Link:
     def __init__(self):
         self.calls = []
         self.rule = "ready"
+        self.questions = set()
         self.result = "submitted"
 
     async def rpc(self, data):
         self.calls.append(data)
         if data["action"] == "inspect":
+            if data["target"] in self.questions:
+                return {"state": "question", "raw": "private"}
             return {"state": self.rule, "rule": 1, "extra": "private"}
         if data["action"] == "receipt":
             assert data["since"] > 0 and "confirmed" not in data and "comment" not in data
@@ -155,7 +158,6 @@ def test_verified_single_and_batch(admin, acct, slot, group):
 @pytest.mark.parametrize(
     "where, expected",
     [
-        ("question", "skipped"),
         ("closed", "skipped"),
         ("account", "skipped"),
         ("lost", "uncertain"),
@@ -176,7 +178,7 @@ def test_verified_single_and_batch(admin, acct, slot, group):
 )
 def test_no_replay_or_follow_on_after_failure(admin, acct, slot, where, expected):
     ids = prepare(acct)
-    if where in ("closed", "question"):
+    if where == "closed":
         slot.rule = where
     else:
         slot.result = where
@@ -195,6 +197,46 @@ def test_no_replay_or_follow_on_after_failure(admin, acct, slot, where, expected
     with DB() as db:
         assert db.get(RequestAttempt, ids[1]) is None
         assert db.get(Ticket, ids[1]).subtype == "prepared"
+
+
+@pytest.mark.parametrize("group", ["", GROUP])
+def test_target_question_is_not_a_batch_failure(admin, acct, slot, group):
+    ids = prepare(acct, group)
+    slot.questions.add(FIRST)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        future = pool.submit(submit, admin, acct, ids)
+        answer(ws, FIRST, group=group)
+        answer(ws, SECOND, group=group)
+        items = ok(future.result(4))["items"]
+        assert [row["state"] for row in items] == ["skipped", "submitted"]
+        assert items[0]["code"] == "friend_question" and "private" not in str(items)
+        assert [r["target"] for r in slot.calls if r["action"] == "apply"] == [SECOND]
+        with DB() as db:
+            assert db.get(RequestAttempt, ids[0]) is None
+            assert db.get(Ticket, ids[0]).subtype == "question"
+        assert ok(admin.get(path(acct) + "?section=friends&status=question"))["total"] == 1
+        assert ok(admin.get(path(acct) + "?section=friends&status=prepared"))["total"] == 0
+        assert ok(admin.get("/api/requests/summary?aid=" + str(acct)))["question"] == 1
+        slot.questions.clear()
+        future = pool.submit(admin.post, path(acct) + f"{ids[0]}/friend-check")
+        answer(ws, FIRST, group=group)
+        assert ok(future.result(4))["rule"] == 1
+        with DB() as db:
+            assert db.get(Ticket, ids[0]).subtype == "prepared"
+            assert db.get(RequestAttempt, ids[0]) is None
+
+
+def test_question_does_not_mask_a_different_login(admin, acct, slot):
+    ids = prepare(acct)
+    slot.questions.add(FIRST)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        future = pool.submit(submit, admin, acct, ids)
+        answer(ws, FIRST, login=SECOND)
+        items = ok(future.result(4))["items"]
+        assert items[0]["reason"] == friends.CHANGED and "已停止" in items[1]["reason"]
+        assert len(slot.calls) == 1
+        with DB() as db:
+            assert db.get(Ticket, ids[0]).subtype == "prepared"
 
 
 def test_other_binding_and_already_friends(admin, acct, slot):

@@ -10,6 +10,7 @@ import stat
 import struct
 from dataclasses import dataclass
 from functools import partial
+from typing import Literal
 
 from fastapi import HTTPException
 
@@ -285,12 +286,17 @@ async def receipt(link, peer, target, since, previous):
     return state
 
 
-async def inspect(link, peer, ticket):
+async def inspect(link, peer, ticket) -> Check | Literal["question"]:
     operation = secrets.token_hex(16)
     result = await link.rpc(
         dict(action="inspect", id=operation, qq=peer.qq, target=ticket.qq, comment=ticket.body)
     )
     rule = result.get("rule")
+    if result.get("state") == "question":
+        # A recipient's question is known before any write. It is distinct from
+        # a challenge or an ambiguous receipt after the request was dispatched.
+        await verify_login(peer)
+        return "question"
     if result.get("state") != "ready" or type(rule) is not int or rule not in (0, 1):
         raise Problem(notice(result))
     await verify_login(peer)

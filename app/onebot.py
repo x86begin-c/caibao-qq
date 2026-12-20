@@ -56,6 +56,9 @@ class Peer:
         self.aid = a.id
         self.qq = a.qq
         self.pending = {}
+        # At most four recently viewed group rosters. Only identifiers and
+        # levels remain in memory, scoped to this authenticated connection.
+        self.member_levels: dict[str, tuple[float, dict[str, int | None]]] = {}
         self.replies = {}
         self.events = asyncio.Queue(500)
         self.ready = False
@@ -315,6 +318,64 @@ async def friend_numbers(aid):
     ):
         raise Problem("无法核实当前好友名单，请先同步好友")
     return {str(x["user_id"]) for x in data}
+
+
+def qq_level(member):
+    # NapCat's level is the rank inside the group. Only qq_level is the account level.
+    level = member.get("qq_level")
+    if isinstance(level, str) and level.isascii() and level.isdecimal() and len(level) <= 3:
+        level = int(level)
+    return level if type(level) is int and 0 < level <= 999 else None
+
+
+def levels_for(peer, gid):
+    if not peer or peer.protocol != "napcat":
+        return {}
+    entry = peer.member_levels.get(gid)
+    if entry and entry[0] > perf_counter():
+        return entry[1]
+    peer.member_levels.pop(gid, None)
+    return {}
+
+
+def remember_roster(peer, gid, rows):
+    if not peer or peer.protocol != "napcat":
+        return
+    previous = levels_for(peer, gid)
+    peer.member_levels.pop(gid, None)
+    if len(peer.member_levels) >= 4:
+        peer.member_levels.pop(next(iter(peer.member_levels)))
+    current = {}
+    for row in rows:
+        if row["relation"] == "available":
+            qq = row["user_id"]
+            row["qq_level"] = current[qq] = row["qq_level"] or previous.get(qq)
+    peer.member_levels[gid] = (perf_counter() + 1800, current)
+
+
+async def complete_member_level(peer, member, *, fresh=False):
+    """Some member lists omit account levels. Never substitute group rank."""
+    if qq_level(member) or peer.protocol != "napcat":
+        return member
+    qq = str(member["user_id"])
+    if links.get(peer.aid) is not peer or not peer.ready:
+        raise Problem("QQ 连接已变更，请刷新群成员")
+    info = await peer.rpc("get_stranger_info", user_id=int(qq), no_cache=fresh)
+    if not isinstance(info, dict) or str(info.get("user_id")) != qq:
+        raise Problem("QQ 等级与所选成员身份不匹配")
+    return {**member, "qq_level": qq_level(info) or qq_level({"qq_level": info.get("qqLevel")})}
+
+
+def member_exclusion(member, criteria):
+    if criteria.exclude_managers and member.get("role") != "member":
+        return "已排除群主、管理员及身份未确认的成员"
+    if criteria.min_qq_level:
+        level = qq_level(member)
+        if level is None:
+            return "未获得 QQ 等级，已按筛选条件跳过"
+        if level < criteria.min_qq_level:
+            return f"QQ 等级低于 {criteria.min_qq_level} 级"
+    return ""
 
 
 async def member_info(aid, gid, qq, admin=False):

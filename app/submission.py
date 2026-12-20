@@ -10,7 +10,17 @@ from sqlalchemy import select
 from . import icalingua, napcat_friends, onebot
 from .auth import staff
 from .core import Problem, contact, error_text, hub, log, one, require
-from .db import DB, Account, IcalinguaBinding, NapCatBinding, RequestAttempt, Ticket, now
+from .db import (
+    DB,
+    Account,
+    FriendTaskItem,
+    IcalinguaBinding,
+    MemberRequirement,
+    NapCatBinding,
+    RequestAttempt,
+    Ticket,
+    now,
+)
 from .outreach import check_friend, check_group
 from .schemas import Form, Policy
 
@@ -41,7 +51,7 @@ def connection(a, link):
     return peer
 
 
-def eligible(db, aid, tid):
+def eligible(db, aid, tid, *, task_id=None):
     a = one(db, Account, aid)
     t = db.get(Ticket, tid)
     require(
@@ -55,10 +65,19 @@ def eligible(db, aid, tid):
         link = napcat_friends.channel(db.get(NapCatBinding, aid))
         require(link, napcat_friends.OFFLINE, 409)
     require(
-        t.status == "pending" and t.subtype == "prepared" and not db.get(RequestAttempt, tid),
+        t.status == "pending"
+        and (t.subtype == "prepared" or (t.kind == "add_friend" and t.subtype == "question"))
+        and not db.get(RequestAttempt, tid),
         "此记录已变更或已提交，请先刷新。",
         409,
     )
+    if t.kind == "add_friend":
+        reservation = db.scalar(
+            select(FriendTaskItem.task).where(
+                FriendTaskItem.ticket == tid, FriendTaskItem.reserved()
+            )
+        )
+        require(reservation == task_id, "这条申请已加入添加任务或任务已变更，请刷新。", 409)
     numbers = [t.group] if t.kind == "join_group" or t.group else []
     if t.kind == "add_friend":
         numbers.append(t.qq)
@@ -128,14 +147,45 @@ def finish(aid, tid, state, reason, actor):
     return {"id": tid, "state": state, "reason": reason}
 
 
-async def submit_one(aid, tid, actor, *, preview=False):
+def pending_question(tid):
+    return {
+        "id": tid,
+        "state": "skipped",
+        "code": "friend_question",
+        "reason": napcat_friends.NOTICES["question"],
+    }
+
+
+def can_continue(outcome):
+    return outcome["state"] in ("submitted", "confirmed") or (
+        outcome["state"] == "skipped"
+        and outcome.get("code") in ("friend_question", "member_filter")
+    )
+
+
+async def submit_one(aid, tid, actor, *, preview=False, task_id=None, guard=None):
     async with hub.lock("submit", aid), hub.lock("ticket", tid):
         with DB() as db:
-            _, t, peer, link = eligible(db, aid, tid)
+            _, t, peer, link = eligible(db, aid, tid, task_id=task_id)
             require(not preview or link, napcat_friends.OFFLINE, 409)
+            if guard:
+                guard(db, t, peer, link)
+            if t.subtype == "question" and not preview:
+                return pending_question(tid)
+            criteria = (
+                db.get(MemberRequirement, tid) if t.kind == "add_friend" and t.group else None
+            )
         if t.kind == "add_friend":
             if t.group:
-                await onebot.member_info(aid, t.group, t.qq)
+                member = await onebot.member_info(aid, t.group, t.qq)
+                if (
+                    criteria
+                    and criteria.min_qq_level
+                    and (not criteria.exclude_managers or member.get("role") == "member")
+                ):
+                    member = await onebot.complete_member_level(peer, member, fresh=True)
+                if criteria and (reason := onebot.member_exclusion(member, criteria)):
+                    return dict(id=tid, state="skipped", code="member_filter", reason=reason)
             if link or not t.group:
                 require(t.qq not in await onebot.friend_numbers(aid), "已是好友，请同步名单。", 409)
             if not t.group:
@@ -143,15 +193,24 @@ async def submit_one(aid, tid, actor, *, preview=False):
         check = await napcat_friends.inspect(link, peer, t) if link else None
         original = (t.kind, t.group, t.qq, t.body)
         with DB.begin() as db:
-            a, t, current, channel = eligible(db, aid, tid)
+            a, t, current, channel = eligible(db, aid, tid, task_id=task_id)
             require(
                 current is peer and channel is link and original == (t.kind, t.group, t.qq, t.body),
                 napcat_friends.CHANGED,
                 409,
             )
-            if preview:
-                return {"id": tid, "rule": check.rule}
-            since, previous = claim(db, a, t, actor)
+            if guard:
+                guard(db, t, current, channel)
+            if check == "question":
+                t.subtype, t.result = "question", napcat_friends.NOTICES["question"]
+            elif preview:
+                if t.subtype == "question":
+                    t.subtype, t.result = "prepared", ""
+            else:
+                since, previous = claim(db, a, t, actor)
+        if check == "question" or preview:
+            hub.push("tickets", aid)
+            return pending_question(tid) if check == "question" else {"id": tid, "rule": check.rule}
         params = {"comment": t.body}
         if t.group:
             params["group_id"] = int(t.group)
@@ -260,5 +319,5 @@ async def submit(aid: int, data: Submit, u=Depends(staff)):
         except (Problem, HTTPException, TimeoutError) as exc:
             outcome = dict(id=tid, state="skipped", reason=error_text(exc))
         results.append(outcome)
-        stop = outcome["state"] not in ("submitted", "confirmed")
+        stop = not can_continue(outcome)
     return {"items": results}

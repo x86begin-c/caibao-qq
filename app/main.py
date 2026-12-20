@@ -15,6 +15,7 @@ from . import (
     applications,
     auth,
     conversations,
+    friend_tasks,
     group_batches,
     group_chats,
     hosted,
@@ -81,6 +82,7 @@ def recover():
             )
             .values(subtype="uncertain", result="服务中断，结果待核实，请同步名单后在 QQ 核对")
         )
+        friend_tasks.recover(db)
         interrupted = list(db.scalars(select(Run.job_id).filter_by(state="running")))
         if interrupted:
             db.execute(
@@ -143,6 +145,7 @@ async def lifespan(app):
         misfire_grace_time=60,
     )
     scheduler.add_job(reminders, "interval", seconds=30, max_instances=1, coalesce=True)
+    scheduler.add_job(friend_tasks.tick, "interval", seconds=1, max_instances=1, coalesce=True)
     scheduler.add_job(maintenance, "cron", hour=3, minute=10, misfire_grace_time=3600)
     hub.scheduler = scheduler
     scheduler.add_job(icalingua.expire, "interval", seconds=5, max_instances=1)
@@ -165,7 +168,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.8.11",
+    version="1.8.13",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -260,6 +263,7 @@ for m in (
     people,
     outreach,
     applications,
+    friend_tasks,
     group_batches,
     group_chats,
     integrations,

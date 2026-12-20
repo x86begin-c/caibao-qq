@@ -14,7 +14,17 @@ from sqlalchemy import and_, func, or_, select
 from . import onebot
 from .auth import admin, current, staff
 from .core import Problem, account, contact, error_text, hub, log, matches, one, require, terms
-from .db import DB, Account, Contact, IcalinguaBinding, Ticket, now, today
+from .db import (
+    DB,
+    Account,
+    Contact,
+    FriendTaskItem,
+    IcalinguaBinding,
+    MemberRequirement,
+    Ticket,
+    now,
+    today,
+)
 from .outreach import check_group
 from .people import ReviewUnconfirmed, resolve
 from .schemas import (
@@ -162,6 +172,7 @@ def summary(aid: int | None = None, u=Depends(current)):
         "unknown": 0,
         "submitted": 0,
         "prepared": 0,
+        "question": 0,
         "confirmed": 0,
     }
     with DB() as db:
@@ -190,8 +201,20 @@ def summary(aid: int | None = None, u=Depends(current)):
                 counts["unknown"] += n
             else:
                 counts[kind] += n
-                if kind in OUTBOUND and subtype in ("submitted", "prepared"):
+                if kind in OUTBOUND and subtype in ("submitted", "prepared", "question"):
                     counts[subtype] += n
+        reserved = (
+            select(func.count())
+            .select_from(FriendTaskItem)
+            .join(Ticket, Ticket.id == FriendTaskItem.ticket)
+            .where(
+                FriendTaskItem.reserved(), Ticket.status == "pending", Ticket.subtype == "prepared"
+            )
+        )
+        if aid is not None:
+            reserved = reserved.where(Ticket.account == aid)
+        counts["queued"] = db.scalar(reserved)
+        counts["prepared"] -= counts["queued"]
     return counts
 
 
@@ -211,6 +234,8 @@ def inbox(
         "uncertain",
         "failed",
         "manual",
+        "question",
+        "queued",
     ] = "pending",
     q: str = Query("", max_length=100),
     page: int = Query(1, ge=1),
@@ -222,11 +247,21 @@ def inbox(
     stmt = select(Ticket).filter_by(account=aid).where(Ticket.kind.in_(types[section]))
     if kind and section == "review":
         stmt = stmt.where(Ticket.kind == kind)
-    if status == "manual":
+    reserved = select(FriendTaskItem.ticket).where(FriendTaskItem.reserved())
+    if status in ("question", "queued"):
+        require(section == "friends", "此筛选仅适用于好友申请", 422)
+        stmt = stmt.where(Ticket.status == "pending")
+        if status == "question":
+            stmt = stmt.where(Ticket.subtype == "question")
+        else:
+            stmt = stmt.where(Ticket.subtype == "prepared", Ticket.id.in_(reserved))
+    elif status == "manual":
         require(section == "groups", "手工处理列表仅适用于入群申请", 422)
         stmt = stmt.where(manual_groups())
     elif status in ("prepared", "submitted", "uncertain", "failed"):
         stmt = stmt.where(Ticket.status == "pending", Ticket.subtype == status)
+        if status == "prepared" and section == "friends":
+            stmt = stmt.where(Ticket.id.not_in(reserved))
     elif status:
         stmt = stmt.where(Ticket.status == status)
     if q := q.strip():
@@ -255,6 +290,7 @@ def inbox(
             db.scalars(stmt.order_by(Ticket.id.desc()).offset((page - 1) * size).limit(size))
         )
         ids = {v for t in rows for v in (t.qq, t.group) if v}
+        queued = set(db.scalars(reserved.where(FriendTaskItem.ticket.in_([t.id for t in rows]))))
         contacts = {
             (c.kind, c.qq): c
             for c in db.scalars(select(Contact).filter_by(account=aid).where(Contact.qq.in_(ids)))
@@ -269,6 +305,7 @@ def inbox(
             items.append(
                 {
                     **t.fields("flag"),
+                    "queued": t.id in queued and t.subtype == "prepared" and t.status == "pending",
                     "name": (person.alias or person.name) if person else "",
                     "group_name": (group.alias or group.name) if group else "",
                     "blocked": any(c and c.consent in BLOCKED for c in (person, group)),
@@ -359,7 +396,7 @@ def batch_rows(db, a, data, members, actor, *, skipped=None):
             .where(Contact.qq.in_(data.numbers))
         )
     }
-    rows, seen = [], set()
+    rows, seen, created = [], set(), []
     for number in data.numbers:
         c = existing.get(number)
         name = (
@@ -399,8 +436,17 @@ def batch_rows(db, a, data, members, actor, *, skipped=None):
         elif not data.preview:
             if friends and not c:
                 source = "QQ 号搜索" if data.by_number else "群成员 · " + data.group
-                c = contact(db, a.id, "user", number, True, source=source)
-                c.name = (name or number)[:100]
+                # Existing contacts were loaded in one query. Avoid a lookup and
+                # flush for every person in a multi-page selection.
+                db.add(
+                    Contact(
+                        account=a.id,
+                        kind="user",
+                        qq=number,
+                        source=source,
+                        name=(name or number)[:100],
+                    )
+                )
             ticket = Ticket(
                 account=a.id,
                 kind=data.kind,
@@ -411,9 +457,20 @@ def batch_rows(db, a, data, members, actor, *, skipped=None):
                 actor=actor,
             )
             db.add(ticket)
-            db.flush()
-            row["id"] = ticket.id
+            created.append((row, ticket))
         seen.add(number)
+    if created:
+        db.flush()
+    for row, ticket in created:
+        row["id"] = ticket.id
+        if data.exclude_managers or data.min_qq_level:
+            db.add(
+                MemberRequirement(
+                    ticket=ticket.id,
+                    exclude_managers=data.exclude_managers,
+                    min_qq_level=data.min_qq_level,
+                )
+            )
     return rows
 
 
@@ -458,7 +515,10 @@ async def prepare(aid: int, data: ApplicationBatch, u=Depends(staff)):
     elif data.kind == "add_friend":
         with DB() as db:
             check_group(db, aid, data.group)
+        peer = onebot.links.get(aid)
         remote = await onebot.call(aid, "get_group_member_list", group_id=int(data.group))
+        require(onebot.links.get(aid) is peer, "连接已变更，请刷新群成员", 409)
+        levels = onebot.levels_for(peer, data.group)
         require(isinstance(remote, list), "无法核验群成员名单", 502)
         needed = set(data.numbers)
         for m in remote:
@@ -466,6 +526,11 @@ async def prepare(aid: int, data: ApplicationBatch, u=Depends(staff)):
                 continue
             number = str(m.get("user_id", ""))
             if number in needed:
+                if data.min_qq_level and not onebot.qq_level(m):
+                    m = {**m, "qq_level": levels.get(number)}
+                if reason := onebot.member_exclusion(m, data):
+                    skipped[number] = reason
+                    continue
                 members[number] = str(m.get("card") or m.get("nickname") or "")[:100]
     async with hub.lock("prepare-applications", aid):
         with DB.begin() as db:

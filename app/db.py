@@ -138,6 +138,54 @@ class RequestAttempt(Base):
     outcome = Column(String(16), nullable=False, default="sending")
 
 
+class MemberRequirement(Base):
+    """Keep the original selection criteria even if a draft is submitted later."""
+
+    __tablename__ = "member_requirements"
+    ticket = Column(ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True)
+    exclude_managers = Column(Boolean, nullable=False)
+    min_qq_level = Column(Integer, nullable=False)
+
+
+class FriendTask(Row):
+    """One operator-confirmed list. Timing is relative to the last result."""
+
+    __tablename__ = "friend_tasks"
+    account = Column(ForeignKey("accounts.id"), nullable=False, index=True)
+    author = Column(ForeignKey("users.id"), nullable=False)
+    actor = Column(String(64), nullable=False)
+    qq = Column(String(20), nullable=False)
+    protocol = Column(String(16), nullable=False)
+    minimum = Column(Integer, nullable=False)
+    maximum = Column(Integer, nullable=False)
+    state = Column(String(16), nullable=False, index=True, default="active")
+    next_at = Column(BigInteger, default=0, nullable=False)
+    detail = Column(Text, default="", nullable=False)
+
+
+class FriendTaskItem(Row):
+    __tablename__ = "friend_task_items"
+    __table_args__ = (
+        Index("ix_friend_task_order", "task", "state", "id"),
+        Index(
+            "uq_friend_task_reservation",
+            "ticket",
+            unique=True,
+            sqlite_where=text("state IN ('waiting', 'running')"),
+            postgresql_where=text("state IN ('waiting', 'running')"),
+        ),
+    )
+    task = Column(ForeignKey("friend_tasks.id"), nullable=False)
+    ticket = Column(ForeignKey("tickets.id"), nullable=False, index=True)
+    signature = Column(String(64), nullable=False)
+    state = Column(String(16), nullable=False, default="waiting")
+    reason = Column(Text, nullable=False, default="")
+
+    @classmethod
+    def reserved(cls):
+        return cls.state.in_(("waiting", "running"))
+
+
 class GroupCreation(Row):
     """A durable one-shot claim. Never store client IDs or a list of invitees."""
 

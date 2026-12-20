@@ -53,29 +53,39 @@ const step = ref(0),
   fileName = ref(''),
   skippedOnly = ref(false)
 const byNumber = computed(() => friends.value && !group.value)
+const memberFilters = ref<Row>({})
 const numbers = computed(() => raw.value.split(/[\s,，、;；]+/).filter(Boolean))
+const reviewPage = ref(1)
 const rows = computed<Row[]>(
   () => result.value?.items.filter((i: Row) => !skippedOnly.value || i.reason) || [],
 )
 const skipped = computed(() => (result.value ? result.value.items.length - result.value.count : 0))
 const disabled = computed(
   () =>
-    !numbers.value.length || numbers.value.length > 100 || !!numbers.value.find((k) => k.length > 64),
+    !numbers.value.length ||
+    (!group.value && numbers.value.length > 100) ||
+    !!numbers.value.find((k) => k.length > 64),
 )
 let session = 0,
   aid = 0
-function show(gid = '', chosen: string[] = [], search = false) {
+function show(gid = '', chosen: string[] = [], search = false, filters: Row = {}) {
   session++
   aid = state.aid
   group.value = gid
+  memberFilters.value = gid ? filters : {}
   friends.value = !!gid || search
   step.value = 0
   result.value = undefined
+  reviewPage.value = 1
   raw.value = chosen.join('\n')
   fileName.value = ''
   verification.value = ''
   skippedOnly.value = false
   visible.value = true
+}
+function toggleSkipped() {
+  skippedOnly.value = !skippedOnly.value
+  reviewPage.value = 1
 }
 function showNumbers() {
   show('', [], true)
@@ -129,6 +139,7 @@ async function check(preview: boolean, send = false) {
       kind: friends.value ? 'add_friend' : 'join_group',
       group: group.value,
       by_number: byNumber.value,
+      ...memberFilters.value,
       numbers: targets,
       verification: verification.value,
       preview,
@@ -140,6 +151,7 @@ async function check(preview: boolean, send = false) {
       response.items = reviewed.map((r) => (r.reason ? r : accepted[index++]))
     }
     result.value = response
+    reviewPage.value = 1
     skippedOnly.value = false
     step.value = preview ? 1 : 2
     if (!preview) {
@@ -221,6 +233,8 @@ function visit() {
           <UserRoundPlus :size="20" />
           <span>来自群 {{ group }}</span>
           <b>已选 {{ numbers.length }} 人</b>
+          <small v-if="memberFilters.exclude_managers">已排除群主及管理员</small>
+          <small v-if="memberFilters.min_qq_level">QQ ≥ {{ memberFilters.min_qq_level }} 级</small>
         </div>
         <template v-else>
           <div>
@@ -295,12 +309,7 @@ function visit() {
         <div class="chosen">
           <component :is="step === 2 ? CircleCheck : ListChecks" :size="21" />
           <b>{{ step === 2 ? '已登记' : '可登记' }} {{ result.count }} 条</b>
-          <button
-            v-if="skipped"
-            class="text-link"
-            :aria-pressed="skippedOnly"
-            @click="skippedOnly = !skippedOnly"
-          >
+          <button v-if="skipped" class="text-link" :aria-pressed="skippedOnly" @click="toggleSkipped">
             {{ skippedOnly ? '显示全部' : '仅看跳过' }} · {{ skipped }}
           </button>
           <span v-else>无重复或异常</span>
@@ -311,8 +320,12 @@ function visit() {
         >
           本批验证消息为空。想让对方知道你是谁，可点“修改”补充说明。
         </p>
-        <div class="preview-rows">
-          <div class="item" v-for="(r, i) in rows" :key="i">
+        <div class="preview-rows" :key="reviewPage + String(skippedOnly)">
+          <div
+            class="item"
+            v-for="(r, i) in rows.slice((reviewPage - 1) * 50, reviewPage * 50)"
+            :key="i"
+          >
             <div class="flex">
               <b class="clamp">{{ r.name || (friends ? 'QQ ' + r.number : '群 ' + r.number) }}</b>
               <small v-if="r.name" class="muted">{{ r.number }}</small>
@@ -333,6 +346,7 @@ function visit() {
             </span>
           </div>
         </div>
+        <Pager v-if="rows.length > 50" v-model="reviewPage" :size="50" :total="rows.length" />
       </template>
       <div v-if="direct" class="handoff">
         <Users :size="17" />

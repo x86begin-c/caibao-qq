@@ -103,6 +103,8 @@ async def run(sock, port, webui=None):
                             return {"state": "missing"}
                         return {"state": "outgoing"}
                     if packet["action"] == "inspect":
+                        if packet["target"].startswith("4123") and packet["target"].endswith("4"):
+                            return {"state": "question"}
                         self.prepared = packet
                         return {"state": "ready", "rule": 1}
                     assert packet["action"] == "apply" and packet["confirmed"]
@@ -148,6 +150,19 @@ async def run(sock, port, webui=None):
                 "role": "member",
             }
             test_requests = os.getenv("UI_TEST_REQUESTS") == "1"
+            task_members = {}
+            if os.getenv("UI_TEST_NAPCAT_FRIENDS") == "1":
+                for offset, client in enumerate(("桌面", "手机")):
+                    for i in range(115):
+                        number = 4150000000 + offset * 1000 + i
+                        task_members[number] = {
+                            **candidate,
+                            "user_id": number,
+                            "nickname": f"{client}群友 {i}",
+                            "role": {0: "owner", 1: "admin"}.get(i, "member"),
+                            "level": "70",
+                            "qq_level": {2: 9, 3: 0}.get(i, 10),
+                        }
             announced = False
             async for raw in ws:
                 action = json.loads(raw)
@@ -178,6 +193,8 @@ async def run(sock, port, webui=None):
                 }.get(op)
                 if test_requests and op == "get_stranger_info":
                     value = {"user_id": action["params"]["user_id"], "nickname": "按号查找测试"}
+                    if value["user_id"] in task_members and value["user_id"] % 1000 == 4:
+                        value["qqLevel"] = 10
                 if test_requests and op == "get_group_list" and not announced:
                     announced = True
                     if os.getenv("UI_TEST_REPORTS") == "1":
@@ -226,7 +243,12 @@ async def run(sock, port, webui=None):
                                 )
                             )
                         )
-                if test_requests and op == "get_group_member_list":
+                if task_members and op == "get_group_member_list":
+                    value = [
+                        {**m, "qq_level": 0} if 4 <= n % 1000 <= 8 else m
+                        for n, m in task_members.items()
+                    ]
+                elif test_requests and op == "get_group_member_list":
                     value.extend(
                         {**candidate, "user_id": 34567891 + i, "nickname": f"群成员 {i + 2}"}
                         for i in range(28)
@@ -244,6 +266,10 @@ async def run(sock, port, webui=None):
                     and action["params"]["user_id"] == 12345678
                 ):
                     value = {**candidate, "user_id": 12345678, "role": "owner"}
+                elif op == "get_group_member_info" and task_members:
+                    value = task_members[action["params"]["user_id"]]
+                    if value["user_id"] % 1000 == 4:
+                        value = {**value, "qq_level": 0}
                 elif op == "get_group_member_info":
                     assert action["params"]["user_id"] == 34567890
                     # The next explicit sync sees the independently accepted request.

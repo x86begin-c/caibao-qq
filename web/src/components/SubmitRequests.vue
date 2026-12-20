@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Send, ShieldCheck } from 'lucide-vue-next'
 import {
   api,
@@ -12,15 +12,37 @@ import {
   warn,
   type Row,
 } from '../state'
-import BatchProgress from './BatchProgress.vue'
+import FriendTasks from './FriendTasks.vue'
 import GroupDispatch from './GroupDispatch.vue'
 const nativeGroups = ref<InstanceType<typeof GroupDispatch>>()
 const emit = defineEmits<{ finished: [] }>()
-const progress = ref<InstanceType<typeof BatchProgress>>()
+const tasks = ref<InstanceType<typeof FriendTasks>>()
+const timing = ref<'now' | 'fixed' | 'random'>('now')
+const fixed = ref(60),
+  shortest = ref(1),
+  longest = ref(60)
+const bounds = computed(() =>
+  timing.value === 'now'
+    ? [0, 0]
+    : timing.value === 'fixed'
+      ? [fixed.value, fixed.value]
+      : [shortest.value, longest.value],
+)
+const invalidTime = computed(
+  () =>
+    timing.value !== 'now' &&
+    (bounds.value.some((n) => !Number.isInteger(n) || n < 1 || n > 86400) ||
+      bounds.value[0] > bounds.value[1]),
+)
 const visible = ref(false),
   accepted = ref(false),
   working = ref(false)
+const reviewPage = ref(1)
 const rows = ref<Row[]>([])
+const remaining = computed(() => rows.value.filter((r) => !r.question))
+const unavailable = computed(
+  () => !remaining.value.length || invalidTime.value || rows.value.some((r) => r.checkFailed),
+)
 const label = (row: Row) => (row.name ? row.name + ' · QQ ' + row.qq : 'QQ ' + row.qq)
 const checking = ref(false)
 let aid = 0
@@ -34,9 +56,14 @@ async function inspect(row: Row) {
       undefined,
       true,
     )
-    row.requirement = result.rule === 0 ? '允许直接添加' : '需要对方通过验证'
+    if (result.id !== row.id) throw new Error('名单已变更，请重新核对')
+    row.question = result.code === 'friend_question'
+    row.requirement = row.question
+      ? '需在 QQ 作答，已从本次名单跳过'
+      : result.reason || (result.rule === 0 ? '允许直接添加' : '需要对方通过验证')
     row.noGreeting = result.rule === 1 && !row.body?.trim()
-    row.checkFailed = false
+    row.checkFailed = !row.question && ![0, 1].includes(result.rule)
+    accepted.value = false
   } catch (error) {
     row.requirement = error instanceof Error ? error.message : '核对失败，未发送'
     row.noGreeting = false
@@ -62,8 +89,12 @@ function open(items: Row[]) {
   )
     return
   aid = state.aid
+  reviewPage.value = 1
   rows.value = items.map((t) => ({ ...t }))
   accepted.value = false
+  timing.value = 'now'
+  fixed.value = longest.value = 60
+  shortest.value = 1
   visible.value = true
 }
 defineExpose({ open, resumeGroups: () => nativeGroups.value?.open() })
@@ -74,36 +105,32 @@ async function send() {
     working.value ||
     aid !== state.aid ||
     !canWrite.value ||
-    rows.value.some((r) => r.checkFailed)
+    unavailable.value
   )
     return
   if (!directFriends(selected.value) || !selected.value?.online)
     return warn('请先连接支持提交申请的 QQ 账号')
-  visible.value = false
   working.value = true
+  const source = aid
   try {
-    await progress.value?.run(
-      '提交好友申请',
-      rows.value,
-      label,
-      async (t) => {
-        const response = await api(
-          base(aid) + '/requests/submit',
-          'POST',
-          { ids: [t.id], confirmed: true },
-          true,
-        )
-        const r = response.items?.[0]
-        if (!r || r.id !== t.id || r.state === 'uncertain')
-          throw new UnconfirmedOperation(r?.reason || '未收到申请回执')
-        if (!['confirmed', 'submitted'].includes(r.state)) throw new Error(r.reason || '申请未提交')
-        return r.reason
-      },
-      true,
-    )
+    const [minimum, maximum] = bounds.value
+    const task = await api(base(aid) + '/friend-tasks', 'POST', {
+      ids: remaining.value.map((t) => t.id),
+      minimum,
+      maximum,
+      confirmed: true,
+    })
+    if (source !== state.aid) return
+    visible.value = false
+    tasks.value?.open(task.id)
+  } catch (e) {
+    if (e instanceof UnconfirmedOperation && source === state.aid) {
+      visible.value = false
+      warn('未取得创建回执，请先核对添加任务，勿重复提交。')
+      tasks.value?.open()
+    }
   } finally {
     working.value = false
-    emit('finished')
   }
 }
 </script>
@@ -114,6 +141,8 @@ async function send() {
     width="490px"
     destroy-on-close
     :close-on-click-modal="false"
+    :show-close="!working"
+    :close-on-press-escape="!working"
     title="确认提交好友申请"
   >
     <div class="stack">
@@ -121,15 +150,15 @@ async function send() {
         <b>QQ {{ selected?.qq }}</b>
         <span class="muted">共 {{ rows.length }} 条</span>
       </div>
-      <div class="review-list">
-        <div v-for="r in rows" :key="r.id">
+      <div class="review-list" :key="reviewPage">
+        <div v-for="r in rows.slice((reviewPage - 1) * 50, reviewPage * 50)" :key="r.id">
           <div class="between">
             <b class="clamp">{{ label(r) }}</b>
             <small class="muted">{{ r.group ? '来自群 ' + r.group : '按 QQ 号添加' }}</small>
           </div>
           <p class="break">{{ r.body || '未填写验证消息' }}</p>
           <div v-if="selected?.friend_applications === 'napcat'" class="between">
-            <small :class="r.checkFailed ? 'note amber' : 'muted'">
+            <small class="break" :class="r.checkFailed || r.question ? 'warn' : 'muted'">
               {{ r.requirement || '检查要求只查询，不会发送申请' }}
             </small>
             <el-button
@@ -146,10 +175,62 @@ async function send() {
           </p>
         </div>
       </div>
+      <Pager v-if="rows.length > 50" v-model="reviewPage" :size="50" :total="rows.length" />
+      <div class="timing" v-if="rows.length > 1">
+        <div class="between">
+          <b>添加间隔</b>
+          <small class="muted">轮到任务时先处理首人</small>
+        </div>
+        <el-radio-group v-model="timing" aria-label="添加间隔" :disabled="working">
+          <el-radio-button value="now">立即逐条</el-radio-button>
+          <el-radio-button value="fixed">固定间隔</el-radio-button>
+          <el-radio-button value="random">随机间隔</el-radio-button>
+        </el-radio-group>
+        <div class="delay-fields" v-if="timing === 'fixed'">
+          <span>每隔</span>
+          <el-input-number
+            v-model="fixed"
+            :precision="0"
+            :min="1"
+            :max="86400"
+            :value-on-clear="60"
+            aria-label="固定秒数"
+            controls-position="right"
+          />
+          <span>秒添加一人</span>
+        </div>
+        <div class="delay-fields" v-else-if="timing === 'random'">
+          <el-input-number
+            v-model="shortest"
+            :precision="0"
+            :min="1"
+            :max="86400"
+            :value-on-clear="1"
+            aria-label="最短秒数"
+            controls-position="right"
+          />
+          <span>至</span>
+          <el-input-number
+            v-model="longest"
+            :precision="0"
+            :min="1"
+            :max="86400"
+            :value-on-clear="60"
+            aria-label="最长秒数"
+            controls-position="right"
+          />
+          <span>秒</span>
+        </div>
+        <small class="warn" v-if="invalidTime">请填写有效秒数，最短间隔不得超过最长间隔。</small>
+      </div>
+      <p class="note amber" v-if="rows.length > remaining.length">
+        {{ rows.length - remaining.length }} 人需在 QQ 作答，已列入「待答题」。本次仅处理其余
+        {{ remaining.length }} 人。
+      </p>
       <div class="terms">
         <ShieldCheck :size="17" />
         <span>
-          逐条提交，遇到拒绝、断线或回执不明会停止。发出后无法从财宝撤回。QQ 有外发记录也需对方确认收到。
+          确认后加入「添加任务」，关闭网页仍会继续。遇到好友答题只跳过该人。账号安全验证、拒绝、断线或回执不明时停止。已发送的申请无法撤回。
         </span>
       </div>
       <el-checkbox v-model="accepted" class="consent">
@@ -162,21 +243,19 @@ async function send() {
     </div>
     <template #footer>
       <div class="actions end">
-        <el-button @click="visible = false">暂不提交</el-button>
+        <el-button :disabled="working" @click="visible = false">暂不提交</el-button>
         <el-button
           type="primary"
           :icon="Send"
           @click="send"
-          :disabled="
-            !accepted || !selected?.online || checking || working || rows.some((r) => r.checkFailed)
-          "
+          :disabled="!accepted || !selected?.online || checking || working || unavailable"
         >
-          确认提交（{{ rows.length }}）
+          确认提交（{{ remaining.length }}）
         </el-button>
       </div>
     </template>
   </el-dialog>
-  <BatchProgress ref="progress" />
+  <FriendTasks ref="tasks" @finished="emit('finished')" />
   <GroupDispatch ref="nativeGroups" @finished="emit('finished')" />
 </template>
 <style scoped>
@@ -202,8 +281,59 @@ async function send() {
 .review-list p {
   margin-top: 4px;
 }
-.review-list small {
-  white-space: nowrap;
+.review-list .between {
+  gap: 8px;
+}
+.review-list .between > :deep(.el-button) {
+  flex-shrink: 0;
+}
+.timing {
+  display: grid;
+  gap: 9px;
+  background: var(--pale);
+  border-radius: 12px;
+  padding: 12px;
+}
+.timing .el-radio-group {
+  display: flex;
+  flex-wrap: nowrap;
+}
+.timing .el-radio-button {
+  flex: 1;
+  min-width: 0;
+}
+.timing :deep(.el-radio-button__inner) {
+  width: 100%;
+  padding-inline: 6px;
+}
+.delay-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.delay-fields .el-input-number {
+  width: 105px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.delay-fields span {
+  flex-shrink: 0;
+}
+@media (max-width: 440px) {
+  .timing {
+    padding: 9px;
+  }
+  .timing :deep(.el-radio-button__inner) {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .review-list {
+    max-height: 25vh;
+  }
+  .delay-fields {
+    gap: 5px;
+  }
 }
 .terms {
   display: flex;

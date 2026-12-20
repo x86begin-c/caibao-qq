@@ -94,7 +94,7 @@ cd ..
 1. 构建后运行上述测试。浏览器检查重点包括短屏上能看全确认按钮、切换 QQ 后重新核验、电脑收到手机操作回执，以及重连后消息总数不变。
 2. 在独立目录和独立端口验证 `docker compose config --quiet` 与 `docker compose up -d --build --wait`。确认以非 root 用户运行，`/health` 返回成功，首次初始化、登录和备份可用。重启并确认会话、客户和任务数据仍存在。避免将测试容器指向正式卷。PostgreSQL 配置见 [运维文档](deployment.md)。
 3. 打包前保留 `web/node_modules` 和 `web/dist`，在根目录执行 `python scripts/release.py`。脚本收集前端生产依赖许可证、按明确文件清单生成 ZIP，校验压缩包并输出同名 `.zip.sha256`。不会包含工作区数据、密钥、环境变量文件、上游源码、浏览器、缓存或虚拟环境。
-4. Linux 在包旁运行 `sha256sum -c caibao-1.8.11.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.8.11.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
+4. Linux 在包旁运行 `sha256sum -c caibao-1.8.13.zip.sha256`，Windows PowerShell 用 `Get-FileHash .\caibao-1.8.13.zip -Algorithm SHA256` 比对校验文件。另解压一份到可写目录，试启动发布包，检查没有 Node.js 时原生启动能读取预构建前端。
 5. 可用 `examples/order-review.json` 和 `scripts/sign_webhook.py` 做本机联调。测试重复签名事件只触发一次，审批在重启后仍可继续。详细步骤见 [工作流与网站适配器](integrations.md)。
 
 ## Windows 版打包与验收
@@ -104,7 +104,7 @@ cd ..
 构建机还需要 Node.js 22.12+ 和 npm。脚本校验官方 Node.js 24.22.3 x64 压缩包与 node.exe，按 `bridge/package-lock.json` 在干净临时目录运行 `npm ci --ignore-scripts --no-bin-links`。仅从该目录收录协议依赖，避免带入已有的开发环境。解压后运行 `start-windows.cmd --check`，再用 **启动财宝-Icalingua++.cmd** 验证不安装 NapCat 也能打开后台。
 
 1. 先完成通用包，再在 Python 3.11+ 的构建环境运行 `python scripts/windows_package.py`。脚本从 Python 官方站点获取固定 SHA-256 的 Windows x64 嵌入版，从 `requirements-windows.txt` 锁定的二进制轮子安装依赖，保留各自许可证和 CPython 的 `runtime/LICENSE.txt`。可通过 `--cache` 指定已下载的 ZIP 和 `wheels` 子目录。无需提供 QQ 文件。
-2. 以 `Get-FileHash .\caibao-1.8.11-windows-x64.zip -Algorithm SHA256` 校验 Windows ZIP，解压到带中文和空格的短路径。运行 `.\start-windows.cmd --check`，确认依赖完整。用新用户目录双击启动，暂不导入，核对首次初始化、登录、备份、缺失组件提示和重启后数据保留。
+2. 以 `Get-FileHash .\caibao-1.8.13-windows-x64.zip -Algorithm SHA256` 校验 Windows ZIP，解压到带中文和空格的短路径。运行 `.\start-windows.cmd --check`，确认依赖完整。用新用户目录双击启动，暂不导入，核对首次初始化、登录、备份、缺失组件提示和重启后数据保留。
 3. 在真实 Windows 10 / 11 x64 上由本人导入获许可的兼容包。检查原目录不变，端口只监听回环地址。确认扫码后账号身份与手机一致，重新启动核对恢复偏好，确认关闭后台不会影响其他 QQ 进程。多账号时检查目录、私密密钥和端口分别独立。设备凭据、二维码与密钥不得出现在测试报告中。
 
 4. 对自用离线包断网运行 `.\start-windows.cmd --check`，核对内置组件。用独立测试目录安装 4.18.42、切到 QQ 9.9.38 + 4.20.0、切回并再次启动。核对版本和账号位置，确保没有退回要求手填管理链接。检查导出内容与发行清单一致，未包含已有账号文件。真实扫码需恢复网络。
@@ -154,9 +154,12 @@ cd ..
 
 ### 服务器好友申请回归
 
-- 运行 `python -m pytest tests/test_napcat_friends.py tests/test_server_qq.py`、`npm test --prefix bridge` 和 `node scripts/napcat-friends-test.mjs`。浏览器用隔离数据库、模拟 OneBot 连接和模拟好友服务，不会联系真实用户。
+- 运行 `python -m pytest tests/test_napcat_friends.py tests/test_friend_tasks.py tests/test_server_qq.py`、`npm test --prefix bridge` 和 `node scripts/napcat-friends-test.mjs`。浏览器用隔离数据库、模拟 OneBot 连接和模拟好友服务，不会联系真实用户。
 - 在单独的 Compose 测试项目演练托管升级和回退，核对原密钥、卷、HTTPS 和邻近服务。确认配对卷保持对 QQ 只读、没有新增公网端口。客户端唤醒后验证真实扫码和好友通道。
 - 用同意测试的账号核对单个与批量、按号与群成员、已是好友、拒绝、需答题、断线和重复操作。检查要求不产生提交记录。提交有明确受理回执才进入等待核验，断线或回执不明时不得自动重发。申请是否送达要单独在接收端核对。
+- 模拟 24 人提交，第 2 人明确需要答题。检查该条没有发送尝试，待答题 1 人，发送端受理 23 人。账号安全验证、拒绝、异常回执保持停止行为。测试重启打断发送、重复创建、权限和验证语变化，均不得自动重发。
+- 用桌面 Chromium 和手机 WebKit 筛选 115 人，排除群主、管理员、9 级和等级缺失各一人，恰好 10 级仍可选择。模拟列表缺少等级，分别用成员详情和资料中的 QQ 等级补查，检查未知成员仍被排除，新增达标成员未自动选中。跨页全选 111 人后在另一页取消和恢复，确认发送前再次检查群成员角色和 QQ 等级。首人完成后离开页面，重新进入任务列表暂停、继续、取消，确认其余 110 人可按搜索结果跨页选回。
+- 用可控时钟测试固定 60 秒、随机 1～60 秒两端及同一账号排队。模拟接口失败应暂停该账号其余活动任务，未核对记录前无自动续发。
 - 对大于有符号 32 位上限的 QQ 号、被隐藏的内部标识、返回另一个人的资料、错误的发起方向、旧记录和延迟记录进行回归。模拟只返回目标回执、两次只读复查仍无结果，确认单次写入并停止后续提交。
 - 对同一目标分别构造旧记录、时间重叠、分批回调、号码占位和可疑标记。检查旧记录不算本次成功，延迟到达的匹配记录可被识别，含验证数据的零返回码会停止批次且不会回传原始内容。刷新网页后保留明确的核对结果。模拟收件端和真实收件端应分别验收。
 - 关闭快捷登录、有其他扫码窗口、客户端在正常取码、已在线或恢复账号不同时，不应触发额外登录。已开启恢复且原账号重建后停在等待取码时，核对原身份自动上线，断线重连不得触发第二次恢复或重复好友申请。

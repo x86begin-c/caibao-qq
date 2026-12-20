@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Copy,
@@ -26,9 +26,16 @@ import {
   type Row,
 } from '../state'
 import RequestBatch from './RequestBatch.vue'
+import FriendTasks from './FriendTasks.vue'
 import QQProfileLink from './QQProfileLink.vue'
 const batch = ref<InstanceType<typeof RequestBatch>>()
+const tasks = ref<InstanceType<typeof FriendTasks>>()
 const chosen = ref<string[]>([])
+const selectedNumbers = computed(() => new Set(chosen.value))
+const excludeManagers = ref(false)
+const filterLevel = ref(false)
+const minLevel = ref(10)
+const minimum = computed(() => (filterLevel.value ? minLevel.value || 10 : 0))
 const syncing = ref(false),
   accountId = state.aid
 const showSelected = ref(false)
@@ -49,6 +56,7 @@ const search = ref(''),
 const relations: Row = {
   available: '可申请',
   prepared: '待添加',
+  question: '待答题',
   failed: '提交失败',
   uncertain: '待核实',
   sending: '提交中',
@@ -57,16 +65,78 @@ const relations: Row = {
   self: '当前账号',
   blocked: '拒绝联系',
 }
-const filtered = computed(() =>
+const matches = computed(() =>
   members.value.filter(
     (m) =>
-      (!showSelected.value || chosen.value.includes(String(m.user_id))) &&
+      (!excludeManagers.value || m.role === 'member') &&
       (!relation.value || m.relation === relation.value) &&
       [m.user_id, m.nickname, m.card]
         .join(' ')
         .toLowerCase()
         .includes(search.value.trim().toLowerCase()),
   ),
+)
+const unknownLevel = computed(() => matches.value.filter((m) => m.qq_level == null).length)
+const missingLevels = computed(() =>
+  matches.value.filter((m) => m.relation === 'available' && m.qq_level == null),
+)
+const levelProgress = ref<{ done: number; total: number }>()
+const levelNotice = ref('')
+let levelRequest = 0
+function cancelLevels() {
+  levelRequest++
+  levelProgress.value = undefined
+  levelNotice.value = ''
+}
+watch([drawer, gid, filterLevel, excludeManagers, relation, search, () => state.aid], cancelLevels)
+onBeforeUnmount(cancelLevels)
+async function lookupLevels() {
+  if (!gid.value || accountId !== state.aid || !minimum.value || levelProgress.value) return
+  const pending = [...missingLevels.value]
+  const request = ++levelRequest
+  const source = gid.value
+  let found = 0
+  levelNotice.value = ''
+  levelProgress.value = { done: 0, total: pending.length }
+  try {
+    for (let i = 0; i < pending.length; i += 4) {
+      if (request !== levelRequest || source !== gid.value || state.aid !== accountId || !drawer.value)
+        return
+      const batch = pending.slice(i, i + 4)
+      const values = await api<Row[]>(
+        base(accountId) + '/groups/' + source + '/member-levels',
+        'POST',
+        {
+          numbers: batch.map((m) => String(m.user_id)),
+        },
+        true,
+      )
+      if (request !== levelRequest || source !== gid.value || state.aid !== accountId || !drawer.value)
+        return
+      for (const m of batch) {
+        const level = values.find((v) => v.user_id === String(m.user_id))?.qq_level
+        if (Number.isInteger(level) && level > 0) {
+          m.qq_level = level
+          found++
+        }
+      }
+      levelProgress.value = { done: i + batch.length, total: pending.length }
+    }
+    levelNotice.value = '已补查 ' + pending.length + ' 人，取得 ' + found + ' 人的 QQ 等级'
+  } catch (e) {
+    if (request === levelRequest)
+      levelNotice.value = '补查已停止。' + (e instanceof Error ? e.message : '请刷新群成员后再试')
+  } finally {
+    if (request === levelRequest) levelProgress.value = undefined
+  }
+}
+const eligibleMatches = computed(() =>
+  matches.value.filter((m) => !minimum.value || (m.qq_level != null && m.qq_level >= minimum.value)),
+)
+const filtered = computed(() =>
+  showSelected.value
+    ? eligibleMatches.value.filter((m) => selectedNumbers.value.has(String(m.user_id)))
+    : eligibleMatches.value,
 )
 const rows = computed(() => filtered.value.slice((page.value - 1) * 25, page.value * 25))
 const available = computed(() =>
@@ -76,15 +146,21 @@ const pageNumbers = computed(() =>
   rows.value.filter((m) => m.relation === 'available').map((m) => String(m.user_id)),
 )
 const checked = computed(
-  () => !!pageNumbers.value.length && pageNumbers.value.every((n) => chosen.value.includes(n)),
+  () => !!pageNumbers.value.length && pageNumbers.value.every((n) => selectedNumbers.value.has(n)),
 )
+const allChecked = computed(
+  () => !!available.value.length && available.value.every((n) => selectedNumbers.value.has(n)),
+)
+function flipAll() {
+  if (allChecked.value) resetSelection()
+  else chosen.value = [...available.value]
+}
 function flipPage() {
   if (checked.value) chosen.value = chosen.value.filter((n) => !pageNumbers.value.includes(n))
   else addNumbers(pageNumbers.value)
 }
 function addNumbers(numbers: string[]) {
   const combined = [...new Set([...chosen.value, ...numbers])]
-  if (combined.length > 100) return warn('每批最多 100 人，请缩小筛选范围或分批添加')
   chosen.value = combined
 }
 function resetSelection() {
@@ -93,6 +169,12 @@ function resetSelection() {
 }
 watch(showSelected, () => {
   page.value = 1
+})
+watch([search, relation, excludeManagers, minimum], () => {
+  page.value = 1
+  const matching = new Set(eligibleMatches.value.map((m) => String(m.user_id)))
+  chosen.value = chosen.value.filter((n) => matching.has(n))
+  if (!chosen.value.length) showSelected.value = false
 })
 watch(
   () => filtered.value.length,
@@ -110,7 +192,10 @@ function saved(items: Row[]) {
 }
 function beginBatch() {
   if (!chosen.value.length) return
-  batch.value?.show(gid.value, [...chosen.value])
+  batch.value?.show(gid.value, [...chosen.value], false, {
+    exclude_managers: excludeManagers.value,
+    min_qq_level: minimum.value,
+  })
 }
 let sequence = 0
 let lookup = 0
@@ -139,6 +224,8 @@ async function show(g?: Row, bulk = false) {
   page.value = 1
   search.value = ''
   relation.value = ''
+  excludeManagers.value = filterLevel.value = false
+  minLevel.value = 10
   members.value = []
   gid.value = g?.qq || ''
   groups.value = g ? [g] : []
@@ -147,6 +234,7 @@ async function show(g?: Row, bulk = false) {
   else await groupOptions()
 }
 async function load() {
+  cancelLevels()
   const current = ++sequence
   resetSelection()
   loading.value = true
@@ -174,7 +262,11 @@ function review() {
   tickets('add_friend')
 }
 function select(m: Row) {
-  if (directFriends(selected.value)) return batch.value?.show(gid.value, [String(m.user_id)])
+  if (directFriends(selected.value))
+    return batch.value?.show(gid.value, [String(m.user_id)], false, {
+      exclude_managers: excludeManagers.value,
+      min_qq_level: minimum.value,
+    })
   person.value = m
   verification.value = ''
 }
@@ -211,6 +303,7 @@ defineExpose({ show })
 </script>
 <template>
   <RequestBatch ref="batch" @saved="saved" @navigate="close" @finished="close" />
+  <FriendTasks ref="tasks" @finished="close" />
   <el-drawer
     :model-value="drawer"
     title="群成员 · 添加群好友"
@@ -253,6 +346,7 @@ defineExpose({ show })
           :loading="loading"
         />
         <el-button :icon="ClipboardList" @click="review">添加记录</el-button>
+        <el-button v-if="directFriends(selected)" @click="tasks?.open()">添加任务</el-button>
       </div>
       <div class="pick-mode">
         <div class="flex">
@@ -260,7 +354,7 @@ defineExpose({ show })
           <p>
             {{
               multiple
-                ? '跨页保留已选项。切换群或刷新会清空选择。'
+                ? '全选覆盖所有页。调整筛选会移除不再符合条件的已选成员。'
                 : directFriends(selected)
                   ? '勾选已同意接收申请的群友，核对名单后提交。'
                   : '可单独添加，也可以批量勾选后在 QQ 中提交。'
@@ -319,18 +413,73 @@ defineExpose({ show })
             <el-option v-for="(v, k) in relations" :label="v" :value="k" :key="k" />
           </el-select>
         </div>
+        <div class="member-filters">
+          <el-checkbox v-model="excludeManagers">排除群主和管理员</el-checkbox>
+          <div class="level-filter">
+            <el-checkbox v-model="filterLevel">QQ 等级至少</el-checkbox>
+            <el-input-number
+              v-model="minLevel"
+              aria-label="最低 QQ 等级"
+              :disabled="!filterLevel"
+              :precision="0"
+              :min="1"
+              :max="999"
+              :value-on-clear="10"
+              size="small"
+            />
+            <span>级</span>
+          </div>
+          <small v-if="minimum && unknownLevel" class="muted">
+            {{ unknownLevel }} 人未返回 QQ 等级，已排除
+          </small>
+        </div>
+        <div
+          v-if="minimum && (levelProgress || missingLevels.length || levelNotice)"
+          class="level-lookup note"
+        >
+          <template v-if="levelProgress">
+            <span>正在补查 QQ 等级 · {{ levelProgress.done }} / {{ levelProgress.total }}</span>
+            <el-button size="small" @click="cancelLevels">停止补查</el-button>
+            <el-progress
+              :percentage="Math.round((100 * levelProgress.done) / levelProgress.total)"
+              :show-text="false"
+            />
+          </template>
+          <template v-else-if="selected?.protocol !== 'icalingua'">
+            <span>
+              {{ levelNotice || '可从 QQ 资料补查符合当前筛选的可申请成员。只查等级，不发申请。' }}
+            </span>
+            <el-button
+              v-if="missingLevels.length"
+              type="primary"
+              size="small"
+              :disabled="loading || !selected?.online"
+              @click="lookupLevels"
+            >
+              补查等级（{{ missingLevels.length }}）
+            </el-button>
+          </template>
+          <span v-else>
+            当前连接没有返回这些成员的 QQ 等级。可切换到托管 NapCat 补查，群内等级不计入。
+          </span>
+        </div>
         <div v-if="multiple" class="check-bar">
           <el-checkbox
+            :model-value="allChecked"
+            :indeterminate="!allChecked && !!chosen.length"
+            :disabled="!available.length || !!levelProgress"
+            @change="flipAll"
+          >
+            跨页全选（{{ available.length }}）
+          </el-checkbox>
+          <el-checkbox
             :model-value="checked"
-            :indeterminate="!checked && pageNumbers.some((n) => chosen.includes(n))"
+            :indeterminate="!checked && pageNumbers.some((n) => selectedNumbers.has(n))"
             :disabled="!pageNumbers.length"
             @change="flipPage"
           >
-            本页可申请
+            全选本页
           </el-checkbox>
-          <button class="text-link" :disabled="!available.length" @click="addNumbers(available)">
-            选择筛选结果（{{ available.length }}）
-          </button>
           <button
             v-if="chosen.length || showSelected"
             class="text-link"
@@ -342,22 +491,27 @@ defineExpose({ show })
         <div v-loading="loading">
           <Empty
             v-if="!filtered.length"
-            :title="loading ? '正在获取可访问的成员' : '暂无匹配的群成员'"
+            :title="
+              loading
+                ? '正在获取可访问的成员'
+                : levelProgress
+                  ? '正在核对等级'
+                  : minimum && missingLevels.length
+                    ? '暂无已核实达到等级的成员'
+                    : '暂无匹配的群成员'
+            "
           />
           <div
             class="person"
             v-for="m in rows"
             :key="m.user_id"
-            :class="{ picked: multiple && chosen.includes(String(m.user_id)) }"
+            :class="{ picked: multiple && selectedNumbers.has(String(m.user_id)) }"
           >
             <el-checkbox
               v-if="multiple"
               :aria-label="'选择成员 ' + m.user_id"
-              :disabled="
-                m.relation !== 'available' ||
-                (chosen.length >= 100 && !chosen.includes(String(m.user_id)))
-              "
-              :model-value="chosen.includes(String(m.user_id))"
+              :disabled="m.relation !== 'available'"
+              :model-value="selectedNumbers.has(String(m.user_id))"
               @change="
                 (yes: any) =>
                   yes
@@ -371,9 +525,18 @@ defineExpose({ show })
                 <b class="clamp">{{ m.card || m.nickname || '群成员' }}</b>
                 <div class="inline muted">
                   <span>{{ m.user_id }}</span>
-                  <small v-if="!compact">
-                    {{ m.role === 'owner' ? '群主' : m.role === 'admin' ? '管理员' : '成员' }}
+                  <small v-if="!compact || m.role !== 'member'">
+                    {{
+                      m.role === 'owner'
+                        ? '群主'
+                        : m.role === 'admin'
+                          ? '管理员'
+                          : m.role === 'member'
+                            ? '成员'
+                            : '身份未知'
+                    }}
                   </small>
+                  <small v-if="m.qq_level != null">QQ {{ m.qq_level }} 级</small>
                 </div>
               </div>
             </div>
@@ -398,7 +561,7 @@ defineExpose({ show })
                 好友私聊
               </el-button>
               <el-button
-                v-else-if="['prepared', 'submitted'].includes(m.relation)"
+                v-else-if="['prepared', 'submitted', 'question'].includes(m.relation)"
                 link
                 type="primary"
                 @click="review"
@@ -420,10 +583,15 @@ defineExpose({ show })
         <div>
           已选
           <b>{{ chosen.length }}</b>
-          / 100
+          人
           <button v-if="chosen.length" class="text-link" @click="resetSelection">清空</button>
         </div>
-        <el-button type="primary" :icon="ListPlus" :disabled="!chosen.length" @click="beginBatch">
+        <el-button
+          type="primary"
+          :icon="ListPlus"
+          :disabled="!chosen.length || !!levelProgress"
+          @click="beginBatch"
+        >
           批量添加好友
         </el-button>
       </div>
@@ -481,6 +649,43 @@ defineExpose({ show })
   </el-dialog>
 </template>
 <style scoped>
+.level-lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.level-lookup span {
+  flex: 1 1 180px;
+  font-size: 13px;
+}
+.level-lookup .el-progress {
+  flex: 1 1 100%;
+}
+.member-filters,
+.level-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.level-filter {
+  gap: 6px;
+  font-size: 13px;
+}
+.member-filters .el-checkbox {
+  margin: 0;
+}
+.level-filter .el-input-number {
+  width: 98px;
+}
+.person .inline {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.check-bar .el-checkbox {
+  margin-right: 0;
+}
 .pick-mode,
 .check-bar {
   display: flex;

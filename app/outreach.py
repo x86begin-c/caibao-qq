@@ -7,7 +7,7 @@ from sqlalchemy import select
 from . import onebot
 from .auth import admin, staff
 from .core import account, contact, hub, log, one, require
-from .db import DB, Account, Contact, Log, Ticket, now
+from .db import DB, Account, Contact, FriendTaskItem, Log, Ticket, now
 from .people import contacts_query
 from .schemas import QQ, Form, GroupFriendIn, Kind, Small
 
@@ -80,7 +80,12 @@ async def submitted(tid: int, u=Depends(staff)):
         require(
             t.kind in ("add_friend", "join_group")
             and t.status == "pending"
-            and t.subtype == "prepared",
+            and (t.subtype == "prepared" or (t.kind == "add_friend" and t.subtype == "question"))
+            and not db.scalar(
+                select(FriendTaskItem.id).where(
+                    FriendTaskItem.ticket == tid, FriendTaskItem.reserved()
+                )
+            ),
             "该条记录已更新，请刷新",
             409,
         )

@@ -242,6 +242,10 @@ class TicketIn(Form):
         return self
 
 
+class LevelLookup(Form):
+    numbers: list[QQ] = Field(min_length=1, max_length=8)
+
+
 class GroupFriendIn(Form):
     qq: QQ
     verification: str = Field(default="", max_length=100)
@@ -252,13 +256,20 @@ class ApplicationBatch(Form):
     group: QQ | Literal[""] = ""
     by_number: StrictBool = False
     numbers: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
-        min_length=1, max_length=100
+        min_length=1, max_length=10000
     )
+    exclude_managers: StrictBool = False
+    min_qq_level: int = Field(default=0, strict=True, ge=0, le=999)
     verification: str = Field(default="", max_length=100)
     preview: bool = True
 
     @model_validator(mode="after")
     def source_group(self):
+        if not self.group:
+            if self.min_qq_level or self.exclude_managers:
+                raise ValueError("成员筛选只适用于来源群")
+            if len(self.numbers) > 100:
+                raise ValueError("每次最多核对 100 个号码")
         if self.by_number:
             if self.kind != "add_friend" or self.group or "{群号}" in self.verification:
                 raise ValueError("按 QQ 号添加好友不使用来源群或群号变量")
