@@ -10,7 +10,7 @@
 |运行环境|财宝托管独立 Node.js 进程，无需装桌面 QQ 或 NapCat|QQ 客户端和适配的 NapCat 组件|
 |批量选择群友、导入群号、预检、核验|支持|支持|
 |按号搜索、群内搜索|支持，按号添加无需同群|支持，取决于 QQ 返回的可见资料|
-|主动加好友|操作员确认后调用客户端接口，可能被 QQ 限制|在 QQ 客户端提交并回财宝登记|
+|主动加好友|核对名单后确认提交，支持按号搜索和批量选择群友|使用 [Linux 升级工具托管的 NapCat](server-qq.md#直接提交好友申请) 可在财宝单条或批量提交、核对外发记录。Windows 本机 NapCat 和普通外接连接仍需在 QQ 提交|
 |申请本人入群|核对群号和验证消息后批量提交，不能预读陌生群提问|Windows 内置启动器管理的 QQ 可核对群名和问题后提交，服务器需支持对应扩展|
 |审核收到的申请、消息和同步|由本机进程转接|OneBot 11 通用反向 WebSocket|
 
@@ -18,7 +18,9 @@
 
 **Windows 10 / 11 x64**　下载 Windows 运行包，校验后完整解压，双击 **启动财宝-Icalingua++.cmd**。启动时跳过桌面 QQ 和 NapCat，之后可在网页点 **用 NapCat 扫码** 启用本机配对。第一次运行用窗口里的一次性初始化码创建管理员。保持窗口打开。要同时使用其他账号的托管 NapCat，请关掉当前启动窗口后用 **启动财宝.cmd**，两种入口共用同一份财宝数据。不要同时启动两份后台。
 
-**Linux Docker**　在已安装 Docker Engine 与 Compose v2 的主机上使用通用版，运行 `sh start.sh`。镜像在构建时从锁文件安装 Node 依赖，无需另配 NapCat 镜像。需要同时使用已部署的托管 NapCat 时，请沿用原来的 `sh start.sh qq` 命令及位置数。初次运行需联网。服务默认监听 `127.0.0.1:3000`，远程访问请用 [SSH 隧道或私有 HTTPS](devices.md)。
+**Linux Docker**　新建通用版时运行 `sh start.sh`。镜像在构建时从锁文件安装 Node 依赖，无需另配 NapCat 镜像。初次运行需联网。服务默认监听 `127.0.0.1:3000`，远程访问请用 [SSH 隧道或私有 HTTPS](devices.md)。
+
+已有部署请保留原启动方式。通过 `sh start.sh qq` 部署的实例沿用原命令和位置数。使用 Linux 升级工具的实例请保留[附加 Compose 配置](server-qq.md#检查与回退)。添加其他 QQ 的 Icalingua++ 账号时，直接在网页操作即可，无需重建服务。
 
 **源码与 Linux 原生**　准备 Python 3.11+、Node.js 22.12+ 和 npm。`sh start.sh native` 或 `python scripts/start.py` 会按锁文件安装依赖。已有 Python 环境自行启动时，先从项目根目录运行以下命令。
 
@@ -100,7 +102,7 @@ node bridge/worker.cjs --check
 |---|---|
 |待提交|只保存了申请对象与验证语。|
 |待验证|协议端已受理，或操作者登记了在 QQ 内的提交。仍需等待对方或群管理员处理。|
-|待核实|发送期间掉线、超时或服务中断。先查官方 QQ，再同步名单。不会自动重试。|
+|待核实|未取得完整回执、发送期间断线，或托管 NapCat 未查到本次外发记录。先核对发起账号的 QQ，再同步名单。财宝不会自动重发。|
 |提交失败|协议明确拒绝或未执行，记录具体原因。涉及问答、权限和设备验证时，请按 QQ 官方流程处理。|
 |已核验|实际关系通知或同步名单已确认。添加好友、允许私聊和同意群发分别管理。|
 
@@ -112,4 +114,4 @@ node bridge/worker.cjs --check
 - 财宝 1.8.0 在 `bridge/package.json` 中用 npm `overrides` 固定该 SDK 的三个间接依赖。Axios 为 1.22.0，probe-image-size 为 7.5.0，ws 为 7.5.16。安装时遵守 `bridge/package-lock.json`，不要直接复制旧版 `node_modules`。可用 `npm test --prefix bridge` 验证实际解析到的版本、图像解析和离线协议功能。
 - 按上游 [扫码示例](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/README.md#L38-L47) 和 [客户端接口](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/lib/client.js#L601-L616) 接入。主动申请使用 `addFriend(group_id, user_id, comment)` 和 `addGroup(group_id, comment)`。上游[类型说明](https://github.com/Icalingua-plus-plus/oicq-icalingua-plus-plus/blob/47f294be99d58ea46fc57eb516c309bcea6e7290/index.d.ts#L1839-L1842) 明示加群接口有风控。具体扫码、送达和通过情况以 QQ 实际返回与名单为准。请遵守平台约定，不要向无意愿的账号发送申请。
 - FastAPI 通过本机标准输入输出与每个账号的独立进程通信。外部 OneBot 连接仍限 NapCat.Onebot v11，无法调用本地扩展动作。登录资料存于 `DATA_DIR/icalingua/` 的独立目录，由协议库维护。服务器限制文件读取权限，建议使用加密磁盘。SQLite 备份只包含数据库，请单独妥善保管主密钥。恢复到其他主机可重新扫码。不要公开数据目录、设备文件、令牌、初始化码或二维码。
-- 本版本以离线 SDK、自建本地协议测试进程和隔离数据库验证。未使用真实 QQ 扫码或对外发送申请。正式启用前先让一位已同意的测试成员和一个自管测试群核实接收、审批和名单刷新。
+- Icalingua++ 接入通过离线 SDK、自建本地协议测试进程和隔离数据库验证。真实扫码及申请送达需独立验收。正式启用前先让一位已同意的测试成员和一个自管测试群核实接收、审批和名单刷新。
