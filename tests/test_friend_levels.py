@@ -483,3 +483,105 @@ def test_profile_callback_timeouts_pause_before_fourth_member(admin, acct, slot)
         assert not slot.calls
         with DB() as db:
             assert not any(db.get(RequestAttempt, i) for i in ids)
+
+
+@pytest.mark.parametrize(
+    "case", ["eligible", "unknown", "low", "manager", "timeout", "wrong", "changed", "offline"]
+)
+def test_paused_check_only_reads_next_member_and_never_resumes(admin, acct, slot, case):
+    ids, numbers = group_drafts(acct, 5)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        tid = ok(start(admin, acct, ids))["id"]
+        for q in numbers[:3]:
+            profile_failure(ws, q)
+        before = wait(admin, acct, tid, "paused")
+        assert before["check_level"] and "restore_count" not in before
+        assert before["counts"] == {"skipped": 3, "waiting": 2}
+        assert check_only(admin, acct, tid, 1).status_code == 409
+        assert recheck(admin, acct, tid, count=2).status_code == 409
+        pending = pool.submit(check_only, admin, acct, tid, 2)
+        online(ws)
+        if case == "manager":
+            member(ws, numbers[3], "admin", 50)
+        elif case == "low":
+            member(ws, numbers[3], level=19)
+        else:
+            member(ws, numbers[3])
+            if case in ("timeout", "offline"):
+                timeout_reply(ws, EMPTY_SERVER_RESULT)
+                if case == "offline":
+                    rpc(ws, "get_login_info", {"user_id": int(QQ)})
+                    rpc(ws, "get_status", {"online": False})
+                else:
+                    online(ws)
+            else:
+                if case == "changed":
+                    with DB.begin() as db:
+                        db.get(MemberRequirement, ids[3]).min_qq_level = 10
+                rpc(
+                    ws,
+                    "get_stranger_info",
+                    {
+                        "user_id": int(numbers[4] if case == "wrong" else numbers[3]),
+                        "qqLevel": 0 if case == "unknown" else 20,
+                    },
+                )
+        answer = pending.result(4)
+        if case in ("changed", "wrong", "offline", "unknown"):
+            assert answer.status_code == 409
+        else:
+            result = ok(answer)
+            assert result["valid_seconds"] == 0 and "任务仍暂停" in result["detail"]
+            message = {
+                "eligible": "符合筛选条件",
+                "manager": "群身份不符合",
+                "low": "低于 20",
+                "timeout": "回调超时",
+            }[case]
+            assert message in result["detail"]
+        assert not slot.calls and not onebot.links[acct].level_review
+        current = read(admin, acct, tid)
+        for k in ("state", "counts", "next_at", "hits_170", "items", "cooldown_until", "detail"):
+            assert current[k] == before[k]
+        assert not friend_tasks.next_item(acct)
+        with DB() as db:
+            assert not any(db.get(RequestAttempt, i) for i in ids)
+        ok(control(admin, acct, tid, "cancel"))
+
+
+@pytest.mark.parametrize("case", ["manual", "third_170", "changed", "missing_filter", "conflict"])
+def test_paused_check_only_allowed_for_the_bound_lookup_failure(admin, acct, slot, case):
+    ids, numbers = group_drafts(acct)
+    with connected(admin, acct) as ws:
+        tid = ok(start(admin, acct, ids))["id"]
+        for q in numbers[:3]:
+            profile_failure(ws, q)
+        wait(admin, acct, tid, "paused")
+        with DB.begin() as db:
+            task = db.get(FriendTask, tid)
+            if case == "manual":
+                task.detail = "已暂停"
+            if case == "third_170":
+                task.hits_170 = 3
+            if case == "changed":
+                db.get(Ticket, ids[-1]).body = "变更后"
+            if case == "missing_filter":
+                db.delete(db.get(MemberRequirement, ids[-1]))
+            if case == "conflict":
+                db.add(
+                    RequestAttempt(
+                        ticket=ids[-1],
+                        account=acct,
+                        kind="add_friend",
+                        target=numbers[-1],
+                        actor="admin",
+                        outcome="uncertain",
+                    )
+                )
+        assert check_only(admin, acct, tid, 1).status_code == 409
+        result = read(admin, acct, tid)
+        if case in ("manual", "third_170"):
+            assert not result.get("check_level")
+        if case == "third_170":
+            assert result["manual_retry"] and control(admin, acct, tid, "resume").status_code == 409
+        assert result["state"] == "paused" and not slot.calls

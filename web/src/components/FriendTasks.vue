@@ -143,7 +143,7 @@ async function checkLevel() {
     const result = await api(
       base(account) + '/friend-tasks/' + id + '/check-level',
       'POST',
-      { remaining: t.restore_count },
+      { remaining: t.restore_count ?? t.counts.waiting },
       true,
     )
     if (seq === generation && visible.value) {
@@ -210,7 +210,8 @@ async function control(
     const body = action.startsWith('restore-')
       ? { confirmed: true, remaining: t.restore_count }
       : undefined
-    if (action === 'restore-level') review.value = undefined
+    if (action === 'restore-level' || action === 'resume' || action === 'cancel')
+      review.value = undefined
     await api(base(aid) + '/friend-tasks/' + id + '/' + action, 'POST', body)
   } finally {
     busy.value = false
@@ -298,15 +299,21 @@ defineExpose({ open })
             已拒绝的申请不会重发。
           </p>
         </div>
-        <div
-          v-else-if="data.check_level && data.restore_count && canManage"
-          class="note amber wait-notice"
-        >
-          <b>QQ 资料查询异常，任务已停止</b>
-          <p>
-            尚有 {{ data.restore_count }} 人未提交。先检查原 QQ 和中断处的群成员，不会发送申请或改变 170
-            计数。
-          </p>
+        <div v-else-if="data.check_level && canManage" class="note amber wait-notice">
+          <template v-if="data.state === 'paused'">
+            <b>连续 3 人资料查询失败（1200），已暂停</b>
+            <p>
+              剩余 {{ data.counts.waiting }} 人。可先检查下一人的 QQ 等级，不会发送申请或增加 170
+              次数。只有点击「继续任务」后才会继续。
+            </p>
+          </template>
+          <template v-else>
+            <b>QQ 资料查询异常，任务已停止</b>
+            <p>
+              尚有 {{ data.restore_count }} 人未提交。先检查原 QQ 和中断处的群成员，不会发送申请或改变
+              170 计数。
+            </p>
+          </template>
           <div class="between">
             <el-button
               size="small"
@@ -316,7 +323,7 @@ defineExpose({ open })
             >
               只检查资料
             </el-button>
-            <span v-if="review?.until">
+            <span v-if="review?.until && data.state === 'stopped'">
               {{ review.until > clock ? '检查通过，3 分钟内可确认恢复' : '检查已过期，请重新检查' }}
             </span>
           </div>
@@ -348,6 +355,7 @@ defineExpose({ open })
             data.detail &&
             !data.manual_retry &&
             !data.restore_count &&
+            !(data.check_level && canManage) &&
             !data.items.some((i: Row) => i.reason === data?.detail)
           "
           class="note amber break"

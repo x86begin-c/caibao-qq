@@ -419,7 +419,9 @@ def detail(aid: int, task_id: int, page: int = Query(1, ge=1), u=Depends(staff))
     with DB() as db:
         task = get_task(db, aid, task_id)
         data = summaries(db, [task])[0]
-        if end := legacy_deadline(db, task):
+        if level_paused(task):
+            data["check_level"] = True
+        elif end := legacy_deadline(db, task):
             data["restore_until"] = end
             data["restore_count"] = db.scalar(
                 select(func.count(Item.id)).filter_by(
@@ -625,14 +627,50 @@ class LevelCheck(Form):
     remaining: int = Field(strict=True, ge=1, le=10000)
 
 
+def level_paused(task):
+    return (
+        task.state == "paused"
+        and task.protocol == "napcat"
+        and task.hits_170 < cooldown.LIMIT
+        and task.detail == LEVEL_PAUSE
+    )
+
+
 def review_target(db, aid, task_id, count, u):
-    task, peer = restore_owner(db, aid, task_id, u)
-    first = legacy_level_start(db, task)
-    require(first and task.detail == onebot.PROFILE_GUARD, CHANGED, 409)
+    task = get_task(db, aid, task_id)
+    paused = level_paused(task)
+    if paused:
+        require(u.role == "admin" or task.author == u.id, "仅任务创建者或管理员可操作", 403)
+        require(not cooldown.manual_task(db, aid), cooldown.BLOCKED, 409)
+        row = pending(db, task_id)
+        require(
+            row
+            and db.scalar(select(func.count(Item.id)).filter_by(task=task_id, state="waiting"))
+            == count,
+            CHANGED,
+            409,
+        )
+        _, t, peer, _ = submission.eligible(db, aid, row.ticket, task_id=task_id)
+        authorize(db, task, peer)
+        criteria = db.get(MemberRequirement, row.ticket)
+        require(
+            t.kind == "add_friend"
+            and t.group
+            and t.subtype == "prepared"
+            and criteria
+            and criteria.min_qq_level
+            and row.signature == signature(t),
+            CHANGED,
+            409,
+        )
+    else:
+        task, peer = restore_owner(db, aid, task_id, u)
+        first = legacy_level_start(db, task)
+        require(first and task.detail == onebot.PROFILE_GUARD, CHANGED, 409)
+        row, t, _, criteria = checked_tail(db, task, first, count, level=True)[0]
+        submission.eligible(db, aid, t.id)
     require(not cooldown.until(db, aid) and task.next_at <= milliseconds(), cooldown.WAITING, 409)
-    row, t, _, criteria = checked_tail(db, task, first, count, level=True)[0]
-    submission.eligible(db, aid, t.id)
-    return peer, (task.id, first, u.id, row.signature), t, criteria
+    return peer, (task.id, row.id, u.id, row.signature), t, criteria, paused
 
 
 @router.post("/{task_id}/check-level")
@@ -640,8 +678,10 @@ async def check_level(aid: int, task_id: int, plan: LevelCheck, u=Depends(staff)
     """Read only the member at the interruption. Never inspect add rules or send."""
     async with hub.lock("submit", aid):
         with DB() as db:
-            peer, key, t, criteria = review_target(db, aid, task_id, plan.remaining, u)
-        peer.level_review = None
+            peer, key, t, criteria, paused = review_target(db, aid, task_id, plan.remaining, u)
+        if not paused:
+            peer.level_review = None
+        held = "任务仍暂停。" if paused else "任务保持停止。"
         try:
             await onebot.verify_profile_connection(peer)
             member = await onebot.member_info(aid, t.group, t.qq)
@@ -657,13 +697,30 @@ async def check_level(aid: int, task_id: int, plan: LevelCheck, u=Depends(staff)
                         "QQ 等级查询回调超时（1200），原 QQ 在线。恢复后仍查不到等级会跳过此人。"
                     )
                 else:
-                    require(onebot.qq_level(info), "没有查到 QQ 等级，任务保持停止。", 409)
-                    result = "已查到 QQ 等级。恢复后仍会逐人核对等级和群身份。"
+                    require(onebot.qq_level(info), "没有查到 QQ 等级，未发送申请。" + held, 409)
+                    if reason := onebot.member_exclusion(info, criteria):
+                        result = f"{reason}，恢复后会重新核验。"
+                    else:
+                        result = "已查到 QQ 等级，符合筛选条件。恢复后仍会逐人核对等级和群身份。"
         except (Problem, TimeoutError) as exc:
-            raise HTTPException(409, error_text(exc) + " 未发送申请，任务保持停止。") from None
+            raise HTTPException(409, error_text(exc) + " 未发送申请。" + held) from None
         with DB() as db:
-            current, after, _, _ = review_target(db, aid, task_id, plan.remaining, u)
-            require(peer is current and after == key, CHANGED, 409)
+            current, after, _, latest, still_paused = review_target(
+                db, aid, task_id, plan.remaining, u
+            )
+            require(
+                peer is current
+                and after == key
+                and paused == still_paused
+                and latest.min_qq_level == criteria.min_qq_level
+                and latest.exclude_managers == criteria.exclude_managers,
+                CHANGED,
+                409,
+            )
+        if paused:
+            # A read on a paused queue is informational only. It never creates
+            # a restoration grant, reclaims a skipped ticket or advances the cursor.
+            return {"detail": result + " 未发送申请，任务仍暂停。", "valid_seconds": 0}
         peer.level_review = (*key, monotonic() + 180)
         return {"detail": result, "valid_seconds": 180}
 

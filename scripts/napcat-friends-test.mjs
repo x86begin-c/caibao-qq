@@ -367,7 +367,30 @@ try {
         ['restore-level', { confirmed: true, remaining: 5 }],
       ])
       await button('后台继续', progress).click()
-      console.log(mode, '旧任务确认、等待倒计时、第三次暂停、手动重试、只读检查、取消和恢复通过')
+      Object.assign(task, {
+        state: 'paused',
+        check_level: true,
+        restore_count: undefined,
+        counts: { failed: 1, skipped: 3, waiting: 2 },
+        hits_170: 1,
+        manual_retry: false,
+      })
+      await page.reload()
+      await progress.getByText(/连续 3 人资料查询失败/).waitFor()
+      await progress.getByText(/剩余 2 人。可先检查下一人/).waitFor()
+      assert.equal(await button('手动重试', progress).count(), 0)
+      assert.equal(await button('恢复等级核验', progress).count(), 0)
+      await button('只检查资料', progress).click()
+      await progress.getByText(/检查期间未发送申请/).waitFor()
+      assert.deepEqual(actions.slice(6), [['check-level', { remaining: 2 }]])
+      assert.equal(await progress.getByText(/3 分钟内可确认恢复/).count(), 0)
+      await button('继续任务', progress).waitFor()
+      await button('完成', progress).click()
+      assert.equal(actions.length, 7)
+      console.log(
+        mode,
+        '旧任务确认、等待倒计时、第三次暂停、手动重试、只读检查、取消、恢复和暂停后只查下一人通过',
+      )
       // Finish with a real local task and an explicit 170 from the SDK double.
       if (mobile) {
         await page.goto(origin + '/#/requests?tab=friends')
