@@ -284,7 +284,7 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 |---|---|---|---|
 |Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
 |Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
-|已有 Linux x86_64 财宝 1.8.4 / 1.8.5|[扫码升级工具](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz.sha256)|[条件、操作和回退](docs/server-qq.md#现有财宝一键升级)|
+|已有 Linux x86_64 财宝 1.8.4 / 1.8.5|[扫码升级工具 R3 候选包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64-r3.pyz)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64-r3.pyz.sha256)|[条件、操作和回退](docs/server-qq.md#现有财宝一键升级)|
 
 [版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.5) · [新版工作台](docs/workbench.md)
 

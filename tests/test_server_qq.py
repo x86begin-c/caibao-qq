@@ -152,7 +152,13 @@ def deployment(tmp_path, monkeypatch):
     active = {console: copy.deepcopy(before), tls: item("https", "nginx", [])}
     phase.update(active=active, config=cfg)
 
+    pair = "caibao_qq1_pair"
+    phase["volumes"] = {}
+    phase["uid"] = "10001"
+
     def inspect(kind, name, optional=False):
+        if kind == "volume":
+            return phase["volumes"].get(name)
         if kind == "image":
             return {"Id": "snapshot"}
         if optional and name not in active:
@@ -163,7 +169,60 @@ def deployment(tmp_path, monkeypatch):
         phase["calls"].append(args)
         assert not any(s.startswith("oj-") for s in args)
         assert "down" not in args and "prune" not in args and "--remove-orphans" not in args
+        if args[:2] == ("volume", "create"):
+            assert args[-1] == pair
+            assert "com.docker.compose.project=caibao" in args
+            assert "com.docker.compose.volume=qq1_pair" in args
+            phase["volumes"][pair] = {
+                "Driver": "local",
+                "Labels": {
+                    "com.docker.compose.project": "caibao",
+                    "com.docker.compose.volume": "qq1_pair",
+                },
+            }
+            return pair
+        if args[:3] == ("ps", "-q", "--filter"):
+            return "busy" if phase["action"] == "busy" else ""
+        if args[0] == "run":
+            assert "--rm" in args and "--read-only" in args and "--pull=never" in args
+            assert args[args.index("--cap-drop") + 1] == "ALL"
+            assert args.count("--volume") == 1
+            assert all(
+                "original_data" not in arg and "private-test-value" not in arg for arg in args
+            )
+            assert "DATA_DIR=/tmp/check" in args and "CAIBAO_KEY=" in args
+            assert args[-5:-2] == ("caibao-console:new", "-EB", "-c")
+            code = args[-2]
+            compile(code, "<check>", "exec")
+            assert args[-1] == phase["uid"]
+            net = args[args.index("--network") + 1]
+            vol = args[args.index("--volume") + 1]
+            user = args[args.index("--user") + 1]
+            if code == server.PAIR_INIT:
+                assert net == "none" and user == "0"
+                assert vol == pair + ":/run/caibao/qq1:rw"
+                assert set(args[i + 1] for i, n in enumerate(args) if n == "--cap-add") == {
+                    "CHOWN",
+                    "FOWNER",
+                    "DAC_OVERRIDE",
+                }
+                return "PAIR_READY"
+            assert "--cap-add" not in args and vol == pair + ":/run/caibao/qq1:ro"
+            if code == server.CHECK_KEY:
+                assert net == "none" and user in ("10001", phase["uid"])
+                if phase["action"] == "unreadable":
+                    raise server.Stop(kwargs["error"])
+                return "PAIR_VALID"
+            assert code == server.PROBE and net == "caibao_qq1_private" and qq in active
+            assert user == phase["uid"]
+            if phase["action"] == "pressure":
+                monkeypatch.setattr(server, "available", lambda: 400)
+            if phase["action"] == "restart":
+                snapshot["/oj-api"] = ("api", "1")
+            return "CAIBAO_PROBE=" + phase["probe"]
         if args[0] == "exec":
+            if "os.getuid()" in args[-1]:
+                return phase["uid"]
             if args[-1] == server.BACKUP:
                 assert phase["probe"] == "QR"
             if phase["action"] == "fail-home" and "urlopen" in args[-1]:
@@ -193,16 +252,7 @@ def deployment(tmp_path, monkeypatch):
                     "mem_limit": str(640 * server.MIB)
                 }
             return json.dumps(doc)
-        if cmd[0] == "run":
-            assert "--no-deps" in cmd and "--rm" in cmd
-            if cmd[-1] == server.PROBE:
-                if phase["action"] == "pressure":
-                    monkeypatch.setattr(server, "available", lambda: 400)
-                if phase["action"] == "restart":
-                    snapshot["/oj-api"] = ("api", "1")
-                return "CAIBAO_PROBE=" + phase["probe"]
-            assert "initialize" in cmd[-1]
-        elif cmd[0] == "up":
+        if cmd[0] == "up":
             assert "--no-deps" in cmd and "--no-build" in cmd
             if cmd[-1] == "qq1":
                 active[qq] = item("qq1", "caibao-qq:new", [])
@@ -304,3 +354,92 @@ def test_real_compose_merge(tmp_path):
     assert qq["networks"] == {"qq1_private": None} and not qq.get("ports")
     assert int(qq["mem_limit"]) == 640 * server.MIB
     assert next(v for v in qq["volumes"] if v["source"] == "qq1_pair")["read_only"]
+
+
+def test_pair_volume_can_be_reused_with_custom_console_uid(deployment):
+    deployment["uid"] = "10002"
+    deploy = server.Install("caibao")
+    deploy.execute("apply", False)
+    deploy.execute("rollback", False)
+    server.Install("caibao").execute("apply", False)
+    created = [c for c in deployment["calls"] if c[:2] == ("volume", "create")]
+    assert len(created) == 1
+    users = [c[c.index("--user") + 1] for c in deployment["calls"] if server.CHECK_KEY in c]
+    assert users == ["10001", "10002"] * 2
+
+
+@pytest.mark.parametrize("cause", ("occupied", "remote", "other", "bind", "unreadable"))
+def test_protect_non_project_volumes_and_stop_before_qq(deployment, cause):
+    labels = {"com.docker.compose.project": "caibao", "com.docker.compose.volume": "qq1_pair"}
+    volume = {"Driver": "local", "Labels": labels}
+    deployment["volumes"]["caibao_qq1_pair"] = volume
+    if cause == "other":
+        labels["com.docker.compose.project"] = "other"
+    if cause == "occupied":
+        deployment["action"] = "busy"
+    if cause == "remote":
+        volume["Driver"] = "remote"
+    if cause == "bind":
+        volume["Options"] = {"type": "none", "o": "bind", "device": "/tmp/test"}
+    if cause == "unreadable":
+        deployment["action"] = "unreadable"
+    with pytest.raises(server.Stop):
+        server.Install("caibao").execute("apply", False)
+    assert not any("up" in cmd for cmd in deployment["calls"])
+    if cause != "unreadable":
+        assert not any(server.PAIR_INIT in cmd for cmd in deployment["calls"])
+
+
+def test_pairing_key_preserved_and_malformed_files_untouched(tmp_path, monkeypatch, capsys):
+    from app import hosted
+
+    monkeypatch.setenv("CAIBAO_QQ_COUNT", "1")
+    monkeypatch.setattr(hosted, "ROOT", tmp_path)
+    monkeypatch.setattr(hosted, "desktop", None)
+    slot = tmp_path / "qq1"
+    slot.mkdir()
+    key = slot / "webui-key"
+    monkeypatch.setattr(sys, "argv", ["-c", "10001"])
+    ownership = []
+    monkeypatch.setattr(os, "chown", lambda p, u, g, **k: ownership.append((p, u, g)))
+    code = server.PAIR_INIT.replace("'/run/caibao/qq1'", repr(str(slot)))
+    mask = os.umask(0o077)
+    try:
+        exec(code, {})
+        assert ownership == [(key, 10001, 10001), (slot, 10001, 10001)]
+        assert key.stat().st_mode & 0o777 == 0o600 and slot.stat().st_mode & 0o777 == 0o700
+        initial = key.read_bytes()
+        assert len(initial) == 64
+        exec(code, {})
+        exec(server.CHECK_KEY, {})
+        assert key.read_bytes() == initial
+        assert capsys.readouterr().out.splitlines() == ["PAIR_READY", "PAIR_READY", "PAIR_VALID"]
+        key.write_bytes(b"invalid")
+        with pytest.raises(AssertionError):
+            exec(code, {})
+        assert key.read_bytes() == b"invalid"
+        key.unlink()
+        external = tmp_path / "external"
+        external.write_bytes(initial)
+        key.symlink_to(external)
+        with pytest.raises(AssertionError):
+            exec(code, {})
+        assert external.read_bytes() == initial and key.is_symlink()
+        key.unlink()
+        (slot / "unrelated").touch()
+        with pytest.raises(AssertionError):
+            exec(code, {})
+        assert not key.exists()
+    finally:
+        os.umask(mask)
+
+
+def test_pair_failure_reports_only_stage_and_type(monkeypatch):
+    result = subprocess.CompletedProcess(
+        [], 1, "sensitive", 'File "<string>", line 23, in <module>\nPermission denied: sensitive'
+    )
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: result)
+    with pytest.raises(server.Stop) as exc:
+        server.run("run", error="P03")
+    assert "P03" in str(exc.value) and "第 23 行" in str(exc.value)
+    assert "文件权限不足" in str(exc.value) and "sensitive" not in str(exc.value)

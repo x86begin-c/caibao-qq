@@ -397,3 +397,20 @@ def test_heartbeat_cannot_bypass_napcat_only_handshake(admin, acct, version):
             ws.receive_json()
     row = ok(admin.get("/api/accounts"))[0]
     assert not row["online"] and not row["personal_verified"]
+
+
+def test_rapid_reopen_observes_revocation_guard(admin, webui, monkeypatch):
+    observed = []
+    monkeypatch.setattr(napcat, "last_logout", {})
+
+    async def boundary(base):
+        assert base == BASE
+        observed.append(base in napcat.last_logout)
+
+    monkeypatch.setattr(napcat, "wait_for_new_credential", boundary)
+    first = begin(admin)
+    second = begin(admin)
+    assert second != first and observed == [False, True]
+    ok(admin.post(PATH + "cancel", json={"scan": second}))
+    assert begin(admin) != second
+    assert observed[-1]

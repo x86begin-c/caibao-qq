@@ -140,7 +140,8 @@ cd ..
 
 ## Linux 扫码与界面回归
 
-- `python -m pytest -q tests/test_server_qq.py` 使用隔离目录和命令替身检查现有 Compose 配置、原数据卷、备份、资源不足、登录码缺失、服务重启、切换后健康异常和回退。安装了 Compose v2 时额外调用本机 `docker compose config` 解析含独立 HTTPS 网络的配置。测试不接管真实服务。
+- `python -m pytest -q tests/test_server_qq.py tests/test_server_fetch.py tests/test_napcat.py` 使用隔离目录和命令替身检查现有 Compose 配置、原数据卷、备份、资源不足、登录码缺失、服务重启、切换后健康异常和回退。安装了 Compose v2 时额外调用本机 `docker compose config` 解析含独立 HTTPS 网络的配置。测试不接管真实服务。
 - `npm run test:scan --prefix web` 检查未启用的 Docker 模式、手动连接、重新检测、两步验证、可信登录码和错误恢复。`npm run test:hosted --prefix web` 使用本地测试端验证桌面和 iPhone 的自动配对，覆盖从 Icalingua++ 登录窗口切换。测试二维码无法登录任何账号。
 - `npm run test:promo --prefix web` 检查左侧会员入口、右上角反馈群、手机底栏、复制、收起与外链行为。测试不会提交入群或充值。
+- R3 额外检查本地镜像复用、分段恢复与摘要失败、配对卷最小挂载、不同 UID、拒绝覆盖非本项目卷及快速重新扫码。新建配对文件和复用同一文件均应能通过只读验证。模拟的 QQ 服务响应仅用于覆盖流程，实际出码必须在联网部署中单独确认。
 - Linux 升级包在通用 ZIP 完成后执行 `python scripts/server_package.py` 构建。校验发布包后在专用测试机运行 `--check`、`--apply`。记录前后健康状态与内存余量。管理员亲自核验设备并扫码，确认账号在线。还要在有备份的测试机执行 `--rollback`，验证原站可访问。详情见[服务器说明](server-qq.md#现有财宝一键升级)。

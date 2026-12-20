@@ -15,10 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def package(root=ROOT):
     standard = root / f"caibao-{VERSION}.zip"
-    name = root / f"caibao-{VERSION}-linux-x64.pyz"
+    name = root / f"caibao-{VERSION}-linux-x64-r3.pyz"
     prefix = standard.stem + "/"
     contents = {
         "scripts/server_qq.py": "__main__.py",
+        "scripts/server_fetch.py": "server_fetch.py",
         "LICENSE": "LICENSE",
         "docs/THIRD-PARTY-NOTICES.txt": "NOTICE.txt",
         "scripts/linux-qq/Dockerfile": "scripts/linux-qq/Dockerfile",

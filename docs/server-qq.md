@@ -28,29 +28,31 @@
 |---|---|
 |系统|Python 3.10+、Docker Engine、Compose v2、Buildx、启用内存与 swap 限制。使用本机 Docker，不能指定远程 Docker 主机。|
 |容量|Docker 目录至少 5 GiB 可用，主机当前可用内存至少 1,152 MiB，长期建议参考[服务器配置](../README.md#服务器配置)。同机运行其他服务时应留足高峰余量。|
-|网络|通过 HTTPS 访问 GitHub API 和 ghcr.io 及其文件分发域名。QQ 客户端需要能连接腾讯服务。无需开放 6099。|
+|网络|通过 HTTPS 访问 GitHub API。没有缓存时还需访问 ghcr.nju.edu.cn 或 ghcr.io 及其文件分发域名。QQ 客户端需要能连接腾讯服务。无需开放 6099。|
 |原部署|运行中且健康的 `caibao-console-1`。保留原始 Compose 文件、环境配置与回滚镜像。已设置独立 NapCat 授权、PostgreSQL、自定义挂载或托管 QQ 的部署不适用。|
 
 ### 下载与检查
 
-在服务器终端进入空目录，下载发布包和校验文件。请把摘要与[版本发布页](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.5)核对。网络较慢时也可以从电脑下载这两个文件，上传到服务器后从校验步骤继续。
+本分支提供 **1.8.5 Linux 升级工具 R3 候选包**。适用于 R2 在临时配对阶段失败、已经回退到原财宝的部署。若服务器已处于 `active`，工具会检查现有服务并保留登录。请先核对实际运行状态和备份。已完成扫码的站点无需反复升级。
+
+[查看固定版本的下载文件及校验值](https://github.com/x86begin-c/caibao-qq/tree/89886d0179b10902c0075a3f7339c302af187645/v1.8.5)。在服务器空目录中下载并检查，或在管理电脑校验后传入服务器。`--check` 不会启动 QQ 或切换后台。
 
 ```sh
-base=https://api.github.com/repositories/1501891307/contents/v1.8.5
-file=caibao-1.8.5-linux-x64.pyz
-curl --retry 2 -fsSL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
-curl --retry 2 -fsSL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
-sha256sum -c "$file.sha256" &&
+file=caibao-1.8.5-linux-x64-r3.pyz
+curl --retry 2 -fsSL -H 'Accept: application/vnd.github.raw+json' https://api.github.com/repositories/1501891307/git/blobs/8ccb7d1ba2a61072f174418f36ec8a82099961cf -o "$file" &&
+echo "fc5ddf5838da23b14e96f8404472be891c8a8828bdc9e0e9329bb8a8144f8984  $file" | sha256sum -c - &&
 sudo python3 -I "$file" --check
 ```
 
 ### 启用服务器扫码
 
 ```sh
-sudo python3 -I caibao-1.8.5-linux-x64.pyz --apply
+sudo python3 -I caibao-1.8.5-linux-x64-r3.pyz --apply
 ```
 
-- 首次拉取镜像约 586 MiB。使用本地原镜像和已编译的网页更新后台，构建时断网，无需在生产机安装 Node.js 或下载 Python 依赖。更新包由[打包脚本](../scripts/server_package.py)生成，可查看[安装代码](../scripts/server_qq.py)、[容器配置](../scripts/linux-qq/Dockerfile)和[启动脚本](../scripts/linux-qq/start.sh)。
+- 优先校验并复用本机已下载的固定镜像。未找到时，从南京大学镜像站或 GHCR 分段下载约 586 MiB，核对清单、配置和每层 SHA-256。中断后重跑命令可续传。将分段及归档存放在 `/var/lib/caibao-deploy/cache`，下载前该文件系统需要至少 2.2 GiB 可用空间。导入成功后删除本次使用的分段。
+- R3 用独立的临时容器初始化本项目的本地配对卷，只挂载该卷，不继承生产 Compose 环境，不挂载业务数据库。首次生成配对文件，后续复用。格式无效、链接异常或卷归属不符时停止。以后台和 QQ 的实际运行身份分别执行只读检查。默认配对目录权限为 `0700`，文件为 `0600`。当后台使用不同 UID 时，目录为 `0710`，文件为 `0640`，仅额外允许 QQ 的组访问。
+- 使用本地原镜像和已编译的网页更新后台，构建时断网，无需在生产机安装 Node.js 或下载 Python 依赖。更新包由[打包脚本](../scripts/server_package.py)生成，可查看[安装代码](../scripts/server_qq.py)、[容器配置](../scripts/linux-qq/Dockerfile)和[启动脚本](../scripts/linux-qq/start.sh)。
 - 工具核对原配置、环境、网络和数据卷，在独立网络中验证登录码格式或现有 QQ 在线身份。随后在线备份 SQLite 至原数据卷的 `backups/before-qq-1.8.5.sqlite3`，进行完整性检查，替换财宝后台并平滑重载财宝的 Nginx。切换期间财宝网页可能短暂断开。失败时尝试撤销本次切换，保留所有命名卷。
 - 原有 `oj-` 容器只核对名称、ID、重启次数和健康状态。新 QQ 容器限制为 0.7 核、640 MiB 内存、含交换空间合计 832 MiB，降低 CPU 调度优先级，内存耗尽时优先终止 QQ。限额不能替代容量规划，资源紧张时可单独停用 QQ 或回退。
 - 仅在确有清理需求时追加 `--clean-cache`。它只删除 APT 归档目录中超过 7 天的普通单链接 `.deb` 缓存及带有本财宝服务标签、没有任何引用的悬空镜像。不会清理业务目录、容器日志、卷、回滚标签、内核缓存或交换空间。
@@ -61,14 +63,14 @@ sudo python3 -I caibao-1.8.5-linux-x64.pyz --apply
 ### 检查与回退
 
 ```sh
-sudo python3 -I caibao-1.8.5-linux-x64.pyz --check
+sudo python3 -I caibao-1.8.5-linux-x64-r3.pyz --check
 sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}'
 ```
 
 机器重启后 Docker 按重启策略恢复。维护时若直接使用 Compose，请沿用原项目名、原 `-f` 列表并在最后追加 `-f /var/lib/caibao-deploy/caibao/1.8.5/compose.server.json`。不要只用原文件重建。保留升级工具，下次更换部署方式前先做备份并执行回退。
 
 ```sh
-sudo python3 -I caibao-1.8.5-linux-x64.pyz --rollback
+sudo python3 -I caibao-1.8.5-linux-x64-r3.pyz --rollback
 ```
 
 回退只停止本次新增的 QQ 容器并按原配置恢复财宝后台，保留 QQ 状态、配对卷和现有数据库。不会回写旧数据库或删除用户消息。若安装时断开终端并提示操作中断，先执行回退，再重试。若报告原配置已变化，请核对现有部署，不要强制覆盖。已开始登录的账号可在手机 QQ 的登录设备管理中退出。
@@ -77,6 +79,11 @@ sudo python3 -I caibao-1.8.5-linux-x64.pyz --rollback
 |---|---|
 |`ICA-NO-IMAGE`|Icalingua++ 没收到可用登录图。启用服务器 QQ 后，选择 **用服务器扫码**。|
 |服务器扫码未启用|当前仍在外接模式。按本节完成部署再点 **已启用，重新检测**。已有外接 NapCat 的用户可点 **连接已有的 NapCat**。|
+|P00 至 P02|检查财宝进程 UID、配对卷的项目标签、本机驱动及是否已被容器占用。不要强行改签其他项目的卷。|
+|P03 至 P06|配对卷初始化或只读检查失败。按退出码核实 Docker 参数支持、文件类型、目录所有权和实际运行身份。保留原配对文件，避免递归修改所有卷权限。|
+|P07 至 P08|核对 QQ 容器启动状态和财宝独立网络。临时检查进程异常时核对退出码和脚本报错行。|
+|P09 至 P12|分别表示未取得登录码、需要二次验证、版本不符和连接地址异常。请保留原有安全设置。|
+|P13 至 P17|分别检查内存限制、启动退出、服务已启动但授权或内网连接失败、服务未就绪、检查结果格式异常。排查时不要转发含令牌、登录码或个人信息的日志。|
 |GHCR 拉取失败|核对 Docker 的互联网访问和磁盘空间。访问仓库首页返回 401 是正常认证提示，不能据此确认所有文件都能下载。|
 |已配对但取不到码|WebUI 可连接，QQ 未返回可用登录码。检查服务器出站连接、时间、剩余内存和 QQ 客户端状态。不要输入或上传 QQ 密码。|
 |误关网页|服务器仍保留自身的运行状态，重新登录财宝再进扫码页。手机确认后按页面提示核对账号。|

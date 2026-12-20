@@ -39,7 +39,48 @@ COPY web/dist/ /app/web/dist/
 COPY bridge/ /app/bridge/
 """
 
-# This is executed in a temporary copy of the console, with an isolated DATA_DIR.
+# A dedicated helper mounts only an empty/reused, project-owned pairing volume.
+# It never sees the application database, client profile or Docker socket.
+PAIR_INIT = """
+import os, secrets, stat, re, sys
+from pathlib import Path
+d=Path('/run/caibao/qq1')
+k=d/'webui-key'
+uid=int(sys.argv[1])
+assert d.is_dir() and not d.is_symlink()
+assert all(p.name=='webui-key' or re.fullmatch(r'\\.new-[0-9a-f]{16}',p.name) for p in d.iterdir())
+os.umask(0o077)
+if not k.exists():
+    assert not k.is_symlink()
+    tmp=d/('.new-'+secrets.token_hex(8))
+    try:
+        with open(tmp,'xb') as f:
+            f.write(secrets.token_hex(32).encode('ascii'))
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(tmp,k)
+    finally:
+        tmp.unlink(missing_ok=True)
+s=k.lstat()
+assert stat.S_ISREG(s.st_mode) and s.st_nlink==1 and s.st_size==64
+assert re.fullmatch(rb'[a-f0-9]{64}',k.read_bytes())
+os.chown(k,uid,10001,follow_symlinks=False)
+os.chown(d,uid,10001,follow_symlinks=False)
+os.chmod(k,0o600 if uid==10001 else 0o640)
+os.chmod(d,0o700 if uid==10001 else 0o710)
+print('PAIR_READY')
+"""
+
+CHECK_KEY = """
+from app.hosted import access,initialize
+initialize()
+if len(access(1))!=64:
+    raise RuntimeError('bad pairing data')
+print('PAIR_VALID')
+"""
+
+
+# This runs using the console image, with no database or production environment.
 # No QR code, QQ number, cookie or exception text is emitted to the host.
 PROBE = """
 import asyncio, contextlib
@@ -120,48 +161,6 @@ def note(message):
     print(message, flush=True)
 
 
-def download(args, env, timeout):
-    """Show progress without forwarding registry URLs, headers or terminal escape sequences."""
-    started = time.monotonic()
-    with subprocess.Popen(
-        ["docker", *args],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as proc:
-        try:
-            while True:
-                try:
-                    out, err = proc.communicate(timeout=20)
-                    return subprocess.CompletedProcess(
-                        args,
-                        proc.returncode,
-                        out.decode(errors="replace"),
-                        err.decode(errors="replace"),
-                    )
-                except subprocess.TimeoutExpired as exc:
-                    elapsed = int(time.monotonic() - started)
-                    if elapsed >= timeout:
-                        raise
-                    progress = exc.output or b""
-                    complete = len(
-                        set(
-                            re.findall(
-                                rb"([a-f0-9]+): (?:Download complete|Pull complete|Already exists)",
-                                progress,
-                            )
-                        )
-                    )
-                    note(
-                        f"下载中 · 已用 {elapsed} 秒 · {complete} 层已下载或已在本机，请保持终端开启"
-                    )
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-
-
 def run(*args, cwd=None, timeout=60, missing=False, error="Docker 命令未成功"):
     """Run a Docker operation without a shell or relaying sensitive stdout/stderr."""
     env = {
@@ -173,19 +172,15 @@ def run(*args, cwd=None, timeout=60, missing=False, error="Docker 命令未成�
         "DOCKER_BUILDKIT": "1",
     }
     try:
-        result = (
-            download(args, env, timeout)
-            if args[0] == "pull"
-            else subprocess.run(
-                ["docker", *args],
-                cwd=cwd,
-                env=env,
-                capture_output=True,
-                stdin=subprocess.DEVNULL,
-                timeout=timeout,
-                text=True,
-                errors="replace",
-            )
+        result = subprocess.run(
+            ["docker", *args],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=timeout,
+            text=True,
+            errors="replace",
         )
     except (OSError, subprocess.TimeoutExpired):
         raise Stop(error + "（命令不可用或超时）") from None
@@ -200,7 +195,27 @@ def run(*args, cwd=None, timeout=60, missing=False, error="Docker 命令未成�
             raise Stop("Docker 磁盘空间不足")
         if "out of memory" in result.stderr.lower():
             raise Stop("Docker 内存不足")
-        raise Stop(error)
+        reasons = (
+            ("permission denied", "文件权限不足"),
+            ("read-only file system", "目录只读"),
+            ("unknown flag", "命令选项不兼容"),
+            ("no such file", "路径不存在"),
+            ("modulenotfounderror", "缺少程序依赖"),
+            ("executable file not found", "缺少运行程序"),
+            ("operation not permitted", "系统权限限制"),
+            ("address already in use", "端口被占用"),
+            ("no such image", "镜像不存在"),
+            ("assertionerror", "数据保护检查未通过"),
+            ("no such network", "网络未就绪"),
+            ("invalid mount config", "卷挂载配置无效"),
+            ("conflict", "容器或网络已存在"),
+        )
+        why = next(
+            (reason for key, reason in reasons if key in result.stderr.lower()), "请检查服务配置"
+        )
+        line = re.search(r'File "<string>", line (\d{1,4})', result.stderr)
+        detail = f" · 第 {line[1]} 行" if line else ""
+        raise Stop(f"{error} · {why}（退出码 {result.returncode}{detail}）")
     return result.stdout.strip()
 
 
@@ -397,7 +412,7 @@ def prepare(context):
     if zipfile.is_zipfile(source):
         with zipfile.ZipFile(source) as archive:
             for name in archive.namelist():
-                if name in {"__main__.py", "LICENSE", "NOTICE.txt"}:
+                if name in {"__main__.py", "server_fetch.py", "LICENSE", "NOTICE.txt"}:
                     continue
                 need(
                     re.fullmatch(
@@ -472,27 +487,32 @@ def build(context, base, name):
 
 
 def upstream():
-    image = inspect("image", UPSTREAM, optional=True)
-    if not image:
-        note("下载第三方 Linux QQ 组件 · GHCR · 约 586 MiB，可用同一命令重试")
-        run(
-            "pull",
-            UPSTREAM,
-            timeout=1800,
-            error="无法拉取固定的 GHCR 镜像，原财宝未切换。请检查 Docker 到 ghcr.io 的下载连接",
-        )
-        image = inspect("image", UPSTREAM)
+    if __package__:
+        from . import server_fetch
+    else:
+        import server_fetch
+    mirror = UPSTREAM.replace("ghcr.io/", "ghcr.nju.edu.cn/", 1)
+    tag = "caibao-napcat-base:4.18.42-" + UPSTREAM_ID[7:19]
+    for ref in (tag, UPSTREAM, mirror):
+        image = inspect("image", ref, optional=True)
+        if image:
+            note("复用本机 QQ 镜像，正在核对内容摘要")
+            break
+    else:
+        note("下载 Linux QQ 运行环境 · 南京大学镜像站和 GHCR · 支持断点续传")
+        need(shutil.disk_usage(ROOT).free >= 2200 * MIB, "镜像下载目录需要至少 2.2 GiB 可用空间")
+        try:
+            server_fetch.load(ROOT / "cache", UPSTREAM, UPSTREAM_ID, tag, run, note)
+        except server_fetch.Failed as exc:
+            raise Stop(str(exc)) from None
+        image = inspect("image", tag)
+        ref = tag
     need(
         image["Id"] == UPSTREAM_ID and image["Architecture"] == "amd64" and image["Os"] == "linux",
         "QQ 镜像摘要或架构不匹配",
     )
-    # A local tag lets BuildKit reuse the verified image without contacting another registry.
-    tag = "caibao-napcat-base:4.18.42-" + UPSTREAM_ID[7:19]
-    existing = inspect("image", tag, optional=True)
-    if not existing:
+    if ref != tag:
         run("tag", image["Id"], tag)
-    else:
-        need(existing["Id"] == image["Id"], "本机 QQ 镜像标签冲突")
     return tag
 
 
@@ -664,10 +684,20 @@ class Install:
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in ('{PREVIOUS}','{VERSION}'))",
             error="此升级工具仅适用于财宝 1.8.4 或 1.8.5",
         )
+        uid = run(
+            "exec",
+            self.console,
+            "python",
+            "-c",
+            "import os; print(os.getuid())",
+            error="P00 无法读取财宝运行身份",
+        )
+        need(re.fullmatch("[0-9]{1,10}", uid), "P00 财宝运行身份异常")
         files_and_env = [*files, str(work / ".env")]
         self.state.update(
             base=base,
             base_id=live["Image"],
+            uid=int(uid),
             tls="https" in config["services"],
             volume=data_volume(config, self.project),
             sources={s: fingerprint(Path(s)) for s in files_and_env if Path(s).is_file()},
@@ -733,44 +763,134 @@ class Install:
         self.update(
             overlay=fingerprint(self.patch_file),
             phase="staged",
+            pair=merged["volumes"][PAIR]["name"],
+            private=merged["networks"][NETWORK]["name"],
             app=app_image,
             qq=qq_image,
             index=index,
         )
 
-    def temp_console(self, code, timeout=90):
-        return self.compose(
+    def isolated(self, code, *, user, network="none", prepare=False, error, timeout=50):
+        # No Compose "run" overrides, production environment variables or database volume.
+        volume = self.state["pair"]
+        access = "rw" if prepare else "ro"
+        caps = (
+            ("--cap-add", "CHOWN", "--cap-add", "FOWNER", "--cap-add", "DAC_OVERRIDE")
+            if prepare
+            else ()
+        )
+        return run(
             "run",
             "--rm",
-            "--no-deps",
-            "--pull",
-            "never",
-            "-T",
-            "-e",
+            "--pull=never",
+            "--no-healthcheck",
+            "--security-opt",
+            "no-new-privileges:true",
+            "--network",
+            network,
+            "--user",
+            str(user),
+            "--cap-drop",
+            "ALL",
+            *caps,
+            "--read-only",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=32m",
+            "--pids-limit",
+            "64",
+            "--memory",
+            "192m",
+            "--log-driver",
+            "none",
+            "--workdir",
+            "/app",
+            "--volume",
+            f"{volume}:/run/caibao/qq1:{access}",
+            "--env",
+            "CAIBAO_QQ_COUNT=1",
+            "--env",
             "DATA_DIR=/tmp/check",
-            "-e",
+            "--env",
             "CAIBAO_KEY=",
-            "-e",
+            "--env",
             "YUNQIAO_KEY=",
-            "console",
+            "--env",
+            "DATABASE_URL=",
+            "--entrypoint",
             "python",
+            self.state["app"],
+            "-EB",
             "-c",
             code,
+            str(self.state["uid"]),
             timeout=timeout,
-            error="临时财宝配对检查失败，请检查组件和配对卷权限",
+            error=error,
         )
 
+    def pair(self):
+        name = self.state["pair"]
+        if not inspect("volume", name, optional=True):
+            run(
+                "volume",
+                "create",
+                "--label",
+                "com.docker.compose.project=" + self.project,
+                "--label",
+                "com.docker.compose.volume=" + PAIR,
+                name,
+                error="P01 无法建立财宝配对卷",
+            )
+        volume = inspect("volume", name)
+        labels = volume.get("Labels") or {}
+        need(
+            labels.get("com.docker.compose.project") == self.project
+            and labels.get("com.docker.compose.volume") == PAIR
+            and volume["Driver"] == "local"
+            and not volume.get("Options")
+            and not run("ps", "-q", "--filter", "volume=" + name),
+            "P02 配对卷被其他容器使用或不是本项目的独立本地卷",
+        )
+        note("P03 初始化独立配对卷 · 不挂载业务数据库")
+        ready = self.isolated(PAIR_INIT, user=0, prepare=True, error="P03 独立配对卷初始化失败")
+        need(ready == "PAIR_READY", "P04 配对卷未确认")
+        for uid in sorted({10001, self.state["uid"]}):
+            reply = self.isolated(CHECK_KEY, user=uid, error=f"P05 配对密钥读取失败 · UID {uid}")
+            need(reply == "PAIR_VALID", "P06 未确认配对密钥")
+        note("配对卷已就绪 · 财宝和 QQ 均可读取")
+
     def verify_login(self):
-        result = self.temp_console(PROBE, timeout=220)
-        if "CAIBAO_PROBE=ONLINE" in result:
+        result = self.isolated(
+            PROBE,
+            user=self.state["uid"],
+            network=self.state["private"],
+            error="P08 独立扫码检查进程异常",
+            timeout=240,
+        )
+
+        if result == "CAIBAO_PROBE=ONLINE":
             return "已核实在线的个人 QQ"
-        if "CAIBAO_PROBE=QR" in result:
+        if result == "CAIBAO_PROBE=QR":
             return "已确认腾讯返回符合格式的登录码"
-        if "CAIBAO_PROBE=NOQR" in result:
-            raise Stop("服务器 QQ 已配对，但腾讯未返回可用登录码，请核实出站网络和客户端状态")
-        if "CAIBAO_PROBE=TOTP" in result:
-            raise Stop("协议端启用了二次验证，请保留原授权")
-        raise Stop("服务器 QQ 未通过启动、授权或版本检查")
+        if result == "CAIBAO_PROBE=NOQR":
+            raise Stop("P09 服务器 QQ 已配对，但未取得可用登录码，请核实出站网络和客户端状态")
+        if result == "CAIBAO_PROBE=TOTP":
+            raise Stop("P10 协议端启用了二次验证，请保留原授权")
+        if result == "CAIBAO_PROBE=VERSION":
+            raise Stop("P11 协议端版本不匹配")
+        if result == "CAIBAO_PROBE=CONFIG":
+            raise Stop("P12 扫码检查地址配置不匹配")
+        if result == "CAIBAO_PROBE=PAIR":
+            info = inspect("container", self.qq, optional=True)
+            if info:
+                state = info["State"]
+                if state.get("OOMKilled"):
+                    raise Stop("P13 QQ 容器因内存不足退出")
+                if state.get("Restarting") or not state.get("Running"):
+                    raise Stop("P14 QQ 启动失败，请检查 QQ 配置卷、会话卷与配对卷是否匹配")
+                if state.get("Health", {}).get("Status") == "healthy":
+                    raise Stop("P15 QQ 服务已启动，但内网连接或授权未成功")
+            raise Stop("P16 QQ 管理服务未就绪，请检查容器和独立网络")
+        raise Stop("P17 扫码检查结果无效")
 
     def up(self, service, original=False):
         self.compose(
@@ -783,7 +903,9 @@ class Install:
             service,
             original=original,
             timeout=150,
-            error="财宝服务启动失败，请检查 Docker Compose 版本和资源",
+            error="P07 服务器 QQ 启动失败"
+            if service == "qq1"
+            else "财宝后台启动失败，请检查 Docker Compose 版本和资源",
         )
 
     def wait(self, name, image):
@@ -858,7 +980,8 @@ class Install:
         note("预检服务器扫码 · 只读取登录状态，终端不会显示二维码和密钥")
         self.update(phase="probing")
         try:
-            self.temp_console("from app.hosted import initialize; initialize()")
+            self.pair()
+            note("启动服务器 QQ · 检查配对与登录码")
             self.up("qq1")
             result = self.verify_login()
             self.wait(self.qq, self.state["qq"])

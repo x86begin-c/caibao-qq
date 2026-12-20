@@ -92,12 +92,18 @@ async def revoke(client):
             await client.request("auth/logout")
 
 
+def schedule_revoke(client):
+    # The same request can replace a scan before the background logout has even started.
+    last_logout[client.base] = asyncio.get_running_loop().time()
+    hub.spawn(revoke(client))
+
+
 def release(scan):
     flow = scans.pop(scan, None)
     if flow:
         if flow.timer:
             flow.timer.cancel()
-        hub.spawn(revoke(flow.client))
+        schedule_revoke(flow.client)
 
 
 async def shutdown():
@@ -263,6 +269,7 @@ async def start(data: Start, req: Request):
             else:
                 require(saved, "首次连接需要粘贴 NapCat 启动窗口中的管理链接。")
                 access = reveal(saved.secret)
+        await wait_for_new_credential(base)
         client = WebUI(base)
         try:
             if not await client.authorize(access, data.code):
@@ -283,7 +290,7 @@ async def start(data: Start, req: Request):
             flow.timer = asyncio.get_running_loop().call_later(TIMEOUT, release, scan)
             return {"phase": "preparing", "scan": scan, "version": version, "ttl": TIMEOUT}
         except BaseException:
-            hub.spawn(revoke(client))
+            schedule_revoke(client)
             raise
 
 
