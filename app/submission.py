@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, StrictBool
 from sqlalchemy import select
 
-from . import icalingua, napcat_friends, onebot
+from . import friend_cooldown, icalingua, napcat_friends, onebot
 from .auth import staff
 from .core import Problem, contact, error_text, hub, log, one, require
 from .db import (
@@ -124,10 +124,13 @@ def claim(db, a, t, actor):
     return since, previous
 
 
-def finish(aid, tid, state, reason, actor):
+def finish(aid, tid, state, reason, actor, *, rejected_170=False):
+    end = 0
     with DB.begin() as db:
         attempt = one(db, RequestAttempt, tid)
         attempt.outcome = state
+        if rejected_170:
+            end = friend_cooldown.record(db, attempt, friend_cooldown.milliseconds())
         row = one(db, Ticket, tid)
         # A relationship notice, a list refresh or an opt-out may beat the reply.
         if row.status == "pending" and row.subtype == "sending":
@@ -144,7 +147,10 @@ def finish(aid, tid, state, reason, actor):
         actor,
     )
     hub.push("tickets", aid)
-    return {"id": tid, "state": state, "reason": reason}
+    result = {"id": tid, "state": state, "reason": reason}
+    if end:
+        result.update(code="qq_170", cooldown_until=end)
+    return result
 
 
 def pending_question(tid):
@@ -172,6 +178,15 @@ async def submit_one(aid, tid, actor, *, preview=False, task_id=None, guard=None
                 guard(db, t, peer, link)
             if t.subtype == "question" and not preview:
                 return pending_question(tid)
+            if t.kind == "add_friend" and not preview:
+                require(not friend_cooldown.manual_task(db, aid), friend_cooldown.BLOCKED, 409)
+                end = friend_cooldown.until(db, aid)
+                if end and task_id:
+                    # A different operation got the account lock first.
+                    return dict(
+                        id=tid, state="waiting", code="waiting_170", cooldown_until=end, reason=""
+                    )
+                require(not end, friend_cooldown.WAITING, 409)
             criteria = (
                 db.get(MemberRequirement, tid) if t.kind == "add_friend" and t.group else None
             )
@@ -228,6 +243,8 @@ async def submit_one(aid, tid, actor, *, preview=False, task_id=None, guard=None
             raise
         except onebot.ReplyLost:
             return finish(aid, tid, "uncertain", UNCERTAIN, actor)
+        except napcat_friends.Rejected170 as exc:
+            return finish(aid, tid, "failed", error_text(exc), actor, rejected_170=True)
         except napcat_friends.Unverified as exc:
             return finish(aid, tid, "uncertain", error_text(exc), actor)
         except Problem as exc:

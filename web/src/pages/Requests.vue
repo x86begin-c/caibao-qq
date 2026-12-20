@@ -65,6 +65,7 @@ const q = ref(''),
 const list = ref<Row>({ items: [], total: 0 }),
   summary = ref<Row>({})
 const selection = ref<Row[]>([])
+let waitTimer = 0
 const showFilters = ref(false)
 const tab = computed(() =>
   ['groups', 'friends', ...(isAdmin.value ? ['rules'] : [])].includes(String(route.query.tab))
@@ -167,6 +168,7 @@ let sequence = 0,
 onBeforeUnmount(() => {
   mounted = false
   sequence++
+  clearTimeout(waitTimer)
   clearTimeout(searchTimer)
 })
 function valid() {
@@ -208,6 +210,12 @@ async function load() {
     if (id !== sequence || !valid()) return
     failed.value = false
     summary.value = s
+    clearTimeout(waitTimer)
+    if (s.friend_wait?.until && !s.friend_wait.manual)
+      waitTimer = window.setTimeout(
+        load,
+        Math.max(1000, s.friend_wait.until - s.friend_wait.server_ms + 500),
+      )
     activeBatch.value = batchState?.phase || ''
     if (page.value > 1 && !d.items.length) {
       page.value = Math.max(1, Math.ceil(d.total / 20))
@@ -531,6 +539,8 @@ function startGroups() {
   batch.value?.show()
 }
 function startBulk() {
+  const task = Number(route.query.task)
+  if (friends.value && Number.isSafeInteger(task) && task > 0) tasks.value?.open(task)
   if (route.query.start === 'groups') batch.value?.show()
   if (route.query.start === 'friends') members.value?.show(undefined, true)
   if (route.query.start) navigate(tab.value)
@@ -539,7 +549,7 @@ onMounted(() => {
   if (canWrite.value) startBulk()
 })
 watch(
-  () => route.query.start,
+  () => [route.query.start, route.query.task],
   () => {
     if (route.path === '/requests' && canWrite.value) startBulk()
   },
@@ -661,6 +671,20 @@ function viewRules() {
       @click="navigate('review', 'status', 'unknown')"
     >
       <span>{{ summary.unknown }} 条审批未收到确定回执，请在 QQ 核实</span>
+      <ChevronRight :size="16" />
+    </button>
+    <button
+      v-if="friends && canWrite && summary.friend_wait"
+      class="between note amber failure"
+      @click="tasks?.open(summary.friend_wait.manual || summary.friend_wait.active || 0)"
+    >
+      <span v-if="summary.friend_wait.manual">
+        添加任务 #{{ summary.friend_wait.manual }} 累计 3 次收到 170，已暂停 · 手动重试
+      </span>
+      <span v-else>
+        QQ 返回 170，等待 2 小时 · {{ fmt(summary.friend_wait.until / 1000) }}
+        {{ summary.friend_wait.active ? '起按原名单继续' : '等待结束' }}
+      </span>
       <ChevronRight :size="16" />
     </button>
     <button

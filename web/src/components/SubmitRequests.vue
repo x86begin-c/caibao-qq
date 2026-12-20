@@ -17,6 +17,7 @@ import GroupDispatch from './GroupDispatch.vue'
 const nativeGroups = ref<InstanceType<typeof GroupDispatch>>()
 const emit = defineEmits<{ finished: [] }>()
 const tasks = ref<InstanceType<typeof FriendTasks>>()
+const on170 = ref<'wait' | 'cancel'>('wait')
 const timing = ref<'now' | 'fixed' | 'random'>('now')
 const fixed = ref(60),
   shortest = ref(1),
@@ -93,6 +94,7 @@ function open(items: Row[]) {
   rows.value = items.map((t) => ({ ...t }))
   accepted.value = false
   timing.value = 'now'
+  on170.value = 'wait'
   fixed.value = longest.value = 60
   shortest.value = 1
   visible.value = true
@@ -118,6 +120,7 @@ async function send() {
       ids: remaining.value.map((t) => t.id),
       minimum,
       maximum,
+      on_170: on170.value,
       confirmed: true,
     })
     if (source !== state.aid) return
@@ -179,7 +182,7 @@ async function send() {
       <div class="timing" v-if="rows.length > 1">
         <div class="between">
           <b>添加间隔</b>
-          <small class="muted">轮到任务时先处理首人</small>
+          <small class="muted">轮到任务且等待期结束后处理首人</small>
         </div>
         <el-radio-group v-model="timing" aria-label="添加间隔" :disabled="working">
           <el-radio-button value="now">立即逐条</el-radio-button>
@@ -223,6 +226,24 @@ async function send() {
         </div>
         <small class="warn" v-if="invalidTime">请填写有效秒数，最短间隔不得超过最长间隔。</small>
       </div>
+      <div v-if="remaining.length > 1 && selected?.friend_applications === 'napcat'" class="timing">
+        <b>QQ 返回 170 时</b>
+        <el-radio-group
+          v-model="on170"
+          aria-label="遇到 170 时的处理方式"
+          :disabled="working"
+          @change="accepted = false"
+        >
+          <el-radio-button value="wait">等待 2 小时</el-radio-button>
+          <el-radio-button value="cancel">自动取消</el-radio-button>
+        </el-radio-group>
+        <small class="muted" v-if="on170 === 'wait'">
+          前两次各等 2 小时，原 QQ 从下一人继续。累计第 3 次暂停，需手动重试。已拒绝的申请不会重发。
+        </small>
+        <small class="muted" v-else>
+          第一次收到 170 就取消剩余任务，未提交的成员保留在申请中心。同一账号仍需等待 2 小时。
+        </small>
+      </div>
       <p class="note amber" v-if="rows.length > remaining.length">
         {{ rows.length - remaining.length }} 人需在 QQ 作答，已列入「待答题」。本次仅处理其余
         {{ remaining.length }} 人。
@@ -230,7 +251,7 @@ async function send() {
       <div class="terms">
         <ShieldCheck :size="17" />
         <span>
-          确认后加入「添加任务」，关闭网页仍会继续。遇到好友答题只跳过该人。账号安全验证、拒绝、断线或回执不明时停止。已发送的申请无法撤回。
+          确认后由服务器处理，关闭网页仍会继续。好友答题只跳过该人。安全验证、其他拒绝、断线或回执不明时停止。已发送的申请无法撤回。
         </span>
       </div>
       <el-checkbox v-model="accepted" class="consent">
@@ -293,6 +314,9 @@ async function send() {
   background: var(--pale);
   border-radius: 12px;
   padding: 12px;
+}
+.timing small {
+  line-height: 1.6;
 }
 .timing .el-radio-group {
   display: flex;

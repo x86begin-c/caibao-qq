@@ -11,13 +11,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field
 from sqlalchemy import and_, func, or_, select
 
-from . import onebot
+from . import friend_cooldown, onebot
 from .auth import admin, current, staff
 from .core import Problem, account, contact, error_text, hub, log, matches, one, require, terms
 from .db import (
     DB,
     Account,
     Contact,
+    FriendTask,
     FriendTaskItem,
     IcalinguaBinding,
     MemberRequirement,
@@ -215,6 +216,18 @@ def summary(aid: int | None = None, u=Depends(current)):
             reserved = reserved.where(Ticket.account == aid)
         counts["queued"] = db.scalar(reserved)
         counts["prepared"] -= counts["queued"]
+        if aid is not None:
+            end = friend_cooldown.until(db, aid)
+            blocked = friend_cooldown.manual_task(db, aid)
+            if blocked or end:
+                counts["friend_wait"] = {
+                    "until": end,
+                    "manual": blocked,
+                    "active": db.scalar(
+                        select(func.min(FriendTask.id)).filter_by(account=aid, state="active")
+                    ),
+                    "server_ms": friend_cooldown.milliseconds(),
+                }
     return counts
 
 

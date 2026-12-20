@@ -16,6 +16,7 @@ try {
       const page = await browser.newPage({
         ...(mobile ? devices['iPhone 13'] : { viewport: { width: 1400, height: 900 } }),
         locale: 'zh-CN',
+        serviceWorkers: 'block',
         reducedMotion: 'reduce',
       })
       const api = async (path, data) => {
@@ -226,9 +227,117 @@ try {
       await button('跨页全选').click()
       await button('提交所选').click()
       await button('确认提交（110）', confirm).waitFor()
+      await confirm.getByText(/前两次各等 2 小时/).waitFor()
+      await confirm.locator('label.el-checkbox').click()
+      await confirm.getByText('自动取消', { exact: true }).click()
+      assert.ok(await button('确认提交（110）', confirm).isDisabled())
+      await confirm.getByText(/第一次收到 170 就取消剩余任务/).waitFor()
+      await confirm.getByText('等待 2 小时', { exact: true }).click()
+      await confirm.getByText(/累计第 3 次暂停/).waitFor()
       await button('暂不提交', confirm).click()
       assert.equal((await api('/requests/summary?aid=1')).submitted, before + 5)
       console.log(mode, '115 人跨页筛选、111 人定时任务、暂停继续、取消后 110 人返回待提交通过')
+      // Deterministic snapshots of the same private task before and after confirmation.
+      // The scheduler, deadlines, and recovery transactions are exercised in pytest.
+      const task = {
+        id: 9001,
+        actor: 'admin',
+        protocol: 'napcat',
+        total: 6,
+        minimum: 1,
+        maximum: 180,
+        state: 'stopped',
+        counts: { failed: 1, skipped: 5 },
+        items: [],
+        on_170: 'wait',
+        restore_count: 5,
+        restore_until: Date.now() + 3590000,
+      }
+      const actions = []
+      await page.route(
+        (u) => u.origin === origin && /^\/api\/accounts\/1\/friend-tasks\/9001(?:\/|$)/.test(u.pathname),
+        async (route) => {
+          const req = route.request()
+          if (req.method() === 'POST') {
+            const action = new URL(req.url()).pathname.split('/').at(-1)
+            actions.push([action, req.postDataJSON()])
+            if (action === 'restore-170') {
+              Object.assign(task, {
+                restore_count: 0,
+                hits_170: 1,
+                state: 'active',
+                counts: { failed: 1, waiting: 5 },
+                cooldown_until: task.restore_until,
+              })
+            } else if (action === 'retry') {
+              Object.assign(task, { manual_retry: false, hits_170: 0, state: 'active' })
+            }
+            return route.fulfill({ json: { state: task.state } })
+          }
+          return route.fulfill({ json: { ...task, server_ms: Date.now() } })
+        },
+      )
+      await page.goto(origin + '/#/requests?tab=friends&task=9001')
+      await page.reload()
+      await progress.getByText(/尚有 5 人未提交/).waitFor()
+      await button('按原时间恢复', progress).click()
+      const box = page.locator('.el-message-box:visible')
+      await box.getByText(/原名单中剩余 5 人/).waitFor()
+      await button('确认', box).click()
+      await progress.getByText(/本轮累计 1 \/ 3/).waitFor()
+      assert.deepEqual(actions, [['restore-170', { confirmed: true, remaining: 5 }]])
+      assert.match((await progress.getByLabel('剩余等待时间').innerText()).trim(), /^00:59:\d{2}$/)
+      await progress.getByText(/原 QQ 自动从下一人继续，剩余 5 人/).waitFor()
+      const clock = progress.getByLabel('剩余等待时间')
+      const initialTime = await clock.innerText()
+      await clock.filter({ hasNotText: initialTime }).waitFor()
+      assert.ok((await clock.innerText()) < initialTime)
+      await shot('cooldown')
+      Object.assign(task, {
+        state: 'paused',
+        manual_retry: true,
+        hits_170: 3,
+        counts: { failed: 3, waiting: 3 },
+        cooldown_until: 0,
+      })
+      await page.reload()
+      await progress.getByText(/累计 3 次收到 170，已暂停/).waitFor()
+      assert.equal(await button('继续任务', progress).count(), 0)
+      await shot('retry')
+      await button('手动重试', progress).click()
+      await box.getByText(/处理剩余 3 人/).waitFor()
+      await button('取消', box).click()
+      assert.equal(actions.length, 1)
+      await button('手动重试', progress).click()
+      await button('确认', box).click()
+      await button('暂停', progress).waitFor()
+      assert.deepEqual(actions[1], ['retry', null])
+      assert.equal(actions.length, 2)
+      await button('后台继续', progress).click()
+      console.log(mode, '旧任务确认、等待倒计时、刷新后第三次暂停、手动重试确认通过')
+      // Finish with a real local task and an explicit 170 from the SDK double.
+      if (mobile) {
+        await page.goto(origin + '/#/requests?tab=friends')
+        await page.reload()
+        await button('按 QQ 号搜索').click()
+        await modal.getByLabel('好友 QQ 号').fill([first + 6, first + 7].join('\n'))
+        await button('搜索并核对', modal).click()
+        await button('继续提交（2）', modal).click()
+        await confirm.getByText('自动取消', { exact: true }).click()
+        await confirm.locator('label.el-checkbox').click()
+        await button('确认提交（2）', confirm).click()
+        await progress.getByText(/已取消 · 1 \/ 2/).waitFor()
+        await progress.getByText(/已按设置自动取消剩余任务/).waitFor()
+        const latest = (await api('/accounts/1/friend-tasks')).items[0]
+        assert.deepEqual(latest.counts, { failed: 1, skipped: 1 })
+        assert.equal(latest.hits_170, 1)
+        assert.equal(latest.on_170, 'cancel')
+        await button('完成', progress).click()
+        await page.reload()
+        await page.getByText(/QQ 返回 170，等待 2 小时 ·/).waitFor()
+        assert.equal((await api('/requests/summary?aid=1')).submitted, before + 5)
+        console.log('本地 170 回执触发自动取消，账号等待提示刷新后保留')
+      }
       assert.deepEqual(errors, [])
       console.log(mobile ? '手机' : '桌面', '托管 NapCat 按 QQ 号查找、核对要求、确认和提交通过')
     } finally {

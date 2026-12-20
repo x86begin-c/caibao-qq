@@ -54,6 +54,10 @@ GROUP_OFFLINE = "此账号的群服务未连接，请在账号管理核对在线
 servers = []
 
 
+class Rejected170(Problem):
+    """Only an explicit numeric 170 from the confirmed add operation."""
+
+
 class Unverified(Problem):
     """Only client-side status labels, never raw QQ diagnostics."""
 
@@ -258,6 +262,12 @@ class Check:
             raise Problem(RECEIPTS["declined"])
         if result.get("state") in RECEIPTS and result["state"] != "outgoing":
             raise Unverified(RECEIPTS[result["state"]])
+        if (
+            result.get("state") == "rejected"
+            and type(result.get("code")) is int
+            and result["code"] == 170
+        ):
+            raise Rejected170(notice(result))
         if result.get("state") in {"rejected", "changed", "offline", "busy", "invalid"}:
             raise Problem(notice(result))
         raise onebot.ReplyLost("未收到提交回执")

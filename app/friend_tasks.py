@@ -3,7 +3,6 @@
 import asyncio
 import json
 import random
-import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,6 +10,7 @@ from pydantic import Field, StrictBool, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
+from . import friend_cooldown as cooldown
 from . import napcat_friends, submission
 from .auth import staff
 from .core import digest, error_text, hub, log, one, require
@@ -26,12 +26,14 @@ from .db import (
     Ticket,
     User,
 )
+from .friend_cooldown import release
 from .schemas import Form
 
 router = APIRouter(prefix="/api/accounts/{aid}/friend-tasks")
 OPEN = ("active", "paused")
 CHANGED = "名单、账号或操作权限已变更，请重新核对。"
 HALTED = "同账号的添加任务遇到异常，请先核实结果。"
+LEGACY_UNSENT = "本批已停止，未提交"
 Item = FriendTaskItem
 
 
@@ -42,6 +44,7 @@ class Plan(Form):
     minimum: int = Field(strict=True, ge=0, le=86400)
     maximum: int = Field(strict=True, ge=0, le=86400)
     confirmed: StrictBool
+    on_170: Literal["wait", "cancel"] = "wait"
 
     @model_validator(mode="after")
     def validate_timing(self):
@@ -53,7 +56,7 @@ class Plan(Form):
 
 
 def milliseconds():
-    return time.time_ns() // 1_000_000
+    return cooldown.milliseconds()
 
 
 def signature(t):
@@ -83,21 +86,26 @@ def authorize(db, task, peer):
     )
 
 
-def release(db, task_id, reason):
-    db.execute(
-        update(Item).filter_by(task=task_id, state="waiting").values(state="skipped", reason=reason)
-    )
-
-
 def recover(db):
-    """A restart requires a human resume. Reconcile claims without dispatching them."""
+    """Reconcile claims without dispatch. Keep only unexpired automatic waits active."""
     for task in db.scalars(select(FriendTask).where(FriendTask.state.in_(OPEN))):
-        task.state = "paused"
-        task.detail = "服务重启，已暂停。请核对记录后继续。"
+        if task.state == "paused":
+            continue
+        end = cooldown.until(db, task.account)
+        if end and task.next_at >= end:
+            # A confirmed cooldown has a durable deadline. Keep the remaining
+            # reservations, never replay a row that already has a write claim.
+            continue
+        task.state, task.detail = "paused", "服务重启，已暂停。请核对记录后继续。"
     for item in db.scalars(select(Item).filter_by(state="running")):
         task = db.get(FriendTask, item.task)
         t = db.get(Ticket, item.ticket)
         attempt = db.get(RequestAttempt, item.ticket)
+        if attempt and attempt.cooldown_until and attempt.outcome == "failed":
+            item.state = "confirmed" if t.status == "approved" else "failed"
+            item.reason = t.result
+            cooldown.after_rejection(db, task, attempt.cooldown_until)
+            continue
         if t.status == "approved":
             item.state, item.reason = "confirmed", t.result
         elif attempt:
@@ -110,7 +118,7 @@ def recover(db):
                 release(db, task.id, "上条未能确认成功，未提交")
         elif t.subtype == "question":
             item.state, item.reason = "question", t.result
-        elif task.state == "paused":
+        elif task.state in OPEN:
             item.state, item.reason = "waiting", ""
         else:
             item.state, item.reason = "skipped", "已停止，未提交"
@@ -135,6 +143,18 @@ def next_item(aid):
         )
         if not task or task.next_at > milliseconds():
             return
+        if end := cooldown.until(db, aid):
+            task.next_at = end
+            return
+        if cooldown.manual_task(db, aid):
+            task.state, task.detail = "paused", cooldown.BLOCKED
+            return
+        if task.hits_170:
+            try:
+                authorize(db, task, connected(db, aid))
+            except HTTPException as exc:
+                task.state, task.detail = "paused", error_text(exc) + " 请核对后手动继续。"
+                return
         # The per-account lock is held. A running row at this point means
         # saving the previous result was interrupted. Never pass it silently.
         if db.scalar(select(Item.id).filter_by(task=task.id, state="running").limit(1)):
@@ -185,10 +205,19 @@ async def process_one(task, item):
         current = one(db, FriendTask, task.id)
         row.state = "question" if result.get("code") == "friend_question" else result["state"]
         row.reason = result["reason"]
+        if result.get("code") == "waiting_170":
+            if current.state == "cancelled":
+                row.state, row.reason = "skipped", "已取消，未提交"
+            else:
+                current.next_at = max(current.next_at, result["cooldown_until"])
+            return False
+        if result.get("code") == "qq_170":
+            cooldown.after_rejection(db, current, result["cooldown_until"])
+            return False
         if not submission.can_continue(result):
             if current.state != "cancelled":
                 current.state, current.detail = "stopped", row.reason
-                release(db, task.id, "本批已停止，未提交")
+                release(db, task.id, LEGACY_UNSENT)
             db.execute(
                 update(FriendTask)
                 .where(
@@ -260,6 +289,7 @@ async def create(aid: int, data: Plan, u=Depends(staff)):
         try:
             with DB.begin() as db:
                 peer = connected(db, aid)
+                require(not cooldown.manual_task(db, aid), cooldown.BLOCKED, 409)
                 rows = {
                     t.id: t
                     for t in db.scalars(
@@ -303,6 +333,8 @@ async def create(aid: int, data: Plan, u=Depends(staff)):
                     protocol=peer.protocol,
                     minimum=data.minimum,
                     maximum=data.maximum,
+                    on_170=data.on_170,
+                    next_at=cooldown.until(db, aid),
                 )
                 db.add(task)
                 db.flush()
@@ -322,9 +354,14 @@ def summaries(db, tasks):
     head = db.scalar(
         select(func.min(FriendTask.id)).filter_by(account=tasks[0].account, state="active")
     )
+    end = cooldown.until(db, tasks[0].account)
+    server_ms = milliseconds()
     results = {
         t.id: {
             **t.fields("author"),
+            "server_ms": server_ms,
+            "cooldown_until": end if t.state in OPEN or t.hits_170 else 0,
+            "manual_retry": t.state == "paused" and t.hits_170 >= cooldown.LIMIT,
             "counts": {},
             "total": 0,
             "waiting_turn": t.state == "active" and head != t.id,
@@ -364,6 +401,13 @@ def detail(aid: int, task_id: int, page: int = Query(1, ge=1), u=Depends(staff))
     with DB() as db:
         task = get_task(db, aid, task_id)
         data = summaries(db, [task])[0]
+        if end := legacy_deadline(db, task):
+            data["restore_until"] = end
+            data["restore_count"] = db.scalar(
+                select(func.count(Item.id)).filter_by(
+                    task=task_id, state="skipped", reason=LEGACY_UNSENT
+                )
+            )
         rows = db.execute(
             select(Item, Ticket, Contact)
             .join(Ticket, Item.ticket == Ticket.id)
@@ -390,9 +434,137 @@ def detail(aid: int, task_id: int, page: int = Query(1, ge=1), u=Depends(staff))
         return data
 
 
+class RestorePlan(Form):
+    confirmed: StrictBool
+    remaining: int = Field(strict=True, ge=1, le=10000)
+
+
+def legacy_deadline(db, task):
+    """Old releases kept no structured code. Recognize only their exact, linked failure."""
+    reason = napcat_friends.notice({"state": "rejected", "code": 170})
+    if (
+        task.state != "stopped"
+        or task.protocol != "napcat"
+        or task.hits_170
+        or task.detail != reason
+    ):
+        return 0
+    result = db.execute(
+        select(Item, Ticket, RequestAttempt)
+        .join(Ticket, Ticket.id == Item.ticket)
+        .join(RequestAttempt, RequestAttempt.ticket == Ticket.id)
+        .where(Item.task == task.id, Item.state == "failed")
+    ).all()
+    if len(result) != 1:
+        return 0
+    item, t, attempt = result[0]
+    if (
+        item.reason == t.result == reason
+        and t.status == "pending"
+        and t.subtype == attempt.outcome == "failed"
+        and t.account == attempt.account == task.account
+        and t.kind == attempt.kind == "add_friend"
+        and t.qq == attempt.target
+        and attempt.actor == task.actor
+        and not attempt.cooldown_until
+        and item.signature == signature(t)
+        and task.created <= attempt.created <= milliseconds() // 1000
+    ):
+        return attempt.created * 1000 + cooldown.WAIT_MS
+    return 0
+
+
+@router.post("/{task_id}/restore-170")
+async def restore_170(aid: int, task_id: int, plan: RestorePlan, u=Depends(staff)):
+    """Explicit one-time opt-in for an unchanged tail released by the previous version."""
+    require(plan.confirmed, "请核对原账号和未提交名单后再确认", 422)
+    async with hub.lock("submit", aid):
+        try:
+            with DB.begin() as db:
+                task = get_task(db, aid, task_id)
+                require(u.role == "admin" or task.author == u.id, "仅任务创建者或管理员可操作", 403)
+                end = legacy_deadline(db, task)
+                require(end, "此任务没有可恢复的旧版 170 记录。请先核对进度。", 409)
+                authorize(db, task, connected(db, aid))
+                require(
+                    not db.scalar(
+                        select(FriendTask.id)
+                        .filter_by(account=aid)
+                        .where((FriendTask.id > task.id) | FriendTask.state.in_(OPEN))
+                        .limit(1)
+                    ),
+                    "此账号另有任务，请核对最新名单。",
+                    409,
+                )
+                stopped = db.scalar(select(Item).filter_by(task=task_id, state="failed"))
+                failed = one(db, RequestAttempt, stopped.ticket)
+                require(
+                    not db.scalar(
+                        select(RequestAttempt.ticket)
+                        .filter_by(account=aid, kind="add_friend")
+                        .where(RequestAttempt.created > failed.created)
+                        .limit(1)
+                    ),
+                    CHANGED,
+                    409,
+                )
+                tail = db.execute(
+                    select(Item, Ticket, Contact)
+                    .join(Ticket, Ticket.id == Item.ticket)
+                    .outerjoin(
+                        Contact,
+                        (Contact.account == aid)
+                        & (Contact.kind == "user")
+                        & (Contact.qq == Ticket.qq),
+                    )
+                    .where(Item.task == task_id, Item.id > stopped.id)
+                    .order_by(Item.id)
+                ).all()
+                require(len(tail) == plan.remaining, CHANGED, 409)
+                targets = {t.qq for _, t, _ in tail}
+                require(len(targets) == len(tail) and task.qq not in targets, CHANGED, 409)
+                require(
+                    not db.scalar(
+                        select(RequestAttempt.ticket)
+                        .filter_by(account=aid, kind="add_friend")
+                        .where(RequestAttempt.target.in_(targets))
+                        .limit(1)
+                    ),
+                    CHANGED,
+                    409,
+                )
+                for row, t, c in tail:
+                    require(
+                        row.state == "skipped"
+                        and row.reason == LEGACY_UNSENT
+                        and t.kind == "add_friend"
+                        and t.account == aid
+                        and t.status == "pending"
+                        and t.subtype == "prepared"
+                        and row.signature == signature(t)
+                        and (
+                            not c or (not c.listed and c.consent not in ("blocked", "unsubscribed"))
+                        ),
+                        CHANGED,
+                        409,
+                    )
+                    row.state, row.reason = "waiting", ""
+                cooldown.record(db, failed, failed.created * 1000)
+                task.hits_170 = 1
+                task.state, task.detail, task.next_at = "active", "", end
+        except IntegrityError:
+            raise HTTPException(409, CHANGED) from None
+    log(
+        "review", f"按原 170 时间恢复添加任务 #{task_id} · 未提交 {len(tail)} 条", aid, actor=u.name
+    )
+    hub.push("tickets", aid)
+    hub.spawn(process(aid))
+    return {"state": "active", "next_at": end, "remaining": len(tail)}
+
+
 @router.post("/{task_id}/{action}")
 async def change(
-    aid: int, task_id: int, action: Literal["pause", "resume", "cancel"], u=Depends(staff)
+    aid: int, task_id: int, action: Literal["pause", "resume", "cancel", "retry"], u=Depends(staff)
 ):
     with DB.begin() as db:
         task = get_task(db, aid, task_id)
@@ -406,11 +578,20 @@ async def change(
             task.state, task.detail = "paused", "已暂停，正在提交的申请会等待回执。"
         else:
             require(task.state == "paused", "任务没有暂停", 409)
+            require(cooldown.manual_task(db, aid) in (None, task.id), cooldown.BLOCKED, 409)
+            if task.hits_170 >= cooldown.LIMIT:
+                require(action == "retry", cooldown.MANUAL, 409)
+                task.hits_170 = 0
+            else:
+                require(action == "resume", "此任务无需手动重试", 409)
             authorize(db, task, connected(db, aid))
+            task.next_at = max(task.next_at, cooldown.until(db, aid))
             task.state, task.detail = "active", ""
-    label = {"pause": "暂停", "resume": "继续", "cancel": "取消"}[action]
+    label = {"pause": "暂停", "resume": "继续", "retry": "手动重试剩余名单", "cancel": "取消"}[
+        action
+    ]
     log("review", f"{label}好友添加任务 #{task_id}", aid, actor=u.name)
     hub.push("tickets", aid)
-    if action == "resume":
+    if action in ("resume", "retry"):
         hub.spawn(process(aid))
     return {"state": task.state}

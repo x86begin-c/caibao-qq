@@ -136,6 +136,8 @@ class RequestAttempt(Base):
     actor = Column(String(64), nullable=False)
     created = Column(BigInteger, nullable=False, default=now)
     outcome = Column(String(16), nullable=False, default="sending")
+    # Nonzero only for a numeric QQ rejection 170 returned by an actual write.
+    cooldown_until = Column(BigInteger, nullable=False, default=0, server_default="0")
 
 
 class MemberRequirement(Base):
@@ -158,6 +160,8 @@ class FriendTask(Row):
     protocol = Column(String(16), nullable=False)
     minimum = Column(Integer, nullable=False)
     maximum = Column(Integer, nullable=False)
+    on_170 = Column(String(8), nullable=False, default="wait", server_default="wait")
+    hits_170 = Column(Integer, nullable=False, default=0, server_default="0")
     state = Column(String(16), nullable=False, index=True, default="active")
     next_at = Column(BigInteger, default=0, nullable=False)
     detail = Column(Text, default="", nullable=False)
@@ -354,8 +358,11 @@ def initialize_schema():
     """Create new databases and upgrade the early single-folder development schema in place."""
     Base.metadata.create_all(engine)
     additions = (
-        ("messages", "thread_qq", "VARCHAR(20)"),
-        ("sessions", "device", "VARCHAR(64)"),
+        ("messages", "thread_qq", "VARCHAR(20) DEFAULT ''"),
+        ("sessions", "device", "VARCHAR(64) DEFAULT ''"),
+        ("request_attempts", "cooldown_until", "BIGINT NOT NULL DEFAULT 0"),
+        ("friend_tasks", "on_170", "VARCHAR(8) NOT NULL DEFAULT 'wait'"),
+        ("friend_tasks", "hits_170", "INTEGER NOT NULL DEFAULT 0"),
     )
     with engine.begin() as conn:
         # create_all skips additional indexes on pre-existing tables.
@@ -366,7 +373,7 @@ def initialize_schema():
         inspector = inspect(conn)
         for table, column, datatype in additions:
             if column not in {c["name"] for c in inspector.get_columns(table)}:
-                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {datatype} DEFAULT ''"))
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {datatype}"))
 
 
 def confirm_friends(db, aid, qq=None):

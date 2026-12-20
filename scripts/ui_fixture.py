@@ -111,6 +111,8 @@ async def run(sock, port, webui=None):
                     for k in ("qq", "target", "id"):
                         assert self.prepared[k] == packet[k]
                     self.prepared = None
+                    if packet["target"].startswith("4123") and packet["target"].endswith("6"):
+                        return {"state": "rejected", "code": 170}
                     if packet["target"].endswith("2"):
                         return {"state": "unmatched"}
                     return {"state": "submitted"}
