@@ -21,6 +21,7 @@ from .db import (
     FriendTask,
     FriendTaskItem,
     IcalinguaBinding,
+    MemberRequirement,
     NapCatBinding,
     RequestAttempt,
     Ticket,
@@ -34,6 +35,10 @@ OPEN = ("active", "paused")
 CHANGED = "名单、账号或操作权限已变更，请重新核对。"
 HALTED = "同账号的添加任务遇到异常，请先核实结果。"
 LEGACY_UNSENT = "本批已停止，未提交"
+LEGACY_LEVEL = "协议端拒绝 get_stranger_info，返回码 1200，请检查版本和权限"
+LEVEL_PAUSE = (
+    "连续 3 位成员的资料查询返回 1200。已暂停，请检查 QQ 资料查询后继续。此情况不计入 170。"
+)
 Item = FriendTaskItem
 
 
@@ -233,6 +238,18 @@ async def process_one(task, item):
         if not pending(db, task.id):
             current.state, current.detail, current.next_at = "done", "名单已处理完毕", 0
             return False
+        if result.get("code") == "level_unavailable":
+            # A single missing profile should not stop the group. If the lookup
+            # itself is down, preserve the rest instead of discarding the queue.
+            previous = db.scalars(
+                select(Item.reason)
+                .where(Item.task == task.id, Item.id < item.id)
+                .order_by(Item.id.desc())
+                .limit(2)
+            ).all()
+            if previous == [submission.LEVEL_UNAVAILABLE] * 2:
+                current.state, current.detail = "paused", LEVEL_PAUSE
+                return False
         delay = random.randint(current.minimum, current.maximum)
         current.next_at = milliseconds() + 1000 * delay
         return current.state == "active" and delay == 0
@@ -408,6 +425,11 @@ def detail(aid: int, task_id: int, page: int = Query(1, ge=1), u=Depends(staff))
                     task=task_id, state="skipped", reason=LEGACY_UNSENT
                 )
             )
+        elif first := legacy_level_start(db, task):
+            data["restore_level"] = True
+            data["restore_count"] = db.scalar(
+                select(func.count(Item.id)).where(Item.task == task_id, Item.id >= first)
+            )
         rows = db.execute(
             select(Item, Ticket, Contact)
             .join(Ticket, Item.ticket == Ticket.id)
@@ -474,8 +496,108 @@ def legacy_deadline(db, task):
     return 0
 
 
-@router.post("/{task_id}/restore-170")
-async def restore_170(aid: int, task_id: int, plan: RestorePlan, u=Depends(staff)):
+def legacy_level_start(db, task):
+    """An old profile read failed before the write claim. Include this unsent member."""
+    if (
+        task.state != "stopped"
+        or task.protocol != "napcat"
+        or task.detail != LEGACY_LEVEL
+        or task.hits_170 >= cooldown.LIMIT
+    ):
+        return None
+    matches = db.execute(
+        select(Item, Ticket)
+        .join(Ticket, Ticket.id == Item.ticket)
+        .join(MemberRequirement, MemberRequirement.ticket == Item.ticket)
+        .outerjoin(RequestAttempt, RequestAttempt.ticket == Item.ticket)
+        .where(
+            Item.task == task.id,
+            Item.reason == LEGACY_LEVEL,
+            Item.state == "skipped",
+            Ticket.account == task.account,
+            Ticket.kind == "add_friend",
+            Ticket.group != "",
+            Ticket.subtype == "prepared",
+            Ticket.status == "pending",
+            MemberRequirement.min_qq_level > 0,
+            RequestAttempt.ticket.is_(None),
+        )
+        .limit(2)
+    ).all()
+    if len(matches) != 1:
+        return None
+    item, ticket = matches[0]
+    return item.id if item.signature == signature(ticket) else None
+
+
+def reserve_tail(db, task, first, count, *, level):
+    """Validate an unchanged contiguous suffix before reserving its tickets again."""
+    rows = db.execute(
+        select(Item, Ticket, Contact, MemberRequirement)
+        .join(Ticket, Ticket.id == Item.ticket)
+        .outerjoin(
+            Contact,
+            (Contact.account == task.account)
+            & (Contact.kind == "user")
+            & (Contact.qq == Ticket.qq),
+        )
+        .outerjoin(MemberRequirement, MemberRequirement.ticket == Ticket.id)
+        .where(Item.task == task.id, Item.id >= first)
+        .order_by(Item.id)
+    ).all()
+    require(len(rows) == count, CHANGED, 409)
+    targets = {t.qq for _, t, _, _ in rows}
+    require(len(targets) == count and task.qq not in targets, CHANGED, 409)
+    require(
+        not db.scalar(
+            select(RequestAttempt.ticket)
+            .where(
+                RequestAttempt.ticket.in_([row.ticket for row, *_ in rows])
+                | (
+                    (RequestAttempt.account == task.account)
+                    & (RequestAttempt.kind == "add_friend")
+                    & RequestAttempt.target.in_(targets)
+                )
+            )
+            .limit(1)
+        ),
+        CHANGED,
+        409,
+    )
+    for row, t, c, criteria in rows:
+        expected = LEGACY_LEVEL if level and row.id == first else LEGACY_UNSENT
+        require(
+            row.state == "skipped"
+            and row.reason == expected
+            and t.kind == "add_friend"
+            and t.account == task.account
+            and t.status == "pending"
+            and t.subtype == "prepared"
+            and row.signature == signature(t)
+            and (not c or (not c.listed and c.consent not in ("blocked", "unsubscribed"))),
+            CHANGED,
+            409,
+        )
+        if level:
+            # The old signature did not cover the saved level/role filters.
+            # A mixed list with missing or different criteria needs a new review.
+            original = rows[0][3]
+            require(
+                t.group == rows[0][1].group
+                and criteria
+                and original
+                and criteria.min_qq_level == original.min_qq_level
+                and criteria.exclude_managers == original.exclude_managers,
+                CHANGED,
+                409,
+            )
+        row.state, row.reason = "waiting", ""
+
+
+@router.post("/{task_id}/restore-{cause}")
+async def restore_task(
+    aid: int, task_id: int, cause: Literal["170", "level"], plan: RestorePlan, u=Depends(staff)
+):
     """Explicit one-time opt-in for an unchanged tail released by the previous version."""
     require(plan.confirmed, "请核对原账号和未提交名单后再确认", 422)
     async with hub.lock("submit", aid):
@@ -483,9 +605,6 @@ async def restore_170(aid: int, task_id: int, plan: RestorePlan, u=Depends(staff
             with DB.begin() as db:
                 task = get_task(db, aid, task_id)
                 require(u.role == "admin" or task.author == u.id, "仅任务创建者或管理员可操作", 403)
-                end = legacy_deadline(db, task)
-                require(end, "此任务没有可恢复的旧版 170 记录。请先核对进度。", 409)
-                authorize(db, task, connected(db, aid))
                 require(
                     not db.scalar(
                         select(FriendTask.id)
@@ -496,70 +615,39 @@ async def restore_170(aid: int, task_id: int, plan: RestorePlan, u=Depends(staff
                     "此账号另有任务，请核对最新名单。",
                     409,
                 )
-                stopped = db.scalar(select(Item).filter_by(task=task_id, state="failed"))
-                failed = one(db, RequestAttempt, stopped.ticket)
-                require(
-                    not db.scalar(
-                        select(RequestAttempt.ticket)
-                        .filter_by(account=aid, kind="add_friend")
-                        .where(RequestAttempt.created > failed.created)
-                        .limit(1)
-                    ),
-                    CHANGED,
-                    409,
-                )
-                tail = db.execute(
-                    select(Item, Ticket, Contact)
-                    .join(Ticket, Ticket.id == Item.ticket)
-                    .outerjoin(
-                        Contact,
-                        (Contact.account == aid)
-                        & (Contact.kind == "user")
-                        & (Contact.qq == Ticket.qq),
-                    )
-                    .where(Item.task == task_id, Item.id > stopped.id)
-                    .order_by(Item.id)
-                ).all()
-                require(len(tail) == plan.remaining, CHANGED, 409)
-                targets = {t.qq for _, t, _ in tail}
-                require(len(targets) == len(tail) and task.qq not in targets, CHANGED, 409)
-                require(
-                    not db.scalar(
-                        select(RequestAttempt.ticket)
-                        .filter_by(account=aid, kind="add_friend")
-                        .where(RequestAttempt.target.in_(targets))
-                        .limit(1)
-                    ),
-                    CHANGED,
-                    409,
-                )
-                for row, t, c in tail:
+                authorize(db, task, connected(db, aid))
+                if cause == "level":
+                    first = legacy_level_start(db, task)
+                    require(first, "此任务没有可恢复的旧版等级查询记录。", 409)
+                    reserve_tail(db, task, first, plan.remaining, level=True)
+                    end = max(task.next_at, cooldown.until(db, aid))
+                    label = "恢复等级核验"
+                else:
+                    end = legacy_deadline(db, task)
+                    require(end, "此任务没有可恢复的旧版 170 记录。请先核对进度。", 409)
+                    stopped = db.scalar(select(Item).filter_by(task=task_id, state="failed"))
+                    failed = one(db, RequestAttempt, stopped.ticket)
                     require(
-                        row.state == "skipped"
-                        and row.reason == LEGACY_UNSENT
-                        and t.kind == "add_friend"
-                        and t.account == aid
-                        and t.status == "pending"
-                        and t.subtype == "prepared"
-                        and row.signature == signature(t)
-                        and (
-                            not c or (not c.listed and c.consent not in ("blocked", "unsubscribed"))
+                        not db.scalar(
+                            select(RequestAttempt.ticket)
+                            .filter_by(account=aid, kind="add_friend")
+                            .where(RequestAttempt.created > failed.created)
+                            .limit(1)
                         ),
                         CHANGED,
                         409,
                     )
-                    row.state, row.reason = "waiting", ""
-                cooldown.record(db, failed, failed.created * 1000)
-                task.hits_170 = 1
+                    reserve_tail(db, task, stopped.id + 1, plan.remaining, level=False)
+                    cooldown.record(db, failed, failed.created * 1000)
+                    task.hits_170 = 1
+                    label = "按原 170 时间恢复"
                 task.state, task.detail, task.next_at = "active", "", end
         except IntegrityError:
             raise HTTPException(409, CHANGED) from None
-    log(
-        "review", f"按原 170 时间恢复添加任务 #{task_id} · 未提交 {len(tail)} 条", aid, actor=u.name
-    )
+    log("review", f"{label}添加任务 #{task_id} · 未提交 {plan.remaining} 条", aid, actor=u.name)
     hub.push("tickets", aid)
     hub.spawn(process(aid))
-    return {"state": "active", "next_at": end, "remaining": len(tail)}
+    return {"state": "active", "next_at": end, "remaining": plan.remaining}
 
 
 @router.post("/{task_id}/{action}")

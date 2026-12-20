@@ -1,0 +1,250 @@
+"""Group-level read failures are not friend application attempts."""
+
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from conftest import QQ, eventually, ok
+from sqlalchemy import select
+from test_friend_cooldown import clock as clock
+from test_friend_cooldown import drafts, old_release, sent
+from test_friend_tasks import control, read, start, url, wait
+from test_napcat_friends import slot as slot
+from test_onebot import GROUP, connected, rpc
+
+from app import friend_tasks
+from app.core import contact
+from app.db import DB, FriendTask, FriendTaskItem, MemberRequirement, RequestAttempt, Ticket
+
+
+def group_drafts(acct, n=4):
+    ids, numbers = drafts(acct, n)
+    with DB.begin() as db:
+        contact(db, acct, "group", GROUP, True).listed = True
+        for tid in ids:
+            t = db.get(Ticket, tid)
+            t.group = GROUP
+            db.add(MemberRequirement(ticket=tid, exclude_managers=True, min_qq_level=20))
+    return ids, numbers
+
+
+def member(ws, number, role="member", level=0):
+    info = dict(group_id=int(GROUP), user_id=int(number), role=role, level="98", qq_level=level)
+    params = rpc(ws, "get_group_member_info", info)
+    assert params["group_id"] == int(GROUP) and params["user_id"] == int(number)
+    assert params["no_cache"] is True
+
+
+def profile_failure(ws, number, *, fresh=True):
+    member(ws, number)
+    params = rpc(ws, "get_stranger_info", code=1200)
+    assert params == dict(user_id=int(number), no_cache=fresh)
+    rpc(ws, "get_login_info", {"user_id": int(QQ)})
+    rpc(ws, "get_status", {"online": True, "good": True})
+
+
+def accept(ws):
+    rpc(ws, "get_friend_list", [])
+    rpc(ws, "get_login_info", {"user_id": int(QQ)})
+
+
+def test_unavailable_profile_skips_only_that_person_without_using_group_rank(admin, acct, slot):
+    ids, numbers = group_drafts(acct, 5)
+    with connected(admin, acct) as ws:
+        task = ok(start(admin, acct, ids))["id"]
+        profile_failure(ws, numbers[0])
+        member(ws, numbers[1], "admin", 80)
+        member(ws, numbers[2], level=19)
+        member(ws, numbers[3])
+        rpc(ws, "get_stranger_info", {"user_id": int(numbers[3]), "qqLevel": 20})
+        accept(ws)
+        member(ws, numbers[4], level=25)
+        accept(ws)
+        data = wait(admin, acct, task, "done")
+        assert data["counts"] == {"skipped": 3, "submitted": 2}
+        assert "1200" in data["items"][0]["reason"]
+        assert "管理员" in data["items"][1]["reason"]
+        assert "低于 20" in data["items"][2]["reason"]
+        assert not data["hits_170"] and not data["cooldown_until"]
+        assert sent(slot) == numbers[3:]
+    with DB() as db:
+        assert all(not db.get(RequestAttempt, tid) for tid in ids[:3])
+
+
+def test_repeated_unavailable_profiles_pause_without_losing_queue(admin, acct, slot):
+    ids, numbers = group_drafts(acct)
+    with connected(admin, acct) as ws:
+        tid = ok(start(admin, acct, ids))["id"]
+        for q in numbers[:3]:
+            profile_failure(ws, q)
+        data = wait(admin, acct, tid, "paused")
+        assert data["counts"] == {"waiting": 1, "skipped": 3}
+        assert "1200" in data["detail"] and not data["manual_retry"]
+        assert not data["hits_170"] and not sent(slot)
+        assert not friend_tasks.next_item(acct)
+        ok(control(admin, acct, tid, "resume"))
+        member(ws, numbers[-1], level=20)
+        accept(ws)
+        assert wait(admin, acct, tid, "done")["counts"] == {"submitted": 1, "skipped": 3}
+        assert sent(slot) == numbers[3:]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "wrong_qq",
+        "offline",
+        "different_code",
+        "direct",
+        "member",
+        "risk",
+        "untyped",
+        "wrong_status",
+        "unexpected_data",
+    ],
+)
+def test_1200_is_not_a_general_permission_to_continue(admin, acct, slot, case):
+    ids, numbers = (drafts if case == "direct" else group_drafts)(acct, 2)
+    with connected(admin, acct) as ws:
+        tid = ok(start(admin, acct, ids))["id"]
+        if case == "member":
+            rpc(ws, "get_group_member_info", code=1200)
+        elif case == "direct":
+            rpc(ws, "get_friend_list", [])
+            rpc(ws, "get_stranger_info", code=1200)
+        else:
+            member(ws, numbers[0])
+            if case == "risk":
+                req = ws.receive_json()
+                assert req["action"] == "get_stranger_info"
+                ws.send_json(
+                    {
+                        "echo": req["echo"],
+                        "status": "failed",
+                        "retcode": 1200,
+                        "wording": "账号需要安全验证 private",
+                    }
+                )
+            elif case == "wrong_status":
+                req = ws.receive_json()
+                assert req["action"] == "get_stranger_info"
+                ws.send_json({"echo": req["echo"], "status": "ok", "retcode": 1200})
+            elif case == "unexpected_data":
+                rpc(ws, "get_stranger_info", {"message": "private"}, code=1200)
+            elif case == "different_code":
+                rpc(ws, "get_stranger_info", code=1201)
+            elif case == "untyped":
+                rpc(ws, "get_stranger_info", code="1200")
+            else:
+                rpc(ws, "get_stranger_info", code=1200)
+                rpc(
+                    ws,
+                    "get_login_info",
+                    {"user_id": int(numbers[-1] if case == "wrong_qq" else QQ)},
+                )
+                if case == "offline":
+                    rpc(ws, "get_status", {"online": False})
+        t = wait(admin, acct, tid, "stopped")
+        assert t["counts"] == {"skipped": 2} and not slot.calls
+        assert "private" not in t["detail"] and not t.get("restore_level")
+        assert not t["hits_170"] and not t["cooldown_until"]
+
+
+def test_level_preview_keeps_other_verified_members(admin, acct, slot):
+    _, numbers = group_drafts(acct, 2)
+    base = f"/api/accounts/{acct}/groups/{GROUP}"
+    # Only available members may be queried. These are synthetic roster-only rows.
+    numbers = [str(int(q) + 500) for q in numbers]
+    roster = [dict(group_id=int(GROUP), user_id=int(q), role="member", level="90") for q in numbers]
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        f = pool.submit(admin.get, base + "/members")
+        rpc(ws, "get_group_member_list", roster)
+        assert len(ok(f.result(4))) == 2
+        f = pool.submit(admin.post, base + "/member-levels", json={"numbers": numbers})
+        profile_failure(ws, numbers[0], fresh=False)
+        member(ws, numbers[1], level=30)
+        assert ok(f.result(4)) == [
+            dict(user_id=numbers[0], qq_level=None),
+            dict(user_id=numbers[1], qq_level=30),
+        ]
+        assert not slot.calls
+
+
+def old_level_stop(acct, clock):
+    ids, numbers = group_drafts(acct)
+    tid = old_release(acct, ids, clock)
+    with DB.begin() as db:
+        task = db.get(FriendTask, tid)
+        task.hits_170 = 1
+        task.detail = friend_tasks.LEGACY_LEVEL
+        attempt = db.get(RequestAttempt, ids[0])
+        attempt.cooldown_until = task.next_at = attempt.created * 1000 + 7200000
+        clock.value = task.next_at + 1
+        first = db.scalar(select(FriendTaskItem).filter_by(task=tid, ticket=ids[1]))
+        first.reason = task.detail
+    return tid, ids, numbers
+
+
+def recheck(admin, acct, tid, *, count=3, confirmed=True):
+    return admin.post(
+        url(acct) + f"/{tid}/restore-level", json={"confirmed": confirmed, "remaining": count}
+    )
+
+
+def test_level_restore_after_cooldown_preserves_history_and_never_replays(admin, acct, slot, clock):
+    tid, ids, numbers = old_level_stop(acct, clock)
+    with connected(admin, acct) as ws:
+        t = read(admin, acct, tid)
+        assert t["restore_level"] and t["restore_count"] == 3
+        assert recheck(admin, acct, tid, confirmed=False).status_code == 422
+        assert recheck(admin, acct, tid, count=2).status_code == 409
+        assert ok(recheck(admin, acct, tid))["remaining"] == 3
+        profile_failure(ws, numbers[1])
+        eventually(lambda: read(admin, acct, tid)["counts"].get("skipped") == 1)
+        t = read(admin, acct, tid)
+        assert t["counts"] == {"failed": 1, "skipped": 1, "waiting": 2}
+        assert t["state"] == "active" and t["hits_170"] == 1
+        assert 1000 <= t["next_at"] - clock.value <= 180000
+        assert recheck(admin, acct, tid).status_code == 409
+        clock.value = t["next_at"]
+        member(ws, numbers[2], level=20)
+        accept(ws)
+        eventually(lambda: read(admin, acct, tid)["counts"].get("submitted") == 1)
+        assert sent(slot) == numbers[2:3]
+        ok(control(admin, acct, tid, "cancel"))
+    with DB() as db:
+        assert db.get(RequestAttempt, ids[0]).outcome == "failed"
+        assert not db.get(RequestAttempt, ids[1]) and not db.get(RequestAttempt, ids[-1])
+
+
+@pytest.mark.parametrize(
+    "case", ["first_attempt", "filter", "message", "no_role", "conflict", "three", "not_level"]
+)
+def test_old_level_restore_fails_closed_on_drift(admin, acct, slot, clock, case):
+    tid, ids, numbers = old_level_stop(acct, clock)
+    with DB.begin() as db:
+        if case in ("first_attempt", "conflict"):
+            index = 1 if case == "first_attempt" else 3
+            db.add(
+                RequestAttempt(
+                    ticket=ids[index],
+                    account=acct,
+                    kind="add_friend",
+                    target=numbers[index],
+                    actor="admin",
+                    outcome="submitted",
+                )
+            )
+        if case == "filter":
+            db.get(MemberRequirement, ids[-1]).min_qq_level = 10
+        if case == "message":
+            db.get(Ticket, ids[-1]).body = "另一条验证语"
+        if case == "no_role":
+            db.get(MemberRequirement, ids[-1]).exclude_managers = False
+        if case == "three":
+            db.get(FriendTask, tid).hits_170 = 3
+        if case == "not_level":
+            db.get(FriendTask, tid).detail = "其他 1200 错误"
+    with connected(admin, acct):
+        assert recheck(admin, acct, tid).status_code == 409
+        assert read(admin, acct, tid)["counts"] == {"failed": 1, "skipped": 3}
+        assert not slot.calls

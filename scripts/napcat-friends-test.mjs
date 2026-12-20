@@ -261,7 +261,7 @@ try {
           if (req.method() === 'POST') {
             const action = new URL(req.url()).pathname.split('/').at(-1)
             actions.push([action, req.postDataJSON()])
-            if (action === 'restore-170') {
+            if (action === 'restore-170' || action === 'restore-level') {
               Object.assign(task, {
                 restore_count: 0,
                 hits_170: 1,
@@ -314,7 +314,25 @@ try {
       assert.deepEqual(actions[1], ['retry', null])
       assert.equal(actions.length, 2)
       await button('后台继续', progress).click()
-      console.log(mode, '旧任务确认、等待倒计时、刷新后第三次暂停、手动重试确认通过')
+      Object.assign(task, {
+        state: 'stopped',
+        restore_count: 5,
+        restore_level: true,
+        hits_170: 1,
+        counts: { failed: 1, skipped: 5 },
+        restore_until: 0,
+      })
+      await page.reload()
+      await progress.getByText('旧版任务在核对 QQ 等级时停止').waitFor()
+      await progress.getByText(/资料查询返回 1200，未发送好友申请/).waitFor()
+      assert.equal(await button('按原时间恢复', progress).count(), 0)
+      await button('恢复等级核验', progress).click()
+      await box.getByText(/保留原 170 计数/).waitFor()
+      await button('确认', box).click()
+      await button('暂停', progress).waitFor()
+      assert.deepEqual(actions[2], ['restore-level', { confirmed: true, remaining: 5 }])
+      await button('后台继续', progress).click()
+      console.log(mode, '旧任务确认、等待倒计时、刷新后第三次暂停、手动重试确认和等级核验恢复通过')
       // Finish with a real local task and an explicit 170 from the SDK double.
       if (mobile) {
         await page.goto(origin + '/#/requests?tab=friends')

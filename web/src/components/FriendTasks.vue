@@ -128,7 +128,9 @@ function changePage(n: number) {
   page.value = n
   void load()
 }
-async function control(action: 'pause' | 'resume' | 'cancel' | 'retry' | 'restore-170') {
+async function control(
+  action: 'pause' | 'resume' | 'cancel' | 'retry' | 'restore-170' | 'restore-level',
+) {
   const id = taskId.value
   if (!id || busy.value || failed.value || state.aid !== aid || !canManage.value) return
   if (
@@ -153,6 +155,16 @@ async function control(action: 'pause' | 'resume' | 'cancel' | 'retry' | 'restor
       return
   }
   if (
+    action === 'restore-level' &&
+    !(await confirm(
+      '确认原名单中剩余 ' +
+        t.restore_count +
+        ' 人仍同意接收申请？原 QQ 将重新核对群身份和 QQ 等级，只处理未发送且符合条件的成员。保留原 170 计数、验证消息和间隔。',
+      '恢复等级核验',
+    ))
+  )
+    return
+  if (
     action === 'restore-170' &&
     !(await confirm(
       '确认原名单中剩余 ' +
@@ -165,7 +177,9 @@ async function control(action: 'pause' | 'resume' | 'cancel' | 'retry' | 'restor
   if (id !== taskId.value || !visible.value || aid !== state.aid || busy.value) return
   busy.value = true
   try {
-    const body = action === 'restore-170' ? { confirmed: true, remaining: t.restore_count } : undefined
+    const body = action.startsWith('restore-')
+      ? { confirmed: true, remaining: t.restore_count }
+      : undefined
     await api(base(aid) + '/friend-tasks/' + id + '/' + action, 'POST', body)
   } finally {
     busy.value = false
@@ -252,6 +266,16 @@ defineExpose({ open })
             </template>
             已拒绝的申请不会重发。
           </p>
+        </div>
+        <div
+          v-else-if="data.restore_level && data.restore_count && canManage"
+          class="note amber wait-notice"
+        >
+          <b>旧版任务在核对 QQ 等级时停止</b>
+          <p>
+            尚有 {{ data.restore_count }} 人未提交。资料查询返回 1200，未发送好友申请，未增加 170 次数。
+          </p>
+          <p>恢复后重新核对原名单。等级未确认或不符合要求的成员会跳过。</p>
         </div>
         <div v-else-if="data.restore_count && canManage" class="note amber wait-notice">
           <b>旧版任务在 QQ 返回 170 后停止</b>
@@ -364,9 +388,9 @@ defineExpose({ open })
         <el-button
           v-if="taskId && data?.restore_count && canManage"
           :disabled="busy || failed || !selected?.online"
-          @click="control('restore-170')"
+          @click="control(data.restore_level ? 'restore-level' : 'restore-170')"
         >
-          按原时间恢复
+          {{ data.restore_level ? '恢复等级核验' : '按原时间恢复' }}
         </el-button>
         <el-button type="primary" @click="close">
           {{ taskId && data?.state === 'active' ? '后台继续' : '完成' }}

@@ -26,6 +26,7 @@ from .schemas import Form, Policy
 
 router = APIRouter(prefix="/api")
 UNCERTAIN = "未收到确定回执，请先同步名单并在 QQ 核实。财宝不会自动重发。"
+LEVEL_UNAVAILABLE = "资料查询返回 1200，未核实 QQ 等级，已跳过此人，未发送申请。"
 
 
 class Submit(Form):
@@ -165,7 +166,7 @@ def pending_question(tid):
 def can_continue(outcome):
     return outcome["state"] in ("submitted", "confirmed") or (
         outcome["state"] == "skipped"
-        and outcome.get("code") in ("friend_question", "member_filter")
+        and outcome.get("code") in ("friend_question", "member_filter", "level_unavailable")
     )
 
 
@@ -199,6 +200,13 @@ async def submit_one(aid, tid, actor, *, preview=False, task_id=None, guard=None
                     and (not criteria.exclude_managers or member.get("role") == "member")
                 ):
                     member = await onebot.complete_member_level(peer, member, fresh=True)
+                    if member is None:
+                        return dict(
+                            id=tid,
+                            state="skipped",
+                            code="level_unavailable",
+                            reason=LEVEL_UNAVAILABLE,
+                        )
                 if criteria and (reason := onebot.member_exclusion(member, criteria)):
                     return dict(id=tid, state="skipped", code="member_filter", reason=reason)
             if link or not t.group:

@@ -47,6 +47,10 @@ class ReplyLost(Problem):
     """Transport interrupted after dispatch may already have started."""
 
 
+class ProfileUnavailable(Problem):
+    """Explicit failure to read one profile. Do not infer account or delivery state."""
+
+
 class Peer:
     protocol = "napcat"
     actions = ACTIONS
@@ -97,6 +101,21 @@ class Peer:
 
     def failure(self, action, response):
         code = response.get("retcode")
+        if action == "get_stranger_info" and type(code) is int and code == 1200:
+            if response.get("status") != "failed":
+                return Problem("QQ 资料查询回执状态异常，请先核实账号")
+            # Never expose raw diagnostic text or treat account failures as a missing level.
+            note = " ".join(
+                str(response.get(k) or "") for k in ("message", "wording", "msg", "error")
+            )
+            if response.get("data") not in (None, {}) or re.search(
+                r"验证|风控|限制|频繁|权限|登录|冻结|离线|封禁|拒绝访问|断开|超时|"
+                r"captcha|verif|risk|limit|denied|forbidden|login|offline|auth|disconnect|timeout",
+                note,
+                re.I,
+            ):
+                return Problem("QQ 资料查询异常，已停止，请核实账号状态及权限")
+            return ProfileUnavailable("QQ 资料暂不可用（查询返回码 1200）")
         code = code if isinstance(code, int) else "未知"
         return Problem(f"协议端拒绝 {action}，返回码 {code}，请检查版本和权限")
 
@@ -360,7 +379,21 @@ async def complete_member_level(peer, member, *, fresh=False):
     qq = str(member["user_id"])
     if links.get(peer.aid) is not peer or not peer.ready:
         raise Problem("QQ 连接已变更，请刷新群成员")
-    info = await peer.rpc("get_stranger_info", user_id=int(qq), no_cache=fresh)
+    try:
+        info = await peer.rpc("get_stranger_info", user_id=int(qq), no_cache=fresh)
+    except ProfileUnavailable:
+        # This read is optional only after the exact group and member were verified.
+        # A different identity or an unhealthy connection still stops all writes.
+        identity = await peer.rpc("get_login_info")
+        if (
+            not isinstance(identity, dict)
+            or str(identity.get("user_id")) != peer.qq
+            or not online_status(await peer.rpc("get_status"))
+            or links.get(peer.aid) is not peer
+            or not peer.ready
+        ):
+            raise Problem("QQ 身份或在线状态未通过核对，请检查账号") from None
+        return None
     if not isinstance(info, dict) or str(info.get("user_id")) != qq:
         raise Problem("QQ 等级与所选成员身份不匹配")
     return {**member, "qq_level": qq_level(info) or qq_level({"qq_level": info.get("qqLevel")})}

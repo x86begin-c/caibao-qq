@@ -321,7 +321,7 @@ async def member_levels(aid: int, gid: QQ, data: LevelLookup, u=Depends(staff)):
                 member = await onebot.member_info(aid, gid, qq)
                 info = await onebot.complete_member_level(peer, member)
                 require(onebot.links.get(aid) is peer, "QQ 连接已变更，请刷新", 409)
-                levels[qq] = onebot.qq_level(info)
+                levels[qq] = onebot.qq_level(info) if info is not None else None
             results.append({"user_id": qq, "qq_level": levels[qq]})
         return results
 
