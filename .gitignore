@@ -46,3 +46,6 @@ Thumbs.db
 /NapCat.Shell.Windows.Node/
 webui.json
 onebot11_*.json
+
+*.pyz
+*.pyz.sha256

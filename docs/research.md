@@ -96,3 +96,9 @@
 |自定义|空|需提供支持非流式 Chat Completions、Bearer 鉴权和字符串响应的网关|
 
 SDK 的额外功能不自动等同于 HTTP 合同兼容性。当前仅依赖 `model`、`messages`、`stream: false` 及返回的 `choices[0].message.content`，不调用原生多媒体、工具调用或 Responses 接口。
+
+## Linux QQ 组件校验
+
+2026-12-20 核对[社区镜像构建项目](https://github.com/XueyuanPang-Google/NapCat-Docker)及其 [GHCR 发布](https://github.com/XueyuanPang-Google/NapCat-Docker/pkgs/container/napcat)。Linux x86_64 升级工具固定到 `ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d`，对应 Linux QQ 3.2.34-53644、NapCat 4.18.42。镜像内 `NapCat.Shell.zip` 的 SHA-256 为 `02e5ff0f79916c1e04c81c1b4590056406fb4293f1f1300c955e71fd08b2829d`。主机单独拉取镜像，财宝的 Git 仓库、通用包和更新工具都不分发这些组件。镜像是第三方归档，原软件的许可、账号使用条款和平台限制仍然适用。
+
+已逐层核验该架构的镜像数据，隔离离线启动实际 Linux 客户端，并验证非 root 运行、WebUI 授权、`base/GetNapCatVersion`、`QQLogin/CheckLoginStatus` 和会话退出。使用财宝自己的启动入口，QQ 与后台只通过专用网络通信，配对卷只读。离线验证不代表腾讯必然发码，实际部署时额外校验 `txz.qq.com` 的登录数据格式，账号本人仍需用手机 QQ 完成登录。

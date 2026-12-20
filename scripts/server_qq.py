@@ -1,0 +1,969 @@
+"""One-account Linux upgrade for an existing Compose deployment. Python 3.10+, stdlib only.
+
+Run with --check first, or use the verified Linux zipapp with --apply. Never
+forward the Docker socket or a host credential to either application container.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+VERSION = "1.8.5"
+PREVIOUS = "1.8.4"
+UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
+UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
+MIB = 1024**2
+ROOT = Path("/var/lib/caibao-deploy")
+OVERLAY = "compose.server.json"
+PAIR = "qq1_pair"
+NETWORK = "qq1_private"
+VOLUMES = {
+    PAIR: "/run/caibao-slot",
+    "qq1_config": "/app/napcat/config",
+    "qq1_session": "/app/.config/QQ",
+}
+CONSOLE_DOCKERFILE = """ARG BASE
+FROM ${BASE}
+COPY app/ /app/app/
+COPY web/dist/ /app/web/dist/
+COPY bridge/ /app/bridge/
+"""
+
+# This is executed in a temporary copy of the console, with an isolated DATA_DIR.
+# No QR code, QQ number, cookie or exception text is emitted to the host.
+PROBE = """
+import asyncio, contextlib
+from app import hosted
+from app.napcat_client import WebUI, parse_access
+
+async def verify():
+    base = hosted.endpoints()[0]
+    if base != 'http://qq1:6099':
+        return 'CONFIG'
+    client = WebUI(base)
+    for _ in range(36):
+        try:
+            if not await client.authorize(parse_access(hosted.access(1), base), ''):
+                return 'TOTP'
+            break
+        except Exception:
+            await asyncio.sleep(2)
+    else:
+        return 'PAIR'
+    try:
+        if (await client.version()).lstrip("vV") != "4.18.42":
+            return "VERSION"
+        for attempt in range(30):
+            try:
+                state = await client.state()
+                if state["isLogin"]:
+                    await client.identity()
+                    return "ONLINE"
+                if (await client.scan(refresh=attempt in (4, 18)))["phase"] == "qr":
+                    return "QR"
+            except Exception:
+                pass
+            await asyncio.sleep(2)
+        return 'NOQR'
+    finally:
+        with contextlib.suppress(Exception):
+            await client.request("auth/logout")
+print('CAIBAO_PROBE=' + asyncio.run(verify()), flush=True)
+"""
+
+BACKUP = """
+import os, sqlite3
+from app.compat import local_database
+from pathlib import Path
+p = local_database(Path('/app/data'))
+assert p.is_file() and not p.is_symlink() and p.stat().st_size > 0
+assert os.getenv('CAIBAO_KEY') or os.getenv('YUNQIAO_KEY') or (p.parent/'master.key').is_file()
+os.umask(0o077)
+d = p.parent / 'backups'
+assert not d.is_symlink()
+d.mkdir(exist_ok=True)
+out = d / 'before-qq-1.8.5.sqlite3'
+assert not out.is_symlink()
+if not out.exists():
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=d) as f:
+        with sqlite3.connect(p.as_uri()+'?mode=ro', uri=True) as src, sqlite3.connect(f.name) as dst:
+            src.backup(dst)
+            assert dst.execute("PRAGMA quick_check").fetchone() == ('ok',)
+        os.link(f.name, out)
+else:
+    with sqlite3.connect(out.as_uri()+'?mode=ro', uri=True) as old:
+        assert old.execute("PRAGMA quick_check").fetchone() == ('ok',)
+"""
+
+
+class Stop(RuntimeError):
+    """Only fixed, non-sensitive messages reach the terminal."""
+
+
+def need(ok, message):
+    if not ok:
+        raise Stop(message)
+
+
+def note(message):
+    print(message, flush=True)
+
+
+def download(args, env, timeout):
+    """Show progress without forwarding registry URLs, headers or terminal escape sequences."""
+    started = time.monotonic()
+    with subprocess.Popen(
+        ["docker", *args],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as proc:
+        try:
+            while True:
+                try:
+                    out, err = proc.communicate(timeout=20)
+                    return subprocess.CompletedProcess(
+                        args,
+                        proc.returncode,
+                        out.decode(errors="replace"),
+                        err.decode(errors="replace"),
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    elapsed = int(time.monotonic() - started)
+                    if elapsed >= timeout:
+                        raise
+                    progress = exc.output or b""
+                    complete = len(
+                        set(
+                            re.findall(
+                                rb"([a-f0-9]+): (?:Download complete|Pull complete|Already exists)",
+                                progress,
+                            )
+                        )
+                    )
+                    note(
+                        f"下载中 · 已用 {elapsed} 秒 · {complete} 层已下载或已在本机，请保持终端开启"
+                    )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def run(*args, cwd=None, timeout=60, missing=False, error="Docker 命令未成功"):
+    """Run a Docker operation without a shell or relaying sensitive stdout/stderr."""
+    env = {
+        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": "/root" if os.geteuid() == 0 else str(Path.home()),
+        "LC_ALL": "C.UTF-8",
+        "COMPOSE_REMOVE_ORPHANS": "false",
+        "COMPOSE_ANSI": "never",
+        "DOCKER_BUILDKIT": "1",
+    }
+    try:
+        result = (
+            download(args, env, timeout)
+            if args[0] == "pull"
+            else subprocess.run(
+                ["docker", *args],
+                cwd=cwd,
+                env=env,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=timeout,
+                text=True,
+                errors="replace",
+            )
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise Stop(error + "（命令不可用或超时）") from None
+    if result.returncode:
+        if missing and re.search(
+            r"No such (image|object|container|volume|network)\b|\bnetwork [\w.-]+ not found\b",
+            result.stderr,
+            re.I,
+        ):
+            return ""
+        if "no space left on device" in result.stderr.lower():
+            raise Stop("Docker 磁盘空间不足")
+        if "out of memory" in result.stderr.lower():
+            raise Stop("Docker 内存不足")
+        raise Stop(error)
+    return result.stdout.strip()
+
+
+def inspect(kind, name, optional=False):
+    result = run(
+        kind, "inspect", name, missing=optional, error=f"未找到{kind}，请检查部署名称及 Docker 权限"
+    )
+    return json.loads(result)[0] if result else None
+
+
+def available():
+    mem = Path("/proc/meminfo").read_text()
+    return int(re.search(r"^MemAvailable:\s+(\d+)", mem, re.M)[1]) // 1024
+
+
+def memory(required):
+    amount = available()
+    need(amount >= required, f"仅剩 {amount} MiB 可用内存，保留给已有服务，已停止安装")
+
+
+def protected():
+    """Snapshot only names, stable IDs, restarts and health. No inspection of OJ data."""
+    names = [
+        name for name in run("ps", "--format", "{{.Names}}").splitlines() if name.startswith("oj-")
+    ]
+    if not names:
+        return {}
+    rows = run(
+        "inspect",
+        "--format",
+        "{{.Name}} {{.Id}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",
+        *names,
+    )
+    result = {}
+    for row in rows.splitlines():
+        name, ident, restarts, status = row.split()
+        need(status in ("healthy", "running"), "OJ 服务正在启动或健康检查异常，优先保护 OJ")
+        result[name] = (ident, restarts)
+    need(len(result) == len(names), "OJ 状态读取不完整")
+    return result
+
+
+def guard(snapshot, minimum=576):
+    memory(minimum)
+    need(snapshot == protected(), "OJ 运行状态发生变化，停止此次升级")
+
+
+def clean_debs(directory=Path("/var/cache/apt/archives")):
+    """Only cached apt packages older than a week, with apt's own advisory lock."""
+    import fcntl
+
+    total = 0
+    try:
+        if directory.is_symlink() or not (directory / "lock").is_file():
+            return 0
+        fd = os.open(directory / "lock", os.O_RDWR | os.O_NOFOLLOW)
+        with os.fdopen(fd, "r+b") as lock:
+            fcntl.lockf(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for package in directory.glob("*.deb"):
+                info = package.lstat()
+                if (
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 1
+                    and info.st_mtime < time.time() - 7 * 86400
+                ):
+                    package.unlink()
+                    total += info.st_size
+    except OSError:
+        note("APT 正在使用或缓存不可写，跳过其余缓存")
+    return total
+
+
+def cleanup(project):
+    before = shutil.disk_usage(ROOT).free
+    removed = clean_debs()
+    # Never remove a tagged image, parent layer, running workload or persistent volume.
+    dangling = run(
+        "image",
+        "ls",
+        "-q",
+        "--no-trunc",
+        "--filter",
+        "dangling=true",
+        "--filter",
+        "label=com.docker.compose.project=" + project,
+        "--filter",
+        "label=com.docker.compose.service=console",
+    )
+    count = 0
+    for image in set(dangling.splitlines()):
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", image):
+            continue
+        try:
+            item = inspect("image", image)
+            if (
+                item.get("RepoTags")
+                or item.get("RepoDigests")
+                or run("ps", "-aq", "--filter", "ancestor=" + image)
+            ):
+                continue
+            run("image", "rm", "--no-prune", image)
+            count += 1
+        except Stop:
+            continue
+    diff = max(0, shutil.disk_usage(ROOT).free - before)
+    note(
+        f"清理完成 · 过期安装缓存 {removed / MIB:.1f} MiB · 财宝悬空镜像 {count} 个 · 磁盘可用量增加 {diff / MIB:.1f} MiB"
+    )
+
+
+def atomic(path, value):
+    temp = path.with_suffix(".new")
+    temp.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    temp.chmod(0o600)
+    temp.replace(path)
+
+
+def label(obj, key):
+    return (obj["Config"].get("Labels") or {}).get("com.docker.compose." + key, "")
+
+
+def data_volume(config, project):
+    console = config["services"]["console"]
+    storage = [
+        v
+        for v in console.get("volumes", [])
+        if v["target"] == "/app/data" and v["type"] == "volume" and not v.get("read_only")
+    ]
+    need(len(storage) == 1, "需要唯一可写的财宝数据卷 /app/data")
+    volume = storage[0]["source"]
+    return config["volumes"][volume].get("name") or project + "_" + volume
+
+
+def compose_patch(config, app_image, qq_image):
+    console = config["services"]["console"]
+    need(not console.get("network_mode") and console.get("networks"), "财宝需要 Compose 网络")
+    need(
+        "qq1" not in config["services"]
+        and NETWORK not in config.get("networks", {})
+        and not set(VOLUMES).intersection(config.get("volumes", {})),
+        "检测到已有 QQ 服务配置，请沿用其原管理方式",
+    )
+    networks = dict(console["networks"])
+    networks[NETWORK] = None
+    return {
+        "services": {
+            "console": {
+                "image": app_image,
+                "environment": {
+                    "CAIBAO_QQ_COUNT": "1",
+                    "NAPCAT_WEBUI_URLS": "",
+                    "NAPCAT_WEBUI_TOKEN": "",
+                    "NAPCAT_REVERSE_URL": "",
+                },
+                "volumes": [f"{PAIR}:/run/caibao/qq1"],
+                "networks": networks,
+            },
+            "qq1": {
+                "image": qq_image,
+                "pull_policy": "never",
+                "restart": "unless-stopped",
+                "init": True,
+                "networks": [NETWORK],
+                "volumes": [f"{v}:{p}" + (":ro" if v == PAIR else "") for v, p in VOLUMES.items()],
+                "security_opt": ["no-new-privileges:true"],
+                "cap_drop": ["ALL"],
+                "ulimits": {"core": 0},
+                "shm_size": "128m",
+                "pids_limit": 256,
+                "cpus": 0.7,
+                "cpu_shares": 128,
+                "mem_limit": "640m",
+                "memswap_limit": "832m",
+                "oom_score_adj": 600,
+                "stop_grace_period": "30s",
+                "logging": {"driver": "none"},
+                "healthcheck": {
+                    "test": ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6099"],
+                    "interval": "10s",
+                    "timeout": "4s",
+                    "start_period": "60s",
+                    "retries": 4,
+                },
+            },
+        },
+        "networks": {NETWORK: {}},
+        "volumes": {v: {} for v in VOLUMES},
+    }
+
+
+def prepare(context):
+    """Extract only built, public application files. No dotfiles, databases or Docker socket."""
+    source = Path(sys.argv[0]).resolve()
+    if zipfile.is_zipfile(source):
+        with zipfile.ZipFile(source) as archive:
+            for name in archive.namelist():
+                if name in {"__main__.py", "LICENSE", "NOTICE.txt"}:
+                    continue
+                need(
+                    re.fullmatch(
+                        r"(app/[\w.]+\.py|web/dist/[\w./-]+|scripts/linux-qq/(Dockerfile|start\.sh)|bridge/(package(-lock)?\.json|worker\.cjs))",
+                        name,
+                    )
+                    and ".." not in name,
+                    "升级包结构无效",
+                )
+                target = context / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(name))
+    else:
+        src = Path(__file__).resolve().parents[1]
+        for p in [
+            *src.glob("app/*.py"),
+            *src.glob("web/dist/**/*"),
+            *src.glob("scripts/linux-qq/*"),
+            src / "bridge/worker.cjs",
+            src / "bridge/package.json",
+            src / "bridge/package-lock.json",
+        ]:
+            if p.is_file() and not p.is_symlink():
+                dest = context / p.relative_to(src)
+                dest.parent.mkdir(exist_ok=True, parents=True)
+                shutil.copyfile(p, dest)
+    for item in context.rglob("*"):
+        item.chmod(0o755 if item.is_dir() else 0o644)
+    (context / "Dockerfile").write_text(CONSOLE_DOCKERFILE)
+    need(
+        (context / "web/dist/index.html").is_file()
+        and f'version="{VERSION}"' in (context / "app/main.py").read_text(),
+        "请使用对应版本预编译 Linux 更新包",
+    )
+
+
+def fingerprint(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build(context, base, name):
+    digest = hashlib.sha256(base.encode())
+    for file in sorted(context.rglob("*")):
+        if file.is_file():
+            digest.update(str(file.relative_to(context)).encode())
+            digest.update(file.read_bytes())
+    tag = name + ":" + VERSION + "-" + digest.hexdigest()[:12]
+    existing = inspect("image", tag, optional=True)
+    if existing:
+        need(
+            existing["Config"].get("Labels", {}).get("club.aizc.caibao.bundle")
+            == digest.hexdigest(),
+            "本地同名镜像不匹配，禁止覆盖",
+        )
+    else:
+        run(
+            "build",
+            "--pull=false",
+            "--network=none",
+            "--build-arg",
+            "BASE=" + base,
+            "--tag",
+            tag,
+            "--label",
+            "club.aizc.caibao.bundle=" + digest.hexdigest(),
+            ".",
+            cwd=context,
+            timeout=360,
+            error="本地镜像构建失败，请检查 Docker Buildx、空间和本地基础镜像",
+        )
+    return tag
+
+
+def upstream():
+    image = inspect("image", UPSTREAM, optional=True)
+    if not image:
+        note("下载第三方 Linux QQ 组件 · GHCR · 约 586 MiB，可用同一命令重试")
+        run(
+            "pull",
+            UPSTREAM,
+            timeout=1800,
+            error="无法拉取固定的 GHCR 镜像，原财宝未切换。请检查 Docker 到 ghcr.io 的下载连接",
+        )
+        image = inspect("image", UPSTREAM)
+    need(
+        image["Id"] == UPSTREAM_ID and image["Architecture"] == "amd64" and image["Os"] == "linux",
+        "QQ 镜像摘要或架构不匹配",
+    )
+    # A local tag lets BuildKit reuse the verified image without contacting another registry.
+    tag = "caibao-napcat-base:4.18.42-" + UPSTREAM_ID[7:19]
+    existing = inspect("image", tag, optional=True)
+    if not existing:
+        run("tag", image["Id"], tag)
+    else:
+        need(existing["Id"] == image["Id"], "本机 QQ 镜像标签冲突")
+    return tag
+
+
+def machine():
+    data = run(
+        "info", "--format", "{{.Architecture}}|{{.DockerRootDir}}|{{.MemoryLimit}}|{{.SwapLimit}}"
+    )
+    arch, path, ram, swap = data.split("|")
+    need(arch in {"amd64", "x86_64"}, "当前更新包支持 Linux x86_64")
+    need((ram, swap) == ("true", "true"), "Docker 无法落实内存或交换空间限制，已停止")
+    disk = shutil.disk_usage(path).free // MIB
+    note(f"Docker 磁盘可用 {disk} MiB · 主机内存可用 {available()} MiB")
+    need(disk >= 5120, "Docker 磁盘可用空间不足 5 GiB")
+    memory(1152)
+
+
+def verify_base(config, live, project):
+    console = config["services"]["console"]
+    env = console.get("environment", {})
+    original = live["Config"]
+    running = dict(x.split("=", 1) for x in original["Env"] if "=" in x)
+    need(
+        console["image"] == original["Image"]
+        and re.fullmatch(r"caibao-console:(?:local|1\.8\.4|1\.8\.5)", console["image"]),
+        "财宝镜像与启动文件不符，已停止",
+    )
+    need(
+        env.get("DATA_DIR") == "/app/data"
+        and not env.get("DATABASE_URL")
+        and not running.get("DATABASE_URL"),
+        "仅支持财宝默认 SQLite 卷",
+    )
+    need(
+        not env.get("NAPCAT_WEBUI_TOKEN")
+        and env.get("CAIBAO_QQ_COUNT", "0") in ("", "0")
+        and env.get("NAPCAT_WEBUI_URLS", "") in ("", "http://host.docker.internal:6099"),
+        "已有独立 QQ 设置，请勿覆盖",
+    )
+    need(
+        all((v or "") == running.get(k, "") for k, v in env.items()),
+        "启动文件与当前环境不一致，请保留原 .env",
+    )
+    need(
+        not any(
+            running.get(k) and not env.get(k)
+            for k in (
+                "CAIBAO_KEY",
+                "YUNQIAO_KEY",
+                "PUBLIC_ORIGIN",
+                "SECURE_COOKIE",
+                "NAPCAT_WEBUI_TOKEN",
+                "CAIBAO_QQ_COUNT",
+            )
+        ),
+        "启动文件缺少运行中的配置，请核对 .env",
+    )
+    need(
+        not console.get("privileged")
+        and not console.get("volumes_from")
+        and len(live["Mounts"]) == 1
+        and len(console.get("volumes", [])) == 1,
+        "当前部署有自定义挂载或权限，停止自动切换",
+    )
+    storage = live["Mounts"][0]
+    need(
+        storage.get("Destination") == "/app/data"
+        and storage.get("RW")
+        and storage.get("Name") == data_volume(config, project),
+        "现有数据卷与启动配置不符",
+    )
+    actual = set(live["NetworkSettings"]["Networks"])
+    expected = {config["networks"][n]["name"] for n in console["networks"]}
+    need(actual == expected, "HTTPS 网络配置与当前容器不一致")
+
+
+class Install:
+    def __init__(self, project):
+        need(
+            re.fullmatch(r"caibao(?:[-_][a-z0-9_-]+)?", project),
+            "请指定以 caibao 命名的 Compose 项目",
+        )
+        self.project = project
+        self.home = ROOT / project / VERSION
+        self.state_file = self.home / "state.json"
+        self.patch_file = self.home / OVERLAY
+        self.console = project + "-console-1"
+        self.https = project + "-https-1"
+        self.qq = project + "-qq1-1"
+        self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
+        self.before = protected()
+
+    def compose(self, *args, original=False, **kwargs):
+        files = list(self.state["files"])
+        if not original:
+            files.append(str(self.patch_file))
+        flags = [arg for file in files for arg in ("-f", file)]
+        return run("compose", "-p", self.project, *flags, *args, cwd=self.state["work"], **kwargs)
+
+    def config(self, original=True):
+        return json.loads(
+            self.compose(
+                "config",
+                "--format",
+                "json",
+                original=original,
+                error="无法加载原 Compose 配置，请核实 .env 和 Docker Compose v2",
+            )
+        )
+
+    def update(self, **fields):
+        self.state.update(fields)
+        atomic(self.state_file, self.state)
+
+    def check_files(self):
+        for file, digest in self.state["sources"].items():
+            need(fingerprint(Path(file)) == digest, "原 Compose 配置或 .env 已改动，停止自动操作")
+        code = hashlib.sha256(json.dumps(self.config(), sort_keys=True).encode()).hexdigest()
+        need(code == self.state["config"], "原 Compose 配置解析结果有变，停止自动操作")
+        if self.state.get("overlay"):
+            need(
+                fingerprint(self.patch_file) == self.state["overlay"],
+                "新增配置已改动，停止自动操作",
+            )
+
+    def discover(self):
+        live = inspect("container", self.console)
+        need(
+            label(live, "project") == self.project
+            and label(live, "service") == "console"
+            and live["State"].get("Health", {}).get("Status") == "healthy",
+            "需要原财宝后台运行且健康",
+        )
+        work = Path(label(live, "project.working_dir"))
+        files = label(live, "project.config_files").split(",")
+        need(
+            work.is_absolute()
+            and work.is_dir()
+            and all(
+                Path(s).is_absolute()
+                and Path(s).is_file()
+                and Path(s).resolve().parent == work.resolve()
+                for s in files
+            ),
+            "找不到原 Compose 文件，保留运行中的服务",
+        )
+        need(
+            not inspect("container", self.qq, optional=True), "发现原 QQ 容器，已停止，未修改其配置"
+        )
+        self.state = {"work": str(work), "files": files}
+        config = self.config()
+        need(config.get("name") == self.project, "原 Compose 项目名称不符")
+        verify_base(config, live, self.project)
+        if "https" in config["services"]:
+            tls = inspect("container", self.https)
+            need(
+                label(tls, "project") == self.project
+                and label(tls, "service") == "https"
+                and tls["State"]["Running"],
+                "HTTPS 入口未就绪",
+            )
+            run("exec", self.https, "nginx", "-t", error="原 HTTPS 配置未通过 nginx 检查")
+        base = config["services"]["console"]["image"]
+        need(inspect("image", base)["Id"] == live["Image"], "原镜像标签已变更，无法确保回滚")
+        run(
+            "exec",
+            self.console,
+            "python",
+            "-c",
+            f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in ('{PREVIOUS}','{VERSION}'))",
+            error="此升级工具仅适用于财宝 1.8.4 或 1.8.5",
+        )
+        files_and_env = [*files, str(work / ".env")]
+        self.state.update(
+            base=base,
+            base_id=live["Image"],
+            tls="https" in config["services"],
+            volume=data_volume(config, self.project),
+            sources={s: fingerprint(Path(s)) for s in files_and_env if Path(s).is_file()},
+            config=hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest(),
+        )
+        compose_patch(config, "preview", "preview")
+        return config
+
+    def stage(self, config):
+        self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.update(phase="preparing")
+        with tempfile.TemporaryDirectory() as d:
+            context = Path(d)
+            prepare(context)
+            source = upstream()
+            guard(self.before, 1050)
+            note("校验组件并在本机构建 · 不下载 npm 或 Python 依赖")
+            qq_image = build(context / "scripts/linux-qq", source, "caibao-qq")
+            app_image = build(context, self.state["base"], "caibao-console")
+            index = fingerprint(context / "web/dist/index.html")
+        guard(self.before, 1024)
+        atomic(self.patch_file, compose_patch(config, app_image, qq_image))
+        merged = self.config(original=False)
+        need(
+            data_volume(merged, self.project) == self.state["volume"]
+            and merged["services"].get("https") == config["services"].get("https"),
+            "合并配置改变了 HTTPS 入口或数据卷",
+        )
+        original = config["services"]["console"]
+        patched = merged["services"]["console"]
+        for field in ("ports", "command", "entrypoint", "user", "mem_limit", "read_only"):
+            need(original.get(field) == patched.get(field), "合并配置改变了后台启动参数")
+        need(
+            set(patched["networks"]) == set(original["networks"]) | {NETWORK}
+            and len(patched["volumes"]) == 2
+            and patched["environment"]["CAIBAO_QQ_COUNT"] == "1",
+            "合并配置无法保留原网络或配对卷",
+        )
+        qq = merged["services"]["qq1"]
+        need(
+            not qq.get("ports")
+            and set(qq["networks"]) == {NETWORK}
+            and not qq.get("privileged")
+            and int(qq["mem_limit"]) == 640 * MIB
+            and qq["logging"]["driver"] == "none",
+            "QQ 隔离配置校验失败",
+        )
+        for kind, keys in (("volume", VOLUMES), ("network", [NETWORK])):
+            for key in keys:
+                name = merged[kind + "s"][key]["name"]
+                item = inspect(kind, name, optional=True)
+                if item is not None:
+                    tags = item.get("Labels") or {}
+                    need(
+                        tags.get("com.docker.compose.project") == self.project
+                        and tags.get("com.docker.compose." + kind) == key,
+                        "同名网络或卷不属于此项目",
+                    )
+                    need(
+                        not run("ps", "-q", "--filter", kind + "=" + name),
+                        "配对资源已被占用，请核实部署",
+                    )
+        self.update(
+            overlay=fingerprint(self.patch_file),
+            phase="staged",
+            app=app_image,
+            qq=qq_image,
+            index=index,
+        )
+
+    def temp_console(self, code, timeout=90):
+        return self.compose(
+            "run",
+            "--rm",
+            "--no-deps",
+            "--pull",
+            "never",
+            "-T",
+            "-e",
+            "DATA_DIR=/tmp/check",
+            "-e",
+            "CAIBAO_KEY=",
+            "-e",
+            "YUNQIAO_KEY=",
+            "console",
+            "python",
+            "-c",
+            code,
+            timeout=timeout,
+            error="临时财宝配对检查失败，请检查组件和配对卷权限",
+        )
+
+    def verify_login(self):
+        result = self.temp_console(PROBE, timeout=220)
+        if "CAIBAO_PROBE=ONLINE" in result:
+            return "已核实在线的个人 QQ"
+        if "CAIBAO_PROBE=QR" in result:
+            return "已确认腾讯返回符合格式的登录码"
+        if "CAIBAO_PROBE=NOQR" in result:
+            raise Stop("服务器 QQ 已配对，但腾讯未返回可用登录码，请核实出站网络和客户端状态")
+        if "CAIBAO_PROBE=TOTP" in result:
+            raise Stop("协议端启用了二次验证，请保留原授权")
+        raise Stop("服务器 QQ 未通过启动、授权或版本检查")
+
+    def up(self, service, original=False):
+        self.compose(
+            "up",
+            "-d",
+            "--no-deps",
+            "--no-build",
+            "--pull",
+            "never",
+            service,
+            original=original,
+            timeout=150,
+            error="财宝服务启动失败，请检查 Docker Compose 版本和资源",
+        )
+
+    def wait(self, name, image):
+        for _ in range(36):
+            item = inspect("container", name, optional=True)
+            if (
+                item
+                and item["Config"]["Image"] == image
+                and item["State"].get("Health", {}).get("Status") == "healthy"
+            ):
+                return item
+            time.sleep(2)
+        raise Stop("财宝健康检查超时")
+
+    def check_console(self, original=False, reload=False):
+        image = self.state["base" if original else "app"]
+        live = self.wait(self.console, image)
+        need(
+            any(
+                v.get("Destination") == "/app/data" and v.get("Name") == self.state["volume"]
+                for v in live["Mounts"]
+            ),
+            "运行中的数据卷与原卷不同",
+        )
+        if not original:
+            need("CAIBAO_QQ_COUNT=1" in live["Config"]["Env"], "服务器账号未开启")
+            cmd = (
+                "import hashlib,urllib.request; "
+                "page=urllib.request.urlopen('http://127.0.0.1:3000/',timeout=4).read(); "
+                f"assert hashlib.sha256(page).hexdigest()=='{self.state['index']}'"
+            )
+            run("exec", self.console, "python", "-c", cmd, error="新版网页内容核验失败")
+        if self.state["tls"]:
+            if reload:
+                run("exec", self.https, "nginx", "-t", error="HTTPS 配置检查失败")
+                run("exec", self.https, "nginx", "-s", "reload", error="HTTPS 入口刷新失败")
+            tls = inspect("container", self.https)
+            self.wait(self.https, tls["Config"]["Image"])
+
+    def rollback(self):
+        self.check_files()
+        need(
+            inspect("image", self.state["base"])["Id"] == self.state["base_id"],
+            "原镜像已变更，无法安全回滚",
+        )
+        qq = inspect("container", self.qq, optional=True)
+        if qq:
+            need(
+                label(qq, "project") == self.project
+                and label(qq, "service") == "qq1"
+                and qq["Config"]["Image"] == self.state.get("qq"),
+                "发现其他 QQ 容器，停止回滚",
+            )
+            self.compose("stop", "qq1", timeout=85)
+            self.compose("rm", "-f", "qq1")
+        if self.state["phase"] in ("switching", "active"):
+            current = inspect("container", self.console, optional=True)
+            if current:
+                need(
+                    current["Config"]["Image"] in (self.state["app"], self.state["base"]),
+                    "财宝已经另外更新，停止回滚",
+                )
+            self.up("console", original=True)
+            self.check_console(original=True, reload=True)
+        self.update(phase="rolled-back")
+        note("已保留原财宝后台及所有数据卷 · 未执行数据库还原")
+
+    def switch(self):
+        self.check_files()
+        need(inspect("image", self.state["base"])["Id"] == self.state["base_id"], "原镜像已变更")
+        guard(self.before, 1000)
+        note("预检服务器扫码 · 只读取登录状态，终端不会显示二维码和密钥")
+        self.update(phase="probing")
+        try:
+            self.temp_console("from app.hosted import initialize; initialize()")
+            self.up("qq1")
+            result = self.verify_login()
+            self.wait(self.qq, self.state["qq"])
+            guard(self.before)
+            note(result + " · 备份财宝数据库")
+            run(
+                "exec",
+                self.console,
+                "python",
+                "-c",
+                BACKUP,
+                timeout=150,
+                error="财宝数据库备份或完整性校验失败",
+            )
+            self.check_files()
+            self.update(phase="switching")
+            note("切换财宝后台 · 当前网页连接会短暂中断")
+            self.up("console")
+            self.check_console(reload=True)
+            guard(self.before)
+            self.update(phase="active")
+        except (Exception, KeyboardInterrupt):
+            note("预检或升级未完成，撤回本次启动的服务")
+            self.rollback()
+            raise
+
+    def execute(self, action, clean):
+        note(f"运行中且健康检查正常的 OJ 服务 {len(self.before)} 个")
+        phase = self.state.get("phase", "")
+        if action == "rollback":
+            need(phase in ("probing", "switching", "active"), "没有待回滚的财宝服务")
+            self.rollback()
+            return
+        if phase in ("switching", "probing"):
+            raise Stop("上次安装中断，请先运行同一更新包加 --rollback")
+        if phase == "active":
+            self.check_files()
+            self.check_console()
+            self.wait(self.qq, self.state["qq"])
+            guard(self.before)
+            if clean:
+                cleanup(self.project)
+            note("当前版本已部署，保留现有 QQ 连接")
+            return
+        config = self.discover()
+        if clean:
+            ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
+            cleanup(self.project)
+        machine()
+        if action == "check":
+            note("只读检查通过 · 未下载组件或重启服务")
+            return
+        self.stage(config)
+        self.switch()
+        note(
+            f"成功 · 财宝 {VERSION} · 服务器 QQ 1 个 · OJ 原有 {len(self.before)} 个服务运行状态未变 · 可用内存 {available()} MiB"
+        )
+        note("刷新财宝网页后，进入「QQ 账号管理 → 扫码登录个人 QQ」，请在本人手机上确认登录。")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="财宝现有 Linux Compose 部署升级工具")
+    mode = parser.add_mutually_exclusive_group()
+    for name, label_text in (
+        ("check", "只读预检（默认）"),
+        ("apply", "下载固定组件并启用服务器扫码"),
+        ("rollback", "返回原部署并保留数据"),
+    ):
+        mode.add_argument(
+            "--" + name, action="store_const", const=name, dest="mode", help=label_text
+        )
+    parser.add_argument(
+        "--clean-cache", action="store_true", help="同时清理过期 deb 缓存与财宝无标签闲置镜像"
+    )
+    parser.add_argument("--project", default="caibao", help="原 Compose 项目名")
+    args = parser.parse_args()
+    try:
+        need(
+            sys.platform == "linux" and os.geteuid() == 0,
+            "请在 Linux 服务器中使用 sudo python3 运行",
+        )
+        import fcntl
+
+        os.umask(0o077)
+        need(not args.clean_cache or args.mode == "apply", "清理参数只可与 --apply 同用")
+        # Prevent two terminal sessions from staging the same project at once.
+        lock = os.open("/run/caibao-qq-install.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("另一个终端正在升级财宝") from None
+        Install(args.project).execute(args.mode or "check", args.clean_cache)
+    except Stop as exc:
+        note("停止 · " + str(exc))
+        return 1
+    except KeyboardInterrupt:
+        note("操作已中止")
+        return 130
+    except Exception as exc:
+        note(
+            f"停止 · {type(exc).__name__}，请检查 Docker、文件权限与原配置。不要上传 .env 和登录资料。"
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -18,7 +18,8 @@ export function useIcaLogin(onNapcat: (account?: Row, expected?: string) => void
     error = ref(''),
     reason = ref(''),
     direct = ref(false),
-    windowsSetup = ref(false)
+    windowsSetup = ref(false),
+    serverScan = ref(false)
   const account = computed(() => state.accounts.find((a) => a.qq === qq.value))
   const replace = computed(() => Boolean(account.value && account.value.protocol !== 'icalingua'))
   const valid = computed(() => /^[1-9]\d{4,9}$/.test(qq.value) && Number(qq.value) <= 4294967295)
@@ -97,7 +98,7 @@ export function useIcaLogin(onNapcat: (account?: Row, expected?: string) => void
   async function open(a?: Row) {
     handoff = false
     form()
-    direct.value = windowsSetup.value = localPassword.value = false
+    direct.value = windowsSetup.value = serverScan.value = localPassword.value = false
     locked.value = !!a
     qq.value = a?.qq || ''
     adopted.value = false
@@ -126,6 +127,7 @@ export function useIcaLogin(onNapcat: (account?: Row, expected?: string) => void
       )
       if (current !== generation) return cancel(result.scan)
       windowsSetup.value = !!result.windows_setup
+      serverScan.value = result.server_scan === true
       localPassword.value = result.local_password === true
       scan = result.scan
       await poll(current)
@@ -210,6 +212,7 @@ export function useIcaLogin(onNapcat: (account?: Row, expected?: string) => void
     reason,
     direct,
     windowsSetup,
+    serverScan,
     account,
     replace,
     valid,

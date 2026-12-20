@@ -155,6 +155,7 @@ body.menu-open {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  column-gap: 8px;
   height: var(--bar);
   padding-inline: var(--gutter);
   background: var(--glass);
@@ -226,6 +227,7 @@ body.menu-open {
   font-size: 11px;
   color: var(--muted);
   line-height: 1;
+  white-space: nowrap;
 }
 .account-picker .on ~ small {
   color: var(--green);
@@ -328,9 +330,6 @@ body.menu-open {
   .shell:not(.slim) {
     --nav: 203px;
   }
-  .top-actions {
-    gap: 7px;
-  }
   .side-head {
     padding: 0 14px;
   }
@@ -344,9 +343,19 @@ body.menu-open {
   .sidebar .wordmark span {
     padding-left: 7px;
   }
+}
+@media (max-width: 1210px) {
+  .top-actions {
+    gap: 7px;
+  }
   .account-picker span,
   .profile span.desktop {
     max-width: 89px;
+  }
+}
+@media (min-width: 981px) and (max-width: 1090px) {
+  .top-actions .profile .desktop {
+    display: none;
   }
 }
 @media (max-width: 980px) {
@@ -512,6 +521,13 @@ body.menu-open {
     padding-top: 16px;
   }
 }
+@media (max-width: 540px) {
+  .top-actions .account-picker {
+    max-width: clamp(65px, calc(100vw - 285px), 124px);
+    gap: 4px;
+    padding: 0 8px;
+  }
+}
 @media (max-width: 380px) {
   .top-actions {
     gap: 0;
@@ -520,10 +536,6 @@ body.menu-open {
   .topbar .profile,
   .topbar .top-actions .appearance {
     width: 33px;
-  }
-  .top-actions .account-picker {
-    max-width: 26vw;
-    gap: 5px;
   }
   .account-picker span {
     max-width: 16vw;
@@ -572,7 +584,7 @@ body.menu-open {
     top: 0;
   }
   .shell:not(.slim):has(.promo-rail.docked) .sidebar nav {
-    margin-bottom: 146px;
+    margin-bottom: 102px;
   }
   .shell:has(.promo-rail.parked) .sidebar nav {
     margin-bottom: 58px;

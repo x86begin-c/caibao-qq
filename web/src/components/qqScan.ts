@@ -6,6 +6,7 @@ type Phase =
   | 'booting'
   | 'localSetup'
   | 'installing'
+  | 'serverSetup'
   | 'setup'
   | 'otp'
   | 'preparing'
@@ -175,6 +176,15 @@ export function useQQScan() {
       return prepareWindows()
     if (active.value?.windows && active.value.issue) {
       phase.value = 'localSetup'
+      return
+    }
+    if (
+      !active.value?.server &&
+      !active.value?.managed &&
+      !active.value?.saved &&
+      active.value?.address === 'host.docker.internal:6099'
+    ) {
+      phase.value = 'serverSetup'
       return
     }
     phase.value = 'setup'

@@ -85,7 +85,29 @@ try {
   }
   await api(pc, 'login', { ...account, code })
   await pc.goto(local)
+  const instancePath = '**/api/napcat/instances'
+  const dockerDefault = async (route) => {
+    const response = await route.fetch()
+    const instances = await response.json()
+    instances[0].address = 'host.docker.internal:6099'
+    await route.fulfill({ response, json: instances })
+  }
+  await pc.route(instancePath, dockerDefault)
   await button(pc, '扫码登录 QQ').click()
+  await dialog(pc).getByText('服务器扫码未启用').waitFor()
+  assert.equal(await dialog(pc).locator('input').count(), 0)
+  await snap(pc, 'server-setup')
+  await pc.setViewportSize({ width: 320, height: 568 })
+  await snap(pc, 'server-setup-narrow')
+  await pc.setViewportSize({ width: 1366, height: 850 })
+  await button(pc, '连接已有的 NapCat').click()
+  await dialog(pc).locator('#webui-address').waitFor()
+  await button(dialog(pc), '取消').click()
+  await dialog(pc).waitFor({ state: 'hidden' })
+  await button(pc, '扫码登录个人 QQ').click()
+  await dialog(pc).getByText('服务器扫码未启用').waitFor()
+  await pc.unroute(instancePath, dockerDefault)
+  await button(pc, '已启用，重新检测').click()
   await dialog(pc).getByText('首次连接 NapCat', { exact: true }).waitFor()
   assert.equal(await dialog(pc).getByText('OneBot 访问令牌').count(), 0)
   assert.equal(await dialog(pc).locator('input[type=password]').count(), 1)

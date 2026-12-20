@@ -15,12 +15,16 @@
 > 财宝开源免费。会员服务由维护方提供，按需选购。模型 API 单独计费。
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
+  <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip"><strong>Windows x64 下载</strong></a> · <a href="https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip"><strong>通用 / 服务器版下载</strong></a> · <a href="#windows-使用方法">Windows 使用方法</a> · <a href="#linux-使用方法">Linux 使用方法</a> · <a href="#服务器配置">最低与推荐配置</a> · <a href="#功能清单">功能清单</a> · <a href="docs/guide.md">操作手册</a> · <a href="docs/images/caibao-share.png">功能海报</a>
 </p>
 
-**1.8.4　个人 QQ 批量申请入群**　Windows 托管账号可直接检查群名和入群问题，在财宝里确认一次。后台逐群提交，手机离开页面后仍会继续。仅在收到本人入群通知或群名单核验后显示已入群。[查看操作步骤与限制](docs/guide.md#批量申请加群)
+**1.8.5　Linux 服务器扫码**　[已有财宝一键升级](docs/server-qq.md#现有财宝一键升级) · [升级与回滚脚本](scripts/server_qq.py) · [QQ 反馈群](https://qm.qq.com/q/ZAW9BD8Ewi)
 
-**正在使用 Windows 1.8.3**　[下载增量包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip) · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip.sha256) · [覆盖升级说明](docs/windows.md#从-183-覆盖升级)。保留已下载的 QQ、账号和待提交名单。
+服务器上的个人 QQ 由独立容器运行。管理员启用一次，之后打开「扫码登录个人 QQ」直接用手机确认。升级前检查内存、数据卷和真实登录码，失败时保留原服务。适用于 Linux x86_64 的财宝 1.8.4 / 1.8.5 标准 Compose 部署。QQ 运行环境需另行从指定社区镜像下载，使用前请核对来源和许可。
+
+**个人 QQ 批量申请入群**　Windows 托管账号可直接检查群名和入群问题，在财宝里确认一次。后台逐群提交，手机离开页面后仍会继续。仅在收到本人入群通知或群名单核验后显示已入群。[查看操作步骤与限制](docs/guide.md#批量申请加群)
+
+**Windows 1.8.3 / 1.8.4 升级**　[下载增量包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-update.zip) · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-update.zip.sha256) · [覆盖升级说明](docs/windows.md#增量升级)。保留已下载的 QQ、账号和待提交名单。
 
 **Windows 组件断点续传**　网页显示速度、已下载大小和续传起点。关闭弹窗后继续下载，退出财宝后保留进度。已有自用离线整合包时直接核验随包组件。[下载中断与离线启动](docs/windows.md#下载中断与离线启动)
 
@@ -39,9 +43,10 @@
 - 好友自动通过支持关键词、完整验证语和全部通过，可设排除词与每日上限。收到的好友申请、入群申请每批可审核 **50 条**。
 - **Icalingua++**　个人 QQ 号首次填写一次，手机扫码，无需密码、令牌或另装 NapCat。群友跨页勾选、批量导入群号、验证语替换、预检去重，每批最多选 **100 项**。确认后逐条提交，收到通知或同步名单后核验。上游对加群接口有风控提示，扫码和申请结果以 QQ 实际反馈为准。
 - **NapCat**　自动扫码配对、消息收发、审批和任务。Windows 内置启动器管理的 QQ 支持在财宝申请入群，无需在手机 QQ 搜索群号。主动加好友仍由本人在 QQ 提交。仅有 OneBot 的外接账号只能登记和核验，服务器支持情况见[托管说明](docs/server-qq.md#批量申请入群)。
-- [官方 AI 代充与意见反馈](docs/images/phone-promo.png)　**www.aizc.club**　·　反馈 QQ **3582966805**
+- **左侧官方 AI 代充**　[www.aizc.club](https://www.aizc.club/) · [手机入口](docs/images/phone-promo.png)
+- **右上角反馈群**　[财宝QQ机器人反馈](https://qm.qq.com/q/ZAW9BD8Ewi) · [加入与复制邀请链接](docs/images/phone-feedback.png)
 
-**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-184)。
+**旧版升级**　先备份。已有 Docker 部署请保留原项目名和数据卷，参见[升级说明](docs/deployment.md#从旧版本升级到财宝-185)。
 
 ## 服务器配置
 
@@ -61,7 +66,7 @@
 
 适用 **Windows 10 / 11 x64**，本机预留至少 3 GB 可用空间。运行包内置 Python、Node.js、Icalingua++ 协议库和管理界面，无需另装 Docker、Node.js 或 Python。
 
-1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
+1. 下载 [Windows x64 运行包](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip)，[核对 SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip.sha256) 后完整解压到可写目录，例如 `D:\Caibao`。GitHub 自动生成的 Source code 压缩包不带运行环境。
 2. 双击 **启动财宝.cmd**。首次使用核对组件来源和许可，确认后选择 **是**。财宝优先复用已安装的 QQ 与 NapCat，其次核验随包组件。公开版首次缺少组件时按需下载，支持中断后续传。
 3. 浏览器会自动打开后台。首次用启动窗口的一次性初始化码创建管理员，已有用户直接登录。
 4. 首次准备完成且暂无账号时，登录后台后自动打开扫码页。也可点 **扫码登录个人 QQ**，用手机 QQ 扫码确认。财宝自动配对，网页无需填写管理链接、令牌或连接地址。请核对登录的 QQ 号和在线状态。
@@ -71,9 +76,11 @@
 
 若遇到 `ICA-NO-IMAGE`，点 **用账号密码登录** 即可保留 Icalingua++。也可点 **用 NapCat 扫码**，在本机确认组件来源后自动配对。Windows 托管的个人 QQ 和 Icalingua++ 都可从申请中心提交入群申请。
 
-[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-184) · [iPhone 访问后台](docs/devices.md)
+[Windows 安装、切换版本和离线打包](docs/windows.md) · [复制给本机 Codex 的启动指令](docs/windows.md#用-codex-启动财宝-185) · [iPhone 访问后台](docs/devices.md)
 
 ## Linux 使用方法
+
+**已有 1.8.4 / 1.8.5 的 Linux 服务器**　保留原 HTTPS、数据库和账号设置，见[服务器扫码升级说明](docs/server-qq.md#现有财宝一键升级)。
 
 推荐 64 位 Linux 主机。Docker Engine 和 Compose v2 可直接构建 Icalingua++ 运行环境，使用托管 NapCat 时另需准备对应的 QQ 镜像。
 
@@ -82,13 +89,13 @@
 登录服务器，在空目录执行以下命令。需安装 `curl`、`unzip` 和 `sha256sum`。
 
 ```sh
-base=https://api.github.com/repositories/1501891307/contents/v1.8.4
-file=caibao-1.8.4.zip
+base=https://api.github.com/repositories/1501891307/contents/v1.8.5
+file=caibao-1.8.5.zip
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
 curl -fL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
 sha256sum -c "$file.sha256" &&
 unzip -q "$file" &&
-cd caibao-1.8.4
+cd caibao-1.8.5
 ```
 
 ### 2. 选择一种启动方式
@@ -273,12 +280,13 @@ ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 user@your-server
 
 ## 下载与文档
 
-|财宝 1.8.4|下载|文件校验|说明|
+|财宝 1.8.5|下载|文件校验|说明|
 |---|---|---|---|
-|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
-|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
+|Windows 10 / 11 x64 本机运行|[Windows 版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip.sha256)|[本机扫码与升级](docs/windows.md)|
+|Linux、Docker 或自行安装依赖|[通用版 ZIP](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip.sha256)|[Icalingua++](docs/icalingua.md) · [NapCat 服务器版](docs/server-qq.md)|
+|已有 Linux x86_64 财宝 1.8.4 / 1.8.5|[扫码升级工具](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz)|[SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz.sha256)|[条件、操作和回退](docs/server-qq.md#现有财宝一键升级)|
 
-[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.4) · [新版工作台](docs/workbench.md)
+[版本说明](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.5) · [新版工作台](docs/workbench.md)
 
 [Windows 本机版](docs/windows.md) · [版本与组件校验](docs/qq-components.md) · [部署与备份](docs/deployment.md) · [个人 QQ 扫码](docs/guide.md#个人-qq-扫码登录) · [Windows 与 iPhone](docs/devices.md) · [操作手册](docs/guide.md) · [工作流与网站接口](docs/integrations.md) · [QQ 协议支持范围](docs/research.md)
 

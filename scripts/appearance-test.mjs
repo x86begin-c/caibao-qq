@@ -78,6 +78,15 @@ try {
     const problems = await page.evaluate(() => {
       const defects = []
       if (document.documentElement.scrollWidth > innerWidth + 1) defects.push('水平溢出')
+      const title = document.querySelector('.topbar .breadcrumb b')
+      const controls = document.querySelector('.top-actions')
+      if (
+        title &&
+        controls &&
+        innerWidth > 720 &&
+        title.getBoundingClientRect().left + title.scrollWidth > controls.getBoundingClientRect().left
+      )
+        defects.push('顶部操作遮挡标题')
       for (const item of document.querySelectorAll(
         '.topbar button,.sky button,.heading .el-button,.kpi,.mobile-tabs a',
       )) {
@@ -102,7 +111,7 @@ try {
   await layout(390, 844)
   await snap('setup-phone')
   await layout(1440, 940)
-  await api('/login', { name: 'admin', password: 'test-dashboard-login', code })
+  await api('/login', { name: 'console-administrator', password: 'test-dashboard-login', code })
   await page.reload()
   await page.locator('.dash').waitFor()
   assert.deepEqual(await page.locator('.kpi strong').allTextContents(), ['0', '0', '0', '0'])
@@ -184,7 +193,11 @@ try {
   assert.equal(await query.count(), 0)
   await button('取消').click()
   await page.locator('.qq-login:visible').waitFor({ state: 'hidden' })
-  await api('/accounts', { qq: '12345678', token: 'UI-integration-token', label: '运营中心' })
+  await api('/accounts', {
+    qq: '12345678',
+    token: 'UI-integration-token',
+    label: '运营中心长账号别名布局检查',
+  })
   for (let i = 0; i < 60; i++) {
     if ((await api('/accounts'))[0].online) break
     await page.waitForTimeout(120)
@@ -217,6 +230,8 @@ try {
   await page.getByText('测试群', { exact: true }).first().waitFor()
   assert.equal((await api('/messages')).total, 0)
   console.log('图表键盘及日期筛选、首页直达群发及群好友、名单筛选与重置通过')
+  await go('/workflows')
+  for (const width of [981, 1091, 1151, 1161, 1211, 1280, 1366]) await layout(width, 900)
   for (const [width, height] of [
     [320, 640],
     [375, 667],

@@ -12,6 +12,7 @@ import {
   Monitor,
   RefreshCw,
   ScanLine,
+  Server,
   ShieldCheck,
   Smartphone,
   Unplug,
@@ -106,7 +107,33 @@ function manual() {
         </el-select>
       </div>
 
-      <form v-if="phase === 'setup' || phase === 'otp'" class="setup" @submit.prevent="start">
+      <section v-if="phase === 'serverSetup'" class="server-setup">
+        <div class="intro">
+          <div class="illustration">
+            <Server :size="25" />
+            <i><ScanLine :size="16" /></i>
+          </div>
+          <div>
+            <h3>服务器扫码未启用</h3>
+            <p>当前后台使用外接模式，无法直接生成登录码。</p>
+          </div>
+        </div>
+        <p>管理员只需在服务器上启用一次 QQ 服务。之后打开这里，用手机 QQ 扫码并确认登录即可。</p>
+        <a
+          href="https://github.com/x86begin-c/caibao-qq/blob/v1.8.5/docs/server-qq.md#现有财宝一键升级"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+          class="text-link"
+        >
+          查看服务器启用步骤
+          <ArrowRight :size="14" />
+        </a>
+        <el-button type="primary" size="large" :icon="RefreshCw" @click="open(target, expected)">
+          已启用，重新检测
+        </el-button>
+      </section>
+      <form v-else-if="phase === 'setup' || phase === 'otp'" class="setup" @submit.prevent="start">
         <template v-if="phase === 'setup'">
           <div class="intro">
             <div class="illustration">
@@ -445,7 +472,10 @@ function manual() {
           <template v-else>
             <div class="status-icon"><LoaderCircle class="spin" :size="30" /></div>
             <h3>{{ phase === 'loading' ? '正在连接登录服务' : '正在获取 QQ 登录码' }}</h3>
-            <p v-if="late">请检查 NapCat 是否已启动，或尝试刷新。</p>
+            <p v-if="late && active?.server && !active.windows">
+              服务器已连接，暂未收到腾讯的登录码。可以刷新重试。
+            </p>
+            <p v-else-if="late">请检查 NapCat 是否已启动，或尝试刷新。</p>
             <button v-if="late" class="text-link" @click="poll(true)">
               <RefreshCw :size="14" />
               刷新二维码
@@ -464,7 +494,10 @@ function manual() {
       </section>
 
       <footer v-if="phase !== 'connected'" class="between">
-        <button v-if="active?.saved" :disabled="busy" class="text-link" @click="forget">
+        <button v-if="phase === 'serverSetup'" type="button" class="text-link" @click="phase = 'setup'">
+          连接已有的 NapCat
+        </button>
+        <button v-else-if="active?.saved" :disabled="busy" class="text-link" @click="forget">
           忘记管理授权
         </button>
         <button
@@ -650,6 +683,13 @@ strong,
 .setup > .el-button {
   margin-top: 20px;
   width: 100%;
+}
+.server-setup {
+  display: grid;
+  gap: 16px;
+}
+.server-setup .text-link {
+  justify-self: start;
 }
 .scan-flow .el-button--large {
   min-height: 43px;

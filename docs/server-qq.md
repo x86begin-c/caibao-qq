@@ -18,9 +18,73 @@
 
 **退出登录**　财宝里的「停止接入」只会断开消息连接。退出服务器上的 QQ 请使用手机 QQ 的登录设备管理。关闭「服务器重启后尝试恢复登录」会清除该实例的快捷登录设置，不会退出当前 QQ。
 
+## 现有财宝一键升级
+
+**适用范围**　已在 Linux x86_64 服务器运行财宝 1.8.4 或 1.8.5，使用原版 Compose、默认 SQLite 命名卷，允许附加 HTTPS 配置。此工具为一台主机增加 **一个** 个人 QQ 服务。浏览器只需要手机 QQ 扫码，无需填写 NapCat 管理链接。只用 Windows 本机版时请看[Windows 文档](windows.md)。
+
+**启用前**　确认你有权在该设备运行 QQ 和相应组件，并且信任以下第三方来源。工具单独下载[社区维护的镜像](https://github.com/XueyuanPang-Google/NapCat-Docker)中的 Linux QQ 3.2.34-53644 和 NapCat 4.18.42。它没有腾讯官方支持。发布包不含 QQ 或 NapCat。版本摘要用于验证下载内容，不能证明第三方软件安全或保证平台一直允许登录。使用前请备份数据卷、主密钥及原 `.env`。
+
+|预检项目|要求|
+|---|---|
+|系统|Python 3.10+、Docker Engine、Compose v2、Buildx、启用内存与 swap 限制。使用本机 Docker，不能指定远程 Docker 主机。|
+|容量|Docker 目录至少 5 GiB 可用，主机当前可用内存至少 1,152 MiB，长期建议参考[服务器配置](../README.md#服务器配置)。同机运行其他服务时应留足高峰余量。|
+|网络|通过 HTTPS 访问 GitHub API 和 ghcr.io 及其文件分发域名。QQ 客户端需要能连接腾讯服务。无需开放 6099。|
+|原部署|运行中且健康的 `caibao-console-1`。保留原始 Compose 文件、环境配置与回滚镜像。已设置独立 NapCat 授权、PostgreSQL、自定义挂载或托管 QQ 的部署不适用。|
+
+### 下载与检查
+
+在服务器终端进入空目录，下载发布包和校验文件。请把摘要与[版本发布页](https://github.com/x86begin-c/caibao-qq/releases/tag/v1.8.5)核对。网络较慢时也可以从电脑下载这两个文件，上传到服务器后从校验步骤继续。
+
+```sh
+base=https://api.github.com/repositories/1501891307/contents/v1.8.5
+file=caibao-1.8.5-linux-x64.pyz
+curl --retry 2 -fsSL -H 'Accept: application/vnd.github.raw+json' "$base/$file?ref=downloads" -o "$file" &&
+curl --retry 2 -fsSL -H 'Accept: application/vnd.github.raw+json' "$base/$file.sha256?ref=downloads" -o "$file.sha256" &&
+sha256sum -c "$file.sha256" &&
+sudo python3 -I "$file" --check
+```
+
+### 启用服务器扫码
+
+```sh
+sudo python3 -I caibao-1.8.5-linux-x64.pyz --apply
+```
+
+- 首次拉取镜像约 586 MiB。使用本地原镜像和已编译的网页更新后台，构建时断网，无需在生产机安装 Node.js 或下载 Python 依赖。更新包由[打包脚本](../scripts/server_package.py)生成，可查看[安装代码](../scripts/server_qq.py)、[容器配置](../scripts/linux-qq/Dockerfile)和[启动脚本](../scripts/linux-qq/start.sh)。
+- 工具核对原配置、环境、网络和数据卷，在独立网络中验证登录码格式或现有 QQ 在线身份。随后在线备份 SQLite 至原数据卷的 `backups/before-qq-1.8.5.sqlite3`，进行完整性检查，替换财宝后台并平滑重载财宝的 Nginx。切换期间财宝网页可能短暂断开。失败时尝试撤销本次切换，保留所有命名卷。
+- 原有 `oj-` 容器只核对名称、ID、重启次数和健康状态。新 QQ 容器限制为 0.7 核、640 MiB 内存、含交换空间合计 832 MiB，降低 CPU 调度优先级，内存耗尽时优先终止 QQ。限额不能替代容量规划，资源紧张时可单独停用 QQ 或回退。
+- 仅在确有清理需求时追加 `--clean-cache`。它只删除 APT 归档目录中超过 7 天的普通单链接 `.deb` 缓存及带有本财宝服务标签、没有任何引用的悬空镜像。不会清理业务目录、容器日志、卷、回滚标签、内核缓存或交换空间。
+- 工具保留原 Compose 文件。附加配置与状态文件位于 `/var/lib/caibao-deploy/caibao/1.8.5/`。默认项目名为 `caibao`。使用其他符合条件的项目名时，所有命令都需追加 `--project 实际项目名`。
+
+看到成功提示后刷新财宝，打开 **QQ 账号管理 → 扫码登录个人 QQ**。用自己的手机 QQ 扫描并确认。二维码过期时在同一窗口点 **刷新二维码**。工具不会代替用户确认，也不会在终端打印授权链接。个人 QQ 是否真正上线以财宝收到身份回执为准。此版本服务器 QQ 支持扫码、消息和常规审批。自动发起群申请需要协议和插件支持，固定镜像不支持自定义插件。
+
+### 检查与回退
+
+```sh
+sudo python3 -I caibao-1.8.5-linux-x64.pyz --check
+sudo docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}'
+```
+
+机器重启后 Docker 按重启策略恢复。维护时若直接使用 Compose，请沿用原项目名、原 `-f` 列表并在最后追加 `-f /var/lib/caibao-deploy/caibao/1.8.5/compose.server.json`。不要只用原文件重建。保留升级工具，下次更换部署方式前先做备份并执行回退。
+
+```sh
+sudo python3 -I caibao-1.8.5-linux-x64.pyz --rollback
+```
+
+回退只停止本次新增的 QQ 容器并按原配置恢复财宝后台，保留 QQ 状态、配对卷和现有数据库。不会回写旧数据库或删除用户消息。若安装时断开终端并提示操作中断，先执行回退，再重试。若报告原配置已变化，请核对现有部署，不要强制覆盖。已开始登录的账号可在手机 QQ 的登录设备管理中退出。
+
+|现象|处理|
+|---|---|
+|`ICA-NO-IMAGE`|Icalingua++ 没收到可用登录图。启用服务器 QQ 后，选择 **用服务器扫码**。|
+|服务器扫码未启用|当前仍在外接模式。按本节完成部署再点 **已启用，重新检测**。已有外接 NapCat 的用户可点 **连接已有的 NapCat**。|
+|GHCR 拉取失败|核对 Docker 的互联网访问和磁盘空间。访问仓库首页返回 401 是正常认证提示，不能据此确认所有文件都能下载。|
+|已配对但取不到码|WebUI 可连接，QQ 未返回可用登录码。检查服务器出站连接、时间、剩余内存和 QQ 客户端状态。不要输入或上传 QQ 密码。|
+|误关网页|服务器仍保留自身的运行状态，重新登录财宝再进扫码页。手机确认后按页面提示核对账号。|
+
+
 ## 部署人员首次准备
 
-**财宝发布包不含 QQ 或 NapCat。** 需要一个符合下述接口、已获许可且来源可信的本地 NapCat-Docker 镜像。核对时原项目已停止发布，曾用的原镜像仓库和安装包链接返回 404。没有镜像时请先向原部署维护者确认可用的授权组件。财宝不会搜索第三方镜像、读取宿主机的 QQ 目录或下载来路不明的安装包。商业使用须另行确认授权和平台规则。
+以下为自行提供镜像的通用部署方式。**财宝发布包不含 QQ 或 NapCat。** 需要一个符合下述接口、已获许可且来源可信的本地 NapCat-Docker 镜像。核对时原项目已停止发布，曾用的原镜像仓库和安装包链接返回 404。通用启动脚本只使用本地已有镜像。上方 Linux 升级工具单独固定社区镜像来源，不复用宿主机的 QQ 登录目录。商业使用须另行确认授权和平台规则。
 
 |项目|要求|
 |---|---|

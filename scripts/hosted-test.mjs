@@ -8,7 +8,7 @@ process.env.UI_TEST_QR = '1'
 process.env.UI_TEST_HOSTED = '1'
 const windows = process.argv.includes('--windows')
 process.env.UI_TEST_WINDOWS = windows ? '1' : '0'
-if (windows) process.env.UI_TEST_ICALINGUA = '1'
+process.env.UI_TEST_ICALINGUA = '1'
 const { ready, results, shutdown } = await import('./test-server.mjs')
 let desktop, mobile, pc, phone
 const errors = []
@@ -136,6 +136,13 @@ try {
         delete document.hidden
         document.dispatchEvent(new Event('visibilitychange'))
       })
+    } else if (!windows && page === phone) {
+      await button(page, 'Icalingua++ 登录').click()
+      const ica = page.locator('.ica-scan:visible')
+      await ica.locator('#ica-account').fill('12345678')
+      await button(ica, '获取登录二维码').click()
+      await ica.getByText('服务器扫码已启用').waitFor()
+      await button(ica, '用服务器扫码').click()
     } else if (!direct) await button(page, '扫码登录 QQ').click()
     await dialog(page).locator('.qr svg').waitFor()
     const body = await dialog(page).innerText()

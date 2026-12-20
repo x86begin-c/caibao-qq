@@ -33,6 +33,7 @@ import AccountPicker from './components/AccountPicker.vue'
 import QuickFind from './components/QuickFind.vue'
 import Tickets from './components/Tickets.vue'
 import PromoFloat from './components/PromoFloat.vue'
+import FeedbackGroup from './components/FeedbackGroup.vue'
 const quickFind = ref<InstanceType<typeof QuickFind>>()
 const promo = ref<InstanceType<typeof PromoFloat>>()
 const route = useRoute(),
@@ -232,6 +233,7 @@ onMounted(start)
           <QuickFind ref="quickFind" />
           <AccountPicker />
           <Appearance />
+          <FeedbackGroup @open="promo?.dismissFloating()" />
           <button
             class="icon-btn"
             title="待办中心"
@@ -295,7 +297,7 @@ onMounted(start)
       </router-link>
       <button
         class="mobile-gem"
-        aria-label="展开 AI 代充与意见反馈"
+        aria-label="展开 AI 代充"
         :aria-expanded="promo?.expanded || false"
         @click="promo?.toggle($event)"
       >

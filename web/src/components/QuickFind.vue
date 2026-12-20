@@ -347,7 +347,7 @@ input {
   padding-top: 12px;
   gap: 16px;
 }
-@media (max-width: 1160px) {
+@media (max-width: 1365px) {
   .find {
     width: 36px;
     padding: 0;

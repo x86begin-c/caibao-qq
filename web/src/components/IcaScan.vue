@@ -29,6 +29,7 @@ const {
   reason,
   direct,
   windowsSetup,
+  serverScan,
   account,
   replace,
   valid,
@@ -154,9 +155,10 @@ defineExpose({ open })
         改用 NapCat 后可批量申请入群，主动加好友仍需在 QQ 内提交。
       </p>
       <div v-else-if="canSwitch" class="alternative">
-        <h4>使用 NapCat 登录个人 QQ</h4>
+        <h4>{{ serverScan ? '服务器扫码已启用' : '使用 NapCat 登录个人 QQ' }}</h4>
+        <p v-if="serverScan">用手机 QQ 扫码并确认登录即可。服务器会自动完成配对。</p>
         <p v-if="windowsSetup">财宝会在本机准备组件并自动配对。首次使用请在 Windows 窗口确认来源。</p>
-        <p>可在财宝批量申请入群，主动加好友仍需在 QQ 内提交。已有账号切换前会再次确认。</p>
+        <p v-if="account">切换已有账号前会再次确认。群申请能力取决于当前接入方式。</p>
       </div>
     </section>
     <div v-else class="ica-center" aria-live="polite">
@@ -228,7 +230,7 @@ defineExpose({ open })
               :icon="QrCode"
               @click="napcat"
             >
-              用 NapCat 扫码
+              {{ serverScan ? '用服务器扫码' : '用 NapCat 扫码' }}
             </el-button>
           </template>
         </template>

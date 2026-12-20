@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { ready, results, shutdown } from './test-server.mjs'
 
 const site = 'https://www.aizc.club/'
+const invite = 'https://qm.qq.com/q/ZAW9BD8Ewi'
 const login = { name: 'admin', password: 'isolated-promo-check' }
 const issues = []
 let desktop, mobile
@@ -32,14 +33,33 @@ try {
       const req = route.request()
       if (req.url().startsWith(local + '/')) return route.continue()
       external.push([req.url(), req.headers().referer])
-      if (req.url() === site) return route.fulfill({ contentType: 'text/plain', body: 'Link check' })
+      if ([site, invite].includes(req.url()))
+        return route.fulfill({ contentType: 'text/plain', body: 'Link check' })
       return route.abort()
     })
-    const promo = page.getByRole('complementary', { name: 'AI 代充与意见反馈' })
-    const open = page.getByRole('button', { name: '展开 AI 代充与意见反馈' })
+    const promo = page.getByRole('complementary', { name: 'AI 代充', exact: true })
+    const open = page.getByRole('button', { name: '展开 AI 代充', exact: true })
     const close = page.getByRole('button', { name: '收起悬浮窗' })
-    const link = promo.getByRole('link')
-    const feedback = promo.getByRole('button', { name: '意见反馈，复制 QQ 号 3582966805' })
+    const link = promo.getByRole('link', { name: /AIZC 官方 AI 代充/ })
+    const trigger = page.getByRole('button', { name: 'QQ 反馈群' })
+    const panel = page.getByRole('region', { name: '财宝QQ机器人反馈' })
+    const feedback = panel.getByRole('link', { name: '加入反馈群' })
+    const copy = panel.getByRole('button', { name: '复制反馈群链接' })
+    const verifyLink = async (anchor, destination) => {
+      assert.equal(await anchor.getAttribute('href'), destination)
+      assert.equal(await anchor.getAttribute('target'), '_blank')
+      assert.equal(await anchor.getAttribute('rel'), 'noopener noreferrer')
+      assert.equal(await anchor.getAttribute('referrerpolicy'), 'no-referrer')
+      const [popup] = await Promise.all([
+        page.waitForEvent('popup'),
+        phone ? anchor.tap() : anchor.click(),
+      ])
+      await popup.waitForLoadState()
+      assert.equal(popup.url(), destination)
+      assert.equal(await popup.evaluate(() => window.opener), null)
+      assert.deepEqual(external.splice(0), [[destination, undefined]])
+      await popup.close()
+    }
     const paint = () =>
       page.evaluate(async () => {
         await document.fonts.ready
@@ -106,6 +126,7 @@ try {
     await page.goto(local)
     await page.locator('#user').waitFor()
     assert.equal(await page.locator('.promo-rail').count(), 0)
+    assert.equal(await trigger.count(), 0)
     const auth = await page.request.post(local + '/api/login', {
       data: phone ? login : { ...login, code },
       headers: { 'X-Caibao': '1' },
@@ -124,11 +145,37 @@ try {
     }
     await link.waitFor()
     await inBounds()
-    assert.equal(await link.getAttribute('href'), site)
-    assert.equal(await link.getAttribute('target'), '_blank')
-    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
     assert.ok((await link.innerText()).includes('官方 AI 代充'))
-    assert.ok((await feedback.innerText()).includes('QQ 3582966805'))
+    await trigger.waitFor()
+    assert.equal(await panel.count(), 0)
+    assert.ok(!(await promo.innerText()).includes('反馈'))
+    if (!phone) assert.ok((await promo.boundingBox()).x + 300 < (await trigger.boundingBox()).x)
+    const checkGroup = async () => {
+      await feedback.waitFor()
+      await paint()
+      const frame = await panel.boundingBox()
+      const size = page.viewportSize()
+      assert.ok(frame.x >= 0 && frame.x + frame.width <= size.width)
+      assert.ok(frame.y > 0 && frame.y + frame.height <= size.height)
+      assert.equal(await panel.getByRole('link').count(), 1)
+      assert.ok(!(await panel.innerText()).includes('代充'))
+      assert.ok(
+        await trigger.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          const list = el.closest('.top-actions')
+          return (
+            box.right <= innerWidth &&
+            list.getBoundingClientRect().left >=
+              document.querySelector('.breadcrumb').getBoundingClientRect().right - 1 &&
+            document.documentElement.scrollWidth <= innerWidth &&
+            document
+              .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+              ?.closest('button') === el
+          )
+        }),
+        '反馈群按钮遮挡顶部操作',
+      )
+    }
     assert.deepEqual(external, [])
     await snap(phone ? 'phone' : 'desktop')
     await page.getByTitle('切换外观').click()
@@ -136,23 +183,32 @@ try {
     await snap(phone ? 'phone-dark' : 'desktop-dark')
     await page.getByTitle('切换外观').click()
     if (phone) {
+      await verifyLink(link, site)
+      await trigger.tap()
+      await checkGroup()
+      await link.waitFor({ state: 'hidden' })
+      await snap('group-phone')
+      await verifyLink(feedback, invite)
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
-      await feedback.tap()
+      await copy.tap()
       const fallback = page.locator('.el-message-box:visible')
       await fallback.getByText('请手动复制').waitFor()
-      await fallback.getByText('3582966805').waitFor()
+      await fallback.getByText(invite, { exact: true }).waitFor()
       await fallback.getByText('知道了').tap()
       await fallback.waitFor({ state: 'hidden' })
+      if (!(await panel.isVisible())) await trigger.tap()
       for (const [width, height] of [
         [320, 568],
+        [375, 667],
         [844, 390],
         [390, 844],
       ]) {
         await page.setViewportSize({ width, height })
+        await checkGroup()
         await inBounds()
       }
-      await close.tap()
       await open.tap()
+      await panel.waitFor({ state: 'hidden' })
       await link.waitFor()
       await page.getByRole('navigation', { name: '快捷导航' }).getByText('好友').tap()
       await page.waitForURL('**/#/friends')
@@ -163,7 +219,7 @@ try {
       await page.getByRole('button', { name: '关闭菜单' }).tap()
       await open.waitFor()
       assert.deepEqual(external, [])
-      console.log('WebKit 手机端收起、触摸展开、窄屏横屏、手动复制和导航通过')
+      console.log('WebKit 手机端反馈群和代充跳转、窄屏横屏、手动复制群链接和导航通过')
     } else {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
       await open.waitFor()
@@ -172,15 +228,21 @@ try {
       await open.click()
       await link.waitFor()
       await page.context().grantPermissions(['clipboard-write', 'clipboard-read'], { origin: local })
-      await feedback.click()
-      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '3582966805')
+      await trigger.press('Enter')
+      await checkGroup()
+      await link.waitFor()
+      await snap('group-desktop')
+      await copy.click()
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), invite)
       assert.deepEqual(external, [])
-      const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()])
-      await popup.waitForLoadState()
-      assert.equal(popup.url(), site)
-      assert.equal(await popup.evaluate(() => window.opener), null)
-      assert.deepEqual(external, [[site, undefined]])
-      await popup.close()
+      await verifyLink(feedback, invite)
+      await feedback.press('Escape')
+      await panel.waitFor({ state: 'hidden' })
+      assert.equal(await trigger.evaluate((el) => el === document.activeElement), true)
+      await trigger.click()
+      await checkGroup()
+      await verifyLink(link, site)
+      await panel.waitFor({ state: 'hidden' })
       await close.click()
       await open.waitFor()
       await page.reload()

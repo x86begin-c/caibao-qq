@@ -271,6 +271,7 @@ class Worker:
             "reason": self.reason,
             "route": "default" if self.direct else "auto",
             "windows_setup": bool(hosted.desktop and hosted.desktop.setup),
+            "server_scan": bool(not hosted.desktop and hosted.endpoints()),
         }
         if self.phase in {"qr", "device"}:
             data.update(image=self.image, remaining=max(0, self.expires - now()))

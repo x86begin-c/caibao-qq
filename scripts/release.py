@@ -35,6 +35,8 @@ FILES = (
     "start-windows.cmd",
     "start.sh",
     "scripts/qq-entrypoint.sh",
+    "scripts/linux-qq/Dockerfile",
+    "scripts/linux-qq/start.sh",
     "pyproject.toml",
     "requirements.txt",
     "requirements-dev.txt",

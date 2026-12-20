@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUpRight, Copy, GripHorizontal, MessageCircleMore, X } from 'lucide-vue-next'
-import { copy } from '../state'
+import { ArrowUpRight, GripHorizontal, X } from 'lucide-vue-next'
 
 const props = defineProps<{ small: boolean }>()
 const route = useRoute()
-const feedbackQQ = '3582966805'
 const preference = 'caibao.promo.collapsed'
 const compactHeight = window.matchMedia('(max-height: 889px)')
 const expanded = ref(
@@ -55,7 +53,10 @@ function toggle(event: MouseEvent) {
   if (expanded.value) close()
   else open(event)
 }
-defineExpose({ toggle, expanded })
+function dismissFloating() {
+  if (props.small || !docked.value) expanded.value = false
+}
+defineExpose({ toggle, expanded, dismissFloating })
 async function open(event: MouseEvent) {
   if (moved && event.detail) return
   window.removeEventListener('scroll', tuck)
@@ -97,7 +98,7 @@ watch([() => route.path, () => props.small], () => {
   <div class="promo-rail" :class="{ docked: docked && expanded && !small, parked: docked && !expanded }">
     <aside
       ref="panel"
-      aria-label="AI 代充与意见反馈"
+      aria-label="AI 代充"
       class="promo"
       :style="{ '--location': position * 100 + '%' }"
       @pointermove="move"
@@ -110,7 +111,7 @@ watch([() => route.path, () => props.small], () => {
         v-if="!expanded"
         ref="opener"
         class="promo-tab"
-        aria-label="展开 AI 代充与意见反馈"
+        aria-label="展开 AI 代充"
         title="点击展开，可上下拖动"
         @pointerdown="start"
         @click="open"
@@ -122,7 +123,6 @@ watch([() => route.path, () => props.small], () => {
           <path fill="#ffdf91" d="M7 8h10l-5 13z" />
         </svg>
         AI 代充
-        <span>· 反馈</span>
       </button>
       <div v-else class="promo-card">
         <div class="promo-top">
@@ -165,21 +165,6 @@ watch([() => route.path, () => props.small], () => {
             </svg>
           </a>
         </div>
-        <button
-          class="feedback"
-          :aria-label="'意见反馈，复制 QQ 号 ' + feedbackQQ"
-          @click="copy(feedbackQQ)"
-        >
-          <span class="chat-icon"><MessageCircleMore :size="20" aria-hidden="true" /></span>
-          <span>
-            意见反馈
-            <b>QQ {{ feedbackQQ }}</b>
-          </span>
-          <span class="copy-qq">
-            <Copy :size="14" aria-hidden="true" />
-            复制
-          </span>
-        </button>
       </div>
     </aside>
   </div>
@@ -233,10 +218,6 @@ watch([() => route.path, () => props.small], () => {
 }
 .promo-tab svg {
   margin-right: 8px;
-}
-.promo-tab span {
-  margin: 0 5px;
-  opacity: 0.72;
 }
 .promo-card {
   width: min(268px, 100%);
@@ -341,39 +322,6 @@ watch([() => route.path, () => props.small], () => {
   bottom: 1px;
   filter: drop-shadow(2px 8px 8px #12166445);
 }
-.feedback {
-  display: flex;
-  align-items: center;
-  text-align: left;
-  width: 100%;
-  padding: 12px 16px;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--body);
-}
-.chat-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  color: var(--primary);
-  background: var(--soft);
-}
-.feedback b {
-  display: block;
-  font-size: 14px;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.copy-qq {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  gap: 5px;
-  color: var(--primary);
-  font-weight: 550;
-}
 .promo :focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -4px;
@@ -387,9 +335,6 @@ watch([() => route.path, () => props.small], () => {
   .promo-close:hover svg {
     background: #101d5b88;
   }
-  .feedback:hover {
-    background: var(--pale);
-  }
   .promo-tab:hover {
     filter: brightness(1.12);
   }
@@ -401,9 +346,6 @@ body:has(.flow-editor) .promo-rail,
   display: none;
 }
 @media (min-width: 981px) {
-  .promo-tab span {
-    display: none;
-  }
   .parked,
   .docked {
     z-index: 11;
@@ -423,9 +365,6 @@ body:has(.flow-editor) .promo-rail,
     padding: 0 8px;
     justify-content: center;
   }
-  .parked .promo-tab span {
-    display: inline;
-  }
   .parked .promo-tab svg {
     flex: none;
   }
@@ -435,9 +374,6 @@ body:has(.flow-editor) .promo-rail,
   }
   :global(.shell.slim .promo-rail.parked .promo-tab svg) {
     margin-right: 0;
-  }
-  :global(.shell.slim .promo-rail.parked .promo-tab span) {
-    display: none;
   }
   .docked .promo {
     right: auto;
@@ -490,25 +426,16 @@ body:has(.flow-editor) .promo-rail,
     width: 36%;
     right: 5px;
   }
-  .docked .feedback {
-    padding: 6px 10px;
-    gap: 6px;
-    font-size: 10px;
+}
+@media (min-width: 721px) {
+  .promo {
+    left: 0;
+    right: auto;
   }
-  .docked .feedback b {
-    font-size: 12px;
-  }
-  .docked .copy-qq {
-    font-size: 0;
-    gap: 0;
-  }
-  .docked .chat-icon {
-    width: 27px;
-    height: 27px;
-    border-radius: 9px;
-  }
-  .docked .chat-icon svg {
-    width: 17px;
+}
+@media (min-width: 981px) {
+  .promo-rail:not(.parked, .docked) .promo {
+    left: var(--nav);
   }
 }
 @media (max-width: 720px) {
