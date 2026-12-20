@@ -51,6 +51,37 @@ class ProfileUnavailable(Problem):
     """Explicit failure to read one profile. Do not infer account or delivery state."""
 
 
+class ProfileCallbackTimeout(ProfileUnavailable):
+    """NapCat returned a complete, negative response to a profile read only."""
+
+
+PROFILE_CALLBACK = (
+    "Timeout: NTEvent serviceAndMethod:NodeIKernelProfileService/fetchUserDetailInfo "
+    "ListenerName:NodeIKernelProfileListener/onUserDetailInfoChanged EventRet:\n"
+)
+PROFILE_GUARD = "QQ 资料查询异常，已停止，请核实账号状态及权限"
+
+
+def callback_timeout(response):
+    """Only the pinned NapCat profile listener. Never infer this from elapsed time."""
+    text = response.get("message")
+    if (
+        not isinstance(text, str)
+        or not text.startswith(PROFILE_CALLBACK)
+        or response.get("wording") != text
+        or response.get("msg") not in (None, "")
+        or response.get("error") not in (None, "")
+        or response.get("data") is not None
+    ):
+        return False
+    # The callback may not have supplied a result yet. An error, unknown
+    # field or nonzero result is never treated as a benign missing level.
+    payload = text[len(PROFILE_CALLBACK) :].strip()
+    return payload in ("{}", "0", "undefined", "null") or bool(
+        re.fullmatch(r'\{\s*"result"\s*:\s*0(?:,\s*"errMsg"\s*:\s*"")?\s*\}', payload)
+    )
+
+
 class Peer:
     protocol = "napcat"
     actions = ACTIONS
@@ -64,6 +95,8 @@ class Peer:
         # levels remain in memory, scoped to this authenticated connection.
         self.member_levels: dict[str, tuple[float, dict[str, int | None]]] = {}
         self.replies = {}
+        # A read-only check is valid only on this connection, for one operator and task.
+        self.level_review: tuple[int, int, int, str, float] | None = None
         self.events = asyncio.Queue(500)
         self.ready = False
 
@@ -104,17 +137,27 @@ class Peer:
         if action == "get_stranger_info" and type(code) is int and code == 1200:
             if response.get("status") != "failed":
                 return Problem("QQ 资料查询回执状态异常，请先核实账号")
+            if callback_timeout(response):
+                return ProfileCallbackTimeout("QQ 等级查询回调超时（1200），没有发送申请。")
             # Never expose raw diagnostic text or treat account failures as a missing level.
             note = " ".join(
                 str(response.get(k) or "") for k in ("message", "wording", "msg", "error")
             )
-            if response.get("data") not in (None, {}) or re.search(
-                r"验证|风控|限制|频繁|权限|登录|冻结|离线|封禁|拒绝访问|断开|超时|"
-                r"captcha|verif|risk|limit|denied|forbidden|login|offline|auth|disconnect|timeout",
+            if re.search(
+                r"验证|风控|限制|频繁|权限|登录|冻结|离线|封禁|拒绝访问|安全|断开|"
+                r"captcha|verif|risk|limit|denied|forbidden|login|offline|auth|disconnect|security|banned|blocked",
                 note,
                 re.I,
             ):
-                return Problem("QQ 资料查询异常，已停止，请核实账号状态及权限")
+                return Problem("QQ 资料查询出现账号、连接或权限提示，已停止，请在 QQ 中核实。")
+            if response.get("data") not in (None, {}) or re.search(
+                r"超时|timeout",
+                note,
+                re.I,
+            ):
+                if PROFILE_CALLBACK in note:
+                    return Problem("QQ 资料回调超时且返回状态未核实，已停止，请检查账号。")
+                return Problem(PROFILE_GUARD)
             return ProfileUnavailable("QQ 资料暂不可用（查询返回码 1200）")
         code = code if isinstance(code, int) else "未知"
         return Problem(f"协议端拒绝 {action}，返回码 {code}，请检查版本和权限")
@@ -372,31 +415,39 @@ def remember_roster(peer, gid, rows):
     peer.member_levels[gid] = (perf_counter() + 1800, current)
 
 
-async def complete_member_level(peer, member, *, fresh=False):
+async def verify_profile_connection(peer):
+    identity = await peer.rpc("get_login_info")
+    if (
+        not isinstance(identity, dict)
+        or str(identity.get("user_id")) != peer.qq
+        or not online_status(await peer.rpc("get_status"))
+        or links.get(peer.aid) is not peer
+        or not peer.ready
+    ):
+        raise Problem("QQ 身份或在线状态未通过核对，请检查账号") from None
+
+
+async def read_member_level(peer, member, *, fresh=False):
     """Some member lists omit account levels. Never substitute group rank."""
     if qq_level(member) or peer.protocol != "napcat":
         return member
     qq = str(member["user_id"])
     if links.get(peer.aid) is not peer or not peer.ready:
         raise Problem("QQ 连接已变更，请刷新群成员")
-    try:
-        info = await peer.rpc("get_stranger_info", user_id=int(qq), no_cache=fresh)
-    except ProfileUnavailable:
-        # This read is optional only after the exact group and member were verified.
-        # A different identity or an unhealthy connection still stops all writes.
-        identity = await peer.rpc("get_login_info")
-        if (
-            not isinstance(identity, dict)
-            or str(identity.get("user_id")) != peer.qq
-            or not online_status(await peer.rpc("get_status"))
-            or links.get(peer.aid) is not peer
-            or not peer.ready
-        ):
-            raise Problem("QQ 身份或在线状态未通过核对，请检查账号") from None
-        return None
+    info = await peer.rpc("get_stranger_info", user_id=int(qq), no_cache=fresh)
     if not isinstance(info, dict) or str(info.get("user_id")) != qq:
         raise Problem("QQ 等级与所选成员身份不匹配")
     return {**member, "qq_level": qq_level(info) or qq_level({"qq_level": info.get("qqLevel")})}
+
+
+async def complete_member_level(peer, member, *, fresh=False):
+    try:
+        return await read_member_level(peer, member, fresh=fresh)
+    except ProfileUnavailable:
+        # This read is optional only after the exact group and member were verified.
+        # A different identity or an unhealthy connection still stops all writes.
+        await verify_profile_connection(peer)
+        return None
 
 
 def member_exclusion(member, criteria):

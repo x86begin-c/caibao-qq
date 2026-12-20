@@ -3,6 +3,7 @@
 import asyncio
 import json
 import random
+from time import monotonic
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,9 +12,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import friend_cooldown as cooldown
-from . import napcat_friends, submission
+from . import napcat_friends, onebot, submission
 from .auth import staff
-from .core import digest, error_text, hub, log, one, require
+from .core import Problem, digest, error_text, hub, log, one, require
 from .db import (
     DB,
     Account,
@@ -426,7 +427,10 @@ def detail(aid: int, task_id: int, page: int = Query(1, ge=1), u=Depends(staff))
                 )
             )
         elif first := legacy_level_start(db, task):
-            data["restore_level"] = True
+            if task.detail == onebot.PROFILE_GUARD:
+                data["check_level"] = True
+            else:
+                data["restore_level"] = True
             data["restore_count"] = db.scalar(
                 select(func.count(Item.id)).where(Item.task == task_id, Item.id >= first)
             )
@@ -501,7 +505,7 @@ def legacy_level_start(db, task):
     if (
         task.state != "stopped"
         or task.protocol != "napcat"
-        or task.detail != LEGACY_LEVEL
+        or task.detail not in (LEGACY_LEVEL, onebot.PROFILE_GUARD)
         or task.hits_170 >= cooldown.LIMIT
     ):
         return None
@@ -512,7 +516,7 @@ def legacy_level_start(db, task):
         .outerjoin(RequestAttempt, RequestAttempt.ticket == Item.ticket)
         .where(
             Item.task == task.id,
-            Item.reason == LEGACY_LEVEL,
+            Item.reason == task.detail,
             Item.state == "skipped",
             Ticket.account == task.account,
             Ticket.kind == "add_friend",
@@ -530,8 +534,8 @@ def legacy_level_start(db, task):
     return item.id if item.signature == signature(ticket) else None
 
 
-def reserve_tail(db, task, first, count, *, level):
-    """Validate an unchanged contiguous suffix before reserving its tickets again."""
+def checked_tail(db, task, first, count, *, level):
+    """Validate the entire unsent suffix without modifying or reserving anything."""
     rows = db.execute(
         select(Item, Ticket, Contact, MemberRequirement)
         .join(Ticket, Ticket.id == Item.ticket)
@@ -565,7 +569,7 @@ def reserve_tail(db, task, first, count, *, level):
         409,
     )
     for row, t, c, criteria in rows:
-        expected = LEGACY_LEVEL if level and row.id == first else LEGACY_UNSENT
+        expected = task.detail if level and row.id == first else LEGACY_UNSENT
         require(
             row.state == "skipped"
             and row.reason == expected
@@ -591,7 +595,77 @@ def reserve_tail(db, task, first, count, *, level):
                 CHANGED,
                 409,
             )
+    return rows
+
+
+def reserve_tail(db, task, first, count, *, level):
+    for row, *_ in checked_tail(db, task, first, count, level=level):
         row.state, row.reason = "waiting", ""
+
+
+def restore_owner(db, aid, task_id, u):
+    task = get_task(db, aid, task_id)
+    require(u.role == "admin" or task.author == u.id, "仅任务创建者或管理员可操作", 403)
+    require(
+        not db.scalar(
+            select(FriendTask.id)
+            .filter_by(account=aid)
+            .where((FriendTask.id > task.id) | FriendTask.state.in_(OPEN))
+            .limit(1)
+        ),
+        "此账号另有任务，请核对最新名单。",
+        409,
+    )
+    peer = connected(db, aid)
+    authorize(db, task, peer)
+    return task, peer
+
+
+class LevelCheck(Form):
+    remaining: int = Field(strict=True, ge=1, le=10000)
+
+
+def review_target(db, aid, task_id, count, u):
+    task, peer = restore_owner(db, aid, task_id, u)
+    first = legacy_level_start(db, task)
+    require(first and task.detail == onebot.PROFILE_GUARD, CHANGED, 409)
+    require(not cooldown.until(db, aid) and task.next_at <= milliseconds(), cooldown.WAITING, 409)
+    row, t, _, criteria = checked_tail(db, task, first, count, level=True)[0]
+    submission.eligible(db, aid, t.id)
+    return peer, (task.id, first, u.id, row.signature), t, criteria
+
+
+@router.post("/{task_id}/check-level")
+async def check_level(aid: int, task_id: int, plan: LevelCheck, u=Depends(staff)):
+    """Read only the member at the interruption. Never inspect add rules or send."""
+    async with hub.lock("submit", aid):
+        with DB() as db:
+            peer, key, t, criteria = review_target(db, aid, task_id, plan.remaining, u)
+        peer.level_review = None
+        try:
+            await onebot.verify_profile_connection(peer)
+            member = await onebot.member_info(aid, t.group, t.qq)
+            require(onebot.links.get(aid) is peer, CHANGED, 409)
+            if criteria.exclude_managers and member.get("role") != "member":
+                result = "该成员的群身份不符合条件，恢复后会重新核验。"
+            else:
+                try:
+                    info = await onebot.read_member_level(peer, member, fresh=True)
+                except onebot.ProfileCallbackTimeout:
+                    await onebot.verify_profile_connection(peer)
+                    result = (
+                        "QQ 等级查询回调超时（1200），原 QQ 在线。恢复后仍查不到等级会跳过此人。"
+                    )
+                else:
+                    require(onebot.qq_level(info), "没有查到 QQ 等级，任务保持停止。", 409)
+                    result = "已查到 QQ 等级。恢复后仍会逐人核对等级和群身份。"
+        except (Problem, TimeoutError) as exc:
+            raise HTTPException(409, error_text(exc) + " 未发送申请，任务保持停止。") from None
+        with DB() as db:
+            current, after, _, _ = review_target(db, aid, task_id, plan.remaining, u)
+            require(peer is current and after == key, CHANGED, 409)
+        peer.level_review = (*key, monotonic() + 180)
+        return {"detail": result, "valid_seconds": 180}
 
 
 @router.post("/{task_id}/restore-{cause}")
@@ -603,22 +677,21 @@ async def restore_task(
     async with hub.lock("submit", aid):
         try:
             with DB.begin() as db:
-                task = get_task(db, aid, task_id)
-                require(u.role == "admin" or task.author == u.id, "仅任务创建者或管理员可操作", 403)
-                require(
-                    not db.scalar(
-                        select(FriendTask.id)
-                        .filter_by(account=aid)
-                        .where((FriendTask.id > task.id) | FriendTask.state.in_(OPEN))
-                        .limit(1)
-                    ),
-                    "此账号另有任务，请核对最新名单。",
-                    409,
-                )
-                authorize(db, task, connected(db, aid))
+                task, peer = restore_owner(db, aid, task_id, u)
                 if cause == "level":
                     first = legacy_level_start(db, task)
                     require(first, "此任务没有可恢复的旧版等级查询记录。", 409)
+                    if task.detail == onebot.PROFILE_GUARD:
+                        review = peer.level_review
+                        require(
+                            review
+                            and review[:-1]
+                            == (task.id, first, u.id, one(db, Item, first).signature)
+                            and monotonic() < review[-1],
+                            "请先点击「只检查资料」核对原 QQ，检查结果 3 分钟内有效。",
+                            409,
+                        )
+                        peer.level_review = None
                     reserve_tail(db, task, first, plan.remaining, level=True)
                     end = max(task.next_at, cooldown.until(db, aid))
                     label = "恢复等级核验"

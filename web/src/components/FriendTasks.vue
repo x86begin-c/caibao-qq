@@ -12,6 +12,7 @@ const data = ref<Row>(),
   taskId = ref(0),
   page = ref(1)
 const router = useRouter()
+const review = ref<{ detail: string; until: number }>()
 const clock = ref(Date.now())
 let clockTimer = 0
 let offset = 0
@@ -116,6 +117,7 @@ async function load() {
   }
 }
 function open(id = 0) {
+  review.value = undefined
   aid = state.aid
   taskId.value = id
   page.value = 1
@@ -127,6 +129,33 @@ function open(id = 0) {
 function changePage(n: number) {
   page.value = n
   void load()
+}
+async function checkLevel() {
+  const id = taskId.value,
+    account = aid,
+    t = data.value
+  if (!id || !t?.check_level || busy.value || failed.value || account !== state.aid || !canManage.value)
+    return
+  const seq = generation
+  review.value = undefined
+  busy.value = true
+  try {
+    const result = await api(
+      base(account) + '/friend-tasks/' + id + '/check-level',
+      'POST',
+      { remaining: t.restore_count },
+      true,
+    )
+    if (seq === generation && visible.value) {
+      review.value = { detail: result.detail, until: clock.value + result.valid_seconds * 1000 }
+    }
+  } catch (error: any) {
+    if (seq === generation && visible.value) {
+      review.value = { detail: error?.message || '检查失败，未发送申请。', until: 0 }
+    }
+  } finally {
+    busy.value = false
+  }
 }
 async function control(
   action: 'pause' | 'resume' | 'cancel' | 'retry' | 'restore-170' | 'restore-level',
@@ -140,6 +169,7 @@ async function control(
     return
   const t = data.value
   if (!t) return
+  if (action === 'restore-level' && t.check_level && (review.value?.until || 0) <= clock.value) return
   if (action === 'retry') {
     const when = waiting(t) ? '最早在 ' + fmt(t.cooldown_until / 1000) + ' 继续。' : ''
     if (
@@ -180,6 +210,7 @@ async function control(
     const body = action.startsWith('restore-')
       ? { confirmed: true, remaining: t.restore_count }
       : undefined
+    if (action === 'restore-level') review.value = undefined
     await api(base(aid) + '/friend-tasks/' + id + '/' + action, 'POST', body)
   } finally {
     busy.value = false
@@ -266,6 +297,30 @@ defineExpose({ open })
             </template>
             已拒绝的申请不会重发。
           </p>
+        </div>
+        <div
+          v-else-if="data.check_level && data.restore_count && canManage"
+          class="note amber wait-notice"
+        >
+          <b>QQ 资料查询异常，任务已停止</b>
+          <p>
+            尚有 {{ data.restore_count }} 人未提交。先检查原 QQ 和中断处的群成员，不会发送申请或改变 170
+            计数。
+          </p>
+          <div class="between">
+            <el-button
+              size="small"
+              :loading="busy && !review"
+              :disabled="busy || failed || !selected?.online"
+              @click="checkLevel"
+            >
+              只检查资料
+            </el-button>
+            <span v-if="review?.until">
+              {{ review.until > clock ? '检查通过，3 分钟内可确认恢复' : '检查已过期，请重新检查' }}
+            </span>
+          </div>
+          <p v-if="review" role="status">{{ review.detail }}</p>
         </div>
         <div
           v-else-if="data.restore_level && data.restore_count && canManage"
@@ -387,10 +442,12 @@ defineExpose({ open })
         </template>
         <el-button
           v-if="taskId && data?.restore_count && canManage"
-          :disabled="busy || failed || !selected?.online"
-          @click="control(data.restore_level ? 'restore-level' : 'restore-170')"
+          :disabled="
+            busy || failed || !selected?.online || (data.check_level && (review?.until || 0) <= clock)
+          "
+          @click="control(data.restore_level || data.check_level ? 'restore-level' : 'restore-170')"
         >
-          {{ data.restore_level ? '恢复等级核验' : '按原时间恢复' }}
+          {{ data.restore_level || data.check_level ? '恢复等级核验' : '按原时间恢复' }}
         </el-button>
         <el-button type="primary" @click="close">
           {{ taskId && data?.state === 'active' ? '后台继续' : '完成' }}

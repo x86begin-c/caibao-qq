@@ -17,9 +17,20 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.15"
-PREVIOUS = "1.8.14"
-MANAGED = (PREVIOUS, "1.8.13", "1.8.12", "1.8.11", "1.8.10", "1.8.9", "1.8.8", "1.8.7", "1.8.6")
+VERSION = "1.8.16"
+PREVIOUS = "1.8.15"
+MANAGED = (
+    PREVIOUS,
+    "1.8.14",
+    "1.8.13",
+    "1.8.12",
+    "1.8.11",
+    "1.8.10",
+    "1.8.9",
+    "1.8.8",
+    "1.8.7",
+    "1.8.6",
+)
 SUPPORTED = ("1.8.4", "1.8.5", *MANAGED, VERSION)
 UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
 UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
@@ -142,7 +153,7 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.15.sqlite3'
+out = d / 'before-qq-1.8.16.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
@@ -729,7 +740,7 @@ class Install:
             "python",
             "-c",
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
-            error="此升级工具仅适用于财宝 1.8.4 至 1.8.15 的原版 Compose 部署",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.16 的原版 Compose 部署",
         )
         uid = run(
             "exec",

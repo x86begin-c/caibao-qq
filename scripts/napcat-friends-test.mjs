@@ -261,6 +261,11 @@ try {
           if (req.method() === 'POST') {
             const action = new URL(req.url()).pathname.split('/').at(-1)
             actions.push([action, req.postDataJSON()])
+            if (action === 'check-level') {
+              return route.fulfill({
+                json: { detail: '原 QQ 在线，检查期间未发送申请。', valid_seconds: 180 },
+              })
+            }
             if (action === 'restore-170' || action === 'restore-level') {
               Object.assign(task, {
                 restore_count: 0,
@@ -332,7 +337,37 @@ try {
       await button('暂停', progress).waitFor()
       assert.deepEqual(actions[2], ['restore-level', { confirmed: true, remaining: 5 }])
       await button('后台继续', progress).click()
-      console.log(mode, '旧任务确认、等待倒计时、刷新后第三次暂停、手动重试确认和等级核验恢复通过')
+      Object.assign(task, {
+        state: 'stopped',
+        restore_count: 5,
+        check_level: true,
+        restore_level: false,
+        counts: { failed: 1, skipped: 5 },
+      })
+      await page.reload()
+      await progress.getByText('QQ 资料查询异常，任务已停止').waitFor()
+      assert.ok(await button('恢复等级核验', progress).isDisabled())
+      await button('只检查资料', progress).click()
+      await progress.getByText(/检查期间未发送申请/).waitFor()
+      assert.deepEqual(actions.slice(3), [['check-level', { remaining: 5 }]])
+      assert.ok(await button('恢复等级核验', progress).isEnabled())
+      await button('恢复等级核验', progress).click()
+      await button('取消', box).click()
+      assert.equal(actions.length, 4)
+      await page.reload()
+      await progress.getByText('QQ 资料查询异常，任务已停止').waitFor()
+      assert.ok(await button('恢复等级核验', progress).isDisabled())
+      await button('只检查资料', progress).click()
+      await progress.getByText(/检查期间未发送申请/).waitFor()
+      await button('恢复等级核验', progress).click()
+      await button('确认', box).click()
+      await button('暂停', progress).waitFor()
+      assert.deepEqual(actions.slice(4), [
+        ['check-level', { remaining: 5 }],
+        ['restore-level', { confirmed: true, remaining: 5 }],
+      ])
+      await button('后台继续', progress).click()
+      console.log(mode, '旧任务确认、等待倒计时、第三次暂停、手动重试、只读检查、取消和恢复通过')
       // Finish with a real local task and an explicit 170 from the SDK double.
       if (mobile) {
         await page.goto(origin + '/#/requests?tab=friends')

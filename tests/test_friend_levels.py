@@ -11,7 +11,7 @@ from test_friend_tasks import control, read, start, url, wait
 from test_napcat_friends import slot as slot
 from test_onebot import GROUP, connected, rpc
 
-from app import friend_tasks
+from app import friend_tasks, onebot
 from app.core import contact
 from app.db import DB, FriendTask, FriendTaskItem, MemberRequirement, RequestAttempt, Ticket
 
@@ -248,3 +248,193 @@ def test_old_level_restore_fails_closed_on_drift(admin, acct, slot, clock, case)
         assert recheck(admin, acct, tid).status_code == 409
         assert read(admin, acct, tid)["counts"] == {"failed": 1, "skipped": 3}
         assert not slot.calls
+
+
+CALLBACK = (
+    "Timeout: NTEvent serviceAndMethod:NodeIKernelProfileService/fetchUserDetailInfo "
+    "ListenerName:NodeIKernelProfileListener/onUserDetailInfoChanged EventRet:\n"
+)
+NO_RESULT = CALLBACK + '{\n    "result": 0,\n    "errMsg": ""\n}\n'
+
+
+def timeout_reply(ws, text=NO_RESULT):
+    req = ws.receive_json()
+    assert req["action"] == "get_stranger_info" and req["params"]["no_cache"] is True
+    ws.send_json(
+        dict(echo=req["echo"], status="failed", retcode=1200, data=None, message=text, wording=text)
+    )
+
+
+def online(ws):
+    rpc(ws, "get_login_info", {"user_id": int(QQ)})
+    rpc(ws, "get_status", {"online": True, "good": True})
+
+
+@pytest.mark.parametrize(
+    "payload", ["{}", "0", "undefined", "null", '{"result":0}', '{"result":0,"errMsg":""}']
+)
+def test_specific_profile_callback_only(payload):
+    text = CALLBACK + payload + "\n"
+    reply = dict(status="failed", retcode=1200, data=None, message=text, wording=text)
+    failure = onebot.Peer.failure
+    assert isinstance(failure(None, "get_stranger_info", reply), onebot.ProfileCallbackTimeout)
+    for action in ("get_status", "get_group_member_info", "send_private_msg"):
+        assert not isinstance(failure(None, action, reply), onebot.ProfileUnavailable)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"wording": "private"},
+        {"msg": "账号验证 private"},
+        {"error": "risk private"},
+        {"data": {"message": "private"}},
+        {"status": "ok"},
+        {"retcode": "1200"},
+        {"retcode": 1201},
+        {"message": None},
+        {"text": "Timeout"},
+        {"text": CALLBACK.replace("ProfileService", "OtherService") + "{}"},
+        {"text": CALLBACK + '{"result":1}'},
+        {"text": CALLBACK + '{"result":false}'},
+        {"text": CALLBACK + '{"result":0,"errMsg":"账号限制 private"}'},
+        {"text": CALLBACK + '{"result":0,"other":1}'},
+        {"text": CALLBACK + '{"result":0,"result":5}'},
+        {"text": NO_RESULT + "private"},
+    ],
+)
+def test_timeout_with_other_signals_is_not_an_optional_read(changes):
+    data = dict(status="failed", retcode=1200, data=None, message=NO_RESULT, wording=NO_RESULT)
+    if "text" in changes:
+        data.update(message=changes["text"], wording=changes["text"])
+    else:
+        data.update(changes)
+    err = onebot.Peer.failure(None, "get_stranger_info", data)
+    assert not isinstance(err, onebot.ProfileUnavailable)
+    assert "private" not in str(err) and "NTEvent" not in str(err)
+
+
+def guarded_stop(acct, clock):
+    tid, ids, numbers = old_level_stop(acct, clock)
+    with DB.begin() as db:
+        task = db.get(FriendTask, tid)
+        task.detail = onebot.PROFILE_GUARD
+        db.scalar(select(FriendTaskItem).filter_by(task=tid, ticket=ids[1])).reason = task.detail
+    return tid, ids, numbers
+
+
+def check_only(admin, acct, tid, count=3):
+    return admin.post(url(acct) + f"/{tid}/check-level", json={"remaining": count})
+
+
+def test_read_only_check_then_explicit_recovery_and_fresh_level(admin, acct, slot, clock):
+    tid, ids, numbers = guarded_stop(acct, clock)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        before = read(admin, acct, tid)
+        assert before["check_level"] and not before.get("restore_level")
+        assert recheck(admin, acct, tid).status_code == 409
+        assert check_only(admin, acct, tid, 2).status_code == 409
+        pending = pool.submit(check_only, admin, acct, tid)
+        online(ws)
+        member(ws, numbers[1])
+        timeout_reply(ws)
+        online(ws)
+        check = ok(pending.result(4))
+        assert "回调超时" in check["detail"] and "NTEvent" not in check["detail"]
+        assert check["valid_seconds"] == 180
+        assert not slot.calls and read(admin, acct, tid) == before
+        with DB() as db:
+            assert not any(db.get(RequestAttempt, i) for i in ids[1:])
+        ok(recheck(admin, acct, tid))
+        member(ws, numbers[1])
+        timeout_reply(ws)
+        online(ws)
+        eventually(lambda: read(admin, acct, tid)["counts"].get("skipped") == 1)
+        data = read(admin, acct, tid)
+        assert data["state"] == "active" and data["hits_170"] == 1
+        assert data["counts"] == {"failed": 1, "skipped": 1, "waiting": 2}
+        assert not slot.calls
+        clock.value = data["next_at"]
+        member(ws, numbers[2], level=20)
+        accept(ws)
+        eventually(lambda: read(admin, acct, tid)["counts"].get("submitted") == 1)
+        assert sent(slot) == [numbers[2]]
+        ok(control(admin, acct, tid, "cancel"))
+
+
+@pytest.mark.parametrize(
+    "case", ["expires", "reconnect", "actor", "message", "three", "invalidated"]
+)
+def test_check_cannot_be_reused_outside_its_scope(admin, acct, slot, clock, monkeypatch, case):
+    tid, ids, numbers = guarded_stop(acct, clock)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        pending = pool.submit(check_only, admin, acct, tid)
+        online(ws)
+        member(ws, numbers[1], level=22)
+        assert "已查到" in ok(pending.result(4))["detail"]
+        peer = onebot.links[acct]
+        key = peer.level_review
+        if case == "actor":
+            peer.level_review = (*key[:2], key[2] + 1, *key[3:])
+        if case == "expires":
+            monkeypatch.setattr(friend_tasks, "monotonic", lambda: key[-1])
+        if case == "message":
+            with DB.begin() as db:
+                db.get(Ticket, ids[-1]).body = "变更的验证语"
+        if case == "three":
+            with DB.begin() as db:
+                db.get(FriendTask, tid).hits_170 = 3
+        if case == "invalidated":
+            pending = pool.submit(check_only, admin, acct, tid)
+            online(ws)
+            member(ws, numbers[1])
+            timeout_reply(ws, "需要账号验证 private")
+            r = pending.result(4)
+            assert r.status_code == 409 and "private" not in r.text
+        if case != "reconnect":
+            assert recheck(admin, acct, tid).status_code == 409
+    if case == "reconnect":
+        with connected(admin, acct):
+            assert recheck(admin, acct, tid).status_code == 409
+    assert not slot.calls
+    with DB() as db:
+        assert db.get(FriendTask, tid).state == "stopped"
+        assert not any(db.get(RequestAttempt, i) for i in ids[1:])
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["risk", "generic_timeout", "unrecognized", "offline", "wrong", "changed", "missing", "denied"],
+)
+def test_read_only_failure_keeps_task_stopped(admin, acct, slot, clock, case):
+    tid, ids, numbers = guarded_stop(acct, clock)
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        pending = pool.submit(check_only, admin, acct, tid)
+        if case == "wrong":
+            rpc(ws, "get_login_info", {"user_id": int(numbers[1])})
+        else:
+            online(ws)
+            member(ws, numbers[1])
+            if case == "offline":
+                timeout_reply(ws)
+                rpc(ws, "get_login_info", {"user_id": int(QQ)})
+                rpc(ws, "get_status", {"online": False})
+            elif case == "missing":
+                rpc(ws, "get_stranger_info", {"user_id": int(numbers[1])})
+            elif case == "changed":
+                rpc(ws, "get_stranger_info", {"user_id": int(numbers[2]), "qqLevel": 30})
+            else:
+                timeout_reply(
+                    ws,
+                    {
+                        "risk": "账号限制 private",
+                        "generic_timeout": "Timeout",
+                        "denied": CALLBACK + '{"result":1}',
+                        "unrecognized": "private",
+                    }[case],
+                )
+        r = pending.result(4)
+        assert r.status_code == 409 and "private" not in r.text
+        assert recheck(admin, acct, tid).status_code == 409
+        assert not slot.calls
+        assert read(admin, acct, tid)["state"] == "stopped"
