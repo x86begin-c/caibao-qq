@@ -257,6 +257,11 @@ CALLBACK = (
 NO_RESULT = CALLBACK + '{\n    "result": 0,\n    "errMsg": ""\n}\n'
 
 
+EMPTY_SERVER_RESULT = CALLBACK + (
+    '{\n    "result": 0,\n    "errMsg": "",\n    "source": 1,\n    "detail": {}\n}\n'
+)
+
+
 def timeout_reply(ws, text=NO_RESULT):
     req = ws.receive_json()
     assert req["action"] == "get_stranger_info" and req["params"]["no_cache"] is True
@@ -327,7 +332,8 @@ def check_only(admin, acct, tid, count=3):
     return admin.post(url(acct) + f"/{tid}/check-level", json={"remaining": count})
 
 
-def test_read_only_check_then_explicit_recovery_and_fresh_level(admin, acct, slot, clock):
+@pytest.mark.parametrize("reply", [NO_RESULT, EMPTY_SERVER_RESULT])
+def test_read_only_check_then_explicit_recovery_and_fresh_level(admin, acct, slot, clock, reply):
     tid, ids, numbers = guarded_stop(acct, clock)
     with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
         before = read(admin, acct, tid)
@@ -337,7 +343,7 @@ def test_read_only_check_then_explicit_recovery_and_fresh_level(admin, acct, slo
         pending = pool.submit(check_only, admin, acct, tid)
         online(ws)
         member(ws, numbers[1])
-        timeout_reply(ws)
+        timeout_reply(ws, reply)
         online(ws)
         check = ok(pending.result(4))
         assert "回调超时" in check["detail"] and "NTEvent" not in check["detail"]
@@ -347,7 +353,7 @@ def test_read_only_check_then_explicit_recovery_and_fresh_level(admin, acct, slo
             assert not any(db.get(RequestAttempt, i) for i in ids[1:])
         ok(recheck(admin, acct, tid))
         member(ws, numbers[1])
-        timeout_reply(ws)
+        timeout_reply(ws, reply)
         online(ws)
         eventually(lambda: read(admin, acct, tid)["counts"].get("skipped") == 1)
         data = read(admin, acct, tid)
@@ -438,3 +444,42 @@ def test_read_only_failure_keeps_task_stopped(admin, acct, slot, clock, case):
         assert recheck(admin, acct, tid).status_code == 409
         assert not slot.calls
         assert read(admin, acct, tid)["state"] == "stopped"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"result":0,"errMsg":"","source":1,"detail":{"level":20}}',
+        '{"result":0,"errMsg":"blocked","source":1,"detail":{}}',
+        '{"result":170,"errMsg":"","source":1,"detail":{}}',
+        '{"result":0,"errMsg":"","source":true,"detail":{}}',
+        '{"result":0,"errMsg":"","source":0,"detail":{}}',
+        '{"result":0,"errMsg":"","source":1,"detail":{},"detail":{}}',
+        '{"result":0,"errMsg":"","source":1,"detail":{},"extra":0}',
+    ],
+)
+def test_only_empty_server_callback_has_timeout_semantics(payload):
+    text = CALLBACK + payload + "\n"
+    failure = onebot.Peer.failure(
+        None,
+        "get_stranger_info",
+        dict(message=text, wording=text, status="failed", retcode=1200, data=None),
+    )
+    assert not isinstance(failure, onebot.ProfileUnavailable)
+    assert "NTEvent" not in str(failure)
+
+
+def test_profile_callback_timeouts_pause_before_fourth_member(admin, acct, slot):
+    ids, numbers = group_drafts(acct)
+    with connected(admin, acct) as ws:
+        tid = ok(start(admin, acct, ids))["id"]
+        for q in numbers[:3]:
+            member(ws, q)
+            timeout_reply(ws, EMPTY_SERVER_RESULT)
+            online(ws)
+        task = wait(admin, acct, tid, "paused")
+        assert not task["hits_170"] and not task["manual_retry"]
+        assert task["counts"] == {"skipped": 3, "waiting": 1}
+        assert not slot.calls
+        with DB() as db:
+            assert not any(db.get(RequestAttempt, i) for i in ids)

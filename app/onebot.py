@@ -78,7 +78,16 @@ def callback_timeout(response):
     # field or nonzero result is never treated as a benign missing level.
     payload = text[len(PROFILE_CALLBACK) :].strip()
     return payload in ("{}", "0", "undefined", "null") or bool(
-        re.fullmatch(r'\{\s*"result"\s*:\s*0(?:,\s*"errMsg"\s*:\s*"")?\s*\}', payload)
+        # NapCat 4.18.42 can acknowledge the server read with source=1,
+        # detail={} but never receive the member's profile change callback.
+        # Match the full JSON shape. Extra fields and duplicate keys stop the task.
+        re.fullmatch(
+            r'\{\s*"result"\s*:\s*0'
+            r'(?:,\s*"errMsg"\s*:\s*""'
+            r'(?:,\s*"source"\s*:\s*1,\s*"detail"\s*:\s*\{\s*\})?'
+            r")?\s*\}",
+            payload,
+        )
     )
 
 
