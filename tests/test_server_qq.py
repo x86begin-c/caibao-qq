@@ -57,7 +57,7 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.8.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.9.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)
@@ -604,14 +604,21 @@ def test_pair_failure_reports_only_stage_and_type(monkeypatch):
 
 
 @pytest.mark.parametrize("bad_channel", [False, True])
+@pytest.mark.parametrize("old_mode", ["legacy", "v188", "changed"])
 def test_install_friend_channel_updates_qq_retains_pair_and_rolls_back(
-    deployment, monkeypatch, bad_channel
+    deployment, monkeypatch, bad_channel, old_mode
 ):
     old = server.Install("caibao", version=server.PREVIOUS)
     old.execute("apply", False)
     # A 1.8.7 overlay has neither the client channel nor its opt-in flag.
     patch = json.loads(old.patch_file.read_text())
-    del patch["services"]["console"]["environment"]["CAIBAO_QQ_FRIENDS"]
+    if old_mode == "legacy":
+        del patch["services"]["console"]["environment"]["CAIBAO_QQ_FRIENDS"]
+    elif old_mode == "v188":
+        # The old overlay had the flag but did not record its component digest.
+        del old.state["client_bundle"]
+    else:
+        old.update(client_bundle="different")
     server.atomic(old.patch_file, patch)
     old.update(overlay=server.fingerprint(old.patch_file))
     active = deployment["active"]

@@ -15,7 +15,6 @@ from fastapi import HTTPException
 
 from . import hosted, napcat, onebot
 from .core import Problem, digest, hub, require
-from .db import now
 
 OFFLINE = "本实例的好友申请通道未连接，请在账号管理中核对登录状态。"
 CHANGED = "登录账号或申请内容已变更，请刷新后重新核对。"
@@ -37,7 +36,13 @@ NOTICES = {
 RECEIPTS = {
     "ack_only": "QQ 已返回对应号码的回执，外发记录尚未核实。请稍后核对，勿重复提交。",
     "outgoing": "QQ 发送端已查到本次申请。是否送达请以对方的“新朋友”为准。",
-    "missing": "QQ 发送端未查到这次外发记录。请先核实，财宝不会自动重发。",
+    "missing": "QQ 发送端未查到本次申请的外发记录，尚未证实发出。财宝不会自动重发。",
+    "earlier": "QQ 只查到上一次申请时段的记录，这次未证实发出。请勿重复提交。",
+    "outside": "QQ 有该号码的其他外发记录，但时间不符，不能作为本次发送凭据。",
+    "overlap": "两次申请的时间过近，QQ 记录无法区分。请勿重复提交。",
+    "unmatched": "QQ 有同期外发记录，但未能核实对应号码。请在发送账号的 QQ 中核对。",
+    "flagged": "QQ 将本次申请标为可疑，未确认送达。请在 QQ 查看提示，财宝不会重发。",
+    "verify_info": "QQ 回执附有验证信息，尚未证实发出。请在发送账号的 QQ 查看验证提示。",
     "unavailable": "暂时未能读取 QQ 外发记录，请稍后再核对。财宝不会自动重发。",
     "verification": "QQ 要求额外验证，请在本人 QQ 查看提示。财宝不会自动重发。",
     "declined": "QQ 外发记录显示申请未通过，已停止后续提交。",
@@ -157,8 +162,7 @@ class Check:
     target: str
     rule: int
 
-    async def send(self, peer):
-        since = now()
+    async def send(self, peer, since, previous):
         try:
             result = await self.link.rpc(
                 dict(
@@ -167,6 +171,8 @@ class Check:
                     qq=self.qq,
                     target=self.target,
                     confirmed=True,
+                    since=since,
+                    previous=previous,
                 )
             )
         except Problem as exc:
@@ -186,18 +192,19 @@ class Check:
                             or onebot.links.get(peer.aid) is not peer
                         ):
                             break
-                        outcome = await receipt(self.link, peer, self.target, since)
+                        outcome = await receipt(self.link, peer, self.target, since, previous)
                         if outcome == "outgoing":
                             return
-                        if outcome in ("declined", "verification"):
+                        if outcome != "unavailable":
                             result = {"state": outcome}
+                        if outcome in ("declined", "verification", "flagged", "verify_info"):
                             break
             except (TimeoutError, Problem, HTTPException):
                 pass
-        if result.get("state") in ("verification", "missing", "unavailable", "ack_only"):
-            raise Unverified(RECEIPTS[result["state"]])
         if result.get("state") == "declined":
             raise Problem(RECEIPTS["declined"])
+        if result.get("state") in RECEIPTS and result["state"] != "outgoing":
+            raise Unverified(RECEIPTS[result["state"]])
         if result.get("state") in {"rejected", "changed", "offline", "busy", "invalid"}:
             raise Problem(notice(result))
         raise onebot.ReplyLost("未收到提交回执")
@@ -208,10 +215,17 @@ async def verify_login(peer):
     require(isinstance(login, dict) and str(login.get("user_id")) == peer.qq, CHANGED, 409)
 
 
-async def receipt(link, peer, target, since):
+async def receipt(link, peer, target, since, previous):
     await verify_login(peer)
     result = await link.rpc(
-        dict(action="receipt", id=secrets.token_hex(16), qq=peer.qq, target=target, since=since)
+        dict(
+            action="receipt",
+            id=secrets.token_hex(16),
+            qq=peer.qq,
+            target=target,
+            since=since,
+            previous=previous,
+        )
     )
     state = result.get("state")
     if state not in RECEIPTS:

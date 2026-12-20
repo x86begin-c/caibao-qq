@@ -99,6 +99,8 @@ async def run(sock, port, webui=None):
                 async def rpc(self, packet):
                     if packet["action"] == "receipt":
                         assert packet["since"] > 0 and "confirmed" not in packet
+                        if packet["target"].endswith("2"):
+                            return {"state": "missing"}
                         return {"state": "outgoing"}
                     if packet["action"] == "inspect":
                         self.prepared = packet
@@ -107,6 +109,8 @@ async def run(sock, port, webui=None):
                     for k in ("qq", "target", "id"):
                         assert self.prepared[k] == packet[k]
                     self.prepared = None
+                    if packet["target"].endswith("2"):
+                        return {"state": "unmatched"}
                     return {"state": "submitted"}
 
             with DB.begin() as db:

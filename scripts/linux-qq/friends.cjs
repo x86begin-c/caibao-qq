@@ -82,47 +82,74 @@ async function inspect(session, target) {
   return { state: 'ready', uid: id.uid || uid, rule, buddy, settings }
 }
 
-// Keep only evidence for this target and this attempt. Neither the request
-// list nor a link supplied by a verification callback crosses the socket.
-function observe(session, buddy, target, uid, since) {
+// Only compare outgoing rows with a confirmed identity. A matching contact
+// on an older row must not turn a second attempt into a successful one.
+function matchRow(session, row, target, uid, since, previous) {
+  if (row?.isInitiator !== true) return
+  const time = Number(row.reqTime)
+  const seconds = time >= 1e12 ? Math.floor(time / 1000) : time
+  const inWindow = (start) =>
+    start > 0 && Number.isSafeInteger(time) && seconds >= start - 5 && seconds <= start + 90
+  const current = inWindow(since)
+  const earlier = inWindow(previous)
+  const other = visibleUid(row.friendUid)
+  if (uid && other && uid !== other) return
+  let uin = String(row.friendUin ?? '')
+  if ((!uin || uin === '0') && other && !uid && (current || earlier)) {
+    // No remote lookup of unrelated profiles. Only consult the local cache
+    // within a known attempt's window when QQ omitted the numeric ID.
+    try {
+      uin = String(session.getProfileService().getUinByUid('Caibao', [other]).get(other) ?? '')
+    } catch {
+      uin = ''
+    }
+  }
+  if (uin && uin !== '0') {
+    if (uin !== target) return
+  } else if (!uid || uid !== other) {
+    return current ? 'unmatched' : undefined
+  }
+  if (!current) return earlier ? 'earlier' : 'outside'
+  if (earlier) return 'overlap'
+  if (row.isDoubt === true) return 'flagged'
+  return row.isDecide && !row.isAgreed && !row.isBuddy ? 'declined' : 'outgoing'
+}
+
+// A list refresh can emit an unrelated change before the requested snapshot.
+// Keep only the evidence classification. Never return contacts or challenge data.
+function observe(session, buddy, target, uid, since, previous) {
+  const priority = [
+    'unavailable',
+    'missing',
+    'outside',
+    'earlier',
+    'unmatched',
+    'overlap',
+    'outgoing',
+    'declined',
+    'flagged',
+    'verification',
+  ]
   let outcome = 'unavailable'
-  let changed
-  const signal = new Promise((resolve) => (changed = resolve))
+  let changed, matched
+  const change = new Promise((resolve) => (changed = resolve))
+  const match = new Promise((resolve) => (matched = resolve))
+  const definitive = () => ['outgoing', 'declined', 'flagged', 'verification'].includes(outcome)
+  function record(value) {
+    if (priority.indexOf(value) > priority.indexOf(outcome)) outcome = value
+    changed()
+    if (definitive()) matched()
+  }
   const listener = {
     onAddBuddyNeedVerify() {
-      outcome = 'verification'
-      changed()
+      record('verification')
     },
     onBuddyReqChange(event) {
-      if (outcome === 'verification' || !Array.isArray(event?.buddyReqs)) return
-      if (outcome === 'unavailable') outcome = 'missing'
+      if (!Array.isArray(event?.buddyReqs)) return
+      record('missing')
       for (const row of event.buddyReqs) {
-        if (row?.isInitiator !== true) continue
-        const time = Number(row.reqTime)
-        if (!Number.isSafeInteger(time)) continue
-        const seconds = time >= 1e12 ? Math.floor(time / 1000) : time
-        if (seconds < since - 5 || seconds > since + 90) continue
-        const other = visibleUid(row.friendUid)
-        if (uid && other && uid !== other) continue
-        let uin = row.friendUin
-        if (!uin && other && !uid) {
-          // Resolve only an outbound event in the time window from QQ's local contact cache.
-          try {
-            uin = session.getProfileService().getUinByUid('Caibao', [other]).get(other)
-          } catch {
-            uin = undefined
-          }
-        }
-        if (uin && String(uin) !== '0') {
-          if (String(uin) !== target) continue
-        } else if (!uid || uid !== other) {
-          if (outcome === 'missing') outcome = 'unavailable'
-          continue
-        }
-        outcome = row.isDecide && !row.isAgreed && !row.isBuddy ? 'declined' : 'outgoing'
-        break
+        record(matchRow(session, row, target, uid, since, previous))
       }
-      changed()
     },
   }
   const handle = buddy.addKernelBuddyListener(listener)
@@ -131,12 +158,14 @@ function observe(session, buddy, target, uid, since) {
       return outcome === 'verification'
     },
     async read() {
-      if (outcome === 'unavailable' || outcome === 'missing') {
-        try {
-          await within(Promise.all([buddy.getBuddyReq(), signal]), 3200)
-        } catch {
-          // A missing response is not evidence of delivery or failure.
-        }
+      if (definitive()) return outcome
+      try {
+        const [response] = await within(Promise.all([buddy.getBuddyReq(), change]), 2800)
+        const code = checkCode(response)
+        if (code !== undefined && code !== 0 && !definitive()) return 'unavailable'
+        if (!definitive()) await within(match, 400).catch(() => {})
+      } catch {
+        if (!definitive()) return 'unavailable'
       }
       return outcome
     },
@@ -173,6 +202,7 @@ function apply(saved, modern) {
     ...(uid ? { buddyUid: uid } : {}),
     addFriendSetting: rule,
     defaultCatgory: 0,
+    answer: comment,
     verifyInfo: comment,
     sourceID: search.sourceId,
     sourceSubID: search.sourceSubId,
@@ -219,19 +249,22 @@ function createHandler(current, recover) {
       const session = current()
       if (!session) return { state: 'offline' }
       if (packet.action === 'receipt') {
-        const { qq, target, since } = packet
+        const { qq, target, since, previous = 0 } = packet
         if (
           !number(qq) ||
           !number(target) ||
           qq === target ||
           !Number.isSafeInteger(since) ||
-          since <= 0
+          since <= 0 ||
+          !Number.isSafeInteger(previous) ||
+          previous < 0 ||
+          previous >= since
         )
           return { state: 'invalid' }
         const sessionId = session.getSessionId()
         const id = await identity(session, target)
         if (id.state !== 'ready') return id
-        watcher = observe(session, session.getBuddyService(), target, id.uid, since)
+        watcher = observe(session, session.getBuddyService(), target, id.uid, since, previous)
         const state = await watcher.read()
         return { state: current()?.getSessionId() === sessionId ? state : 'changed' }
       }
@@ -275,8 +308,18 @@ function createHandler(current, recover) {
         Date.now() > saved.expires
       )
         return { state: 'changed' }
+      const now = Math.floor(Date.now() / 1000)
+      const { since = now, previous = 0 } = packet
+      if (
+        !Number.isSafeInteger(since) ||
+        Math.abs(now - since) > 25 ||
+        !Number.isSafeInteger(previous) ||
+        previous < 0 ||
+        previous >= since
+      )
+        return { state: 'invalid' }
       const modern = typeof saved.settings.addBuddy === 'function'
-      watcher = observe(session, saved.buddy, saved.target, saved.uid, Math.floor(Date.now() / 1000))
+      watcher = observe(session, saved.buddy, saved.target, saved.uid, since, previous)
       sending = true
       const result = await within(apply(saved, modern), 14500)
       if (watcher.verification) return { state: 'verification' }
@@ -287,6 +330,8 @@ function createHandler(current, recover) {
         return { state: 'uncertain' }
       if (modern) {
         const ack = result?.rsp
+        // Keep any verification payload private, even when the result code is zero.
+        if (ack?.verify?.byteLength > 0) return { state: 'verify_info' }
         const inner = checkCode(ack)
         if (inner != null && inner !== 0) return { state: 'rejected', code: inner }
         const uid = visibleUid(ack?.targetInfo?.uid)
@@ -300,7 +345,8 @@ function createHandler(current, recover) {
       }
       const proof = await watcher.read()
       if (current()?.getSessionId() !== saved.sessionId) return { state: 'uncertain' }
-      if (modern && (proof === 'missing' || proof === 'unavailable')) return { state: 'ack_only' }
+      if (modern && ['missing', 'unavailable', 'unmatched', 'outside'].includes(proof))
+        return { state: 'ack_only' }
       return { state: proof === 'outgoing' ? 'submitted' : proof }
     } catch {
       return { state: watcher?.verification ? 'verification' : sending ? 'uncertain' : 'lookup' }

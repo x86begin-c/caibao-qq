@@ -305,6 +305,12 @@ function visit() {
           </button>
           <span v-else>无重复或异常</span>
         </div>
+        <p
+          v-if="friends && direct && step === 1 && result.count && !verification.trim()"
+          class="note amber"
+        >
+          本批验证消息为空。想让对方知道你是谁，可点“修改”补充说明。
+        </p>
         <div class="preview-rows">
           <div class="item" v-for="(r, i) in rows" :key="i">
             <div class="flex">

@@ -84,17 +84,25 @@ def eligible(db, aid, tid):
     return a, t, connection(a, link), link
 
 
+def last_attempt(db, aid, kind, target, *, before=None):
+    query = select(RequestAttempt.created).filter_by(account=aid, kind=kind, target=target)
+    if before is not None:
+        query = query.where(RequestAttempt.created < before)
+    return db.scalar(query.order_by(RequestAttempt.created.desc()).limit(1)) or 0
+
+
 def claim(db, a, t, actor):
     target = t.qq if t.kind == "add_friend" else t.group
-    policy = Policy(**a.policy)
-    duplicate = db.scalar(
-        select(RequestAttempt.ticket)
-        .filter_by(account=a.id, kind=t.kind, target=target)
-        .where(RequestAttempt.created > now() - policy.dedup_seconds)
+    since, previous = now(), last_attempt(db, a.id, t.kind, target)
+    interval = Policy(**a.policy).dedup_seconds
+    require(previous <= since - interval, "近期已有相同申请，请先核实上一条结果。", 409)
+    db.add(
+        RequestAttempt(
+            ticket=t.id, account=a.id, kind=t.kind, target=target, actor=actor, created=since
+        )
     )
-    require(duplicate is None, "近期已有相同申请，请先核实上一条结果。", 409)
-    db.add(RequestAttempt(ticket=t.id, account=a.id, kind=t.kind, target=target, actor=actor))
     t.actor, t.subtype, t.result = actor, "sending", "已确认申请范围，正在等待 QQ 回执"
+    return since, previous
 
 
 def finish(aid, tid, state, reason, actor):
@@ -143,7 +151,7 @@ async def submit_one(aid, tid, actor, *, preview=False):
             )
             if preview:
                 return {"id": tid, "rule": check.rule}
-            claim(db, a, t, actor)
+            since, previous = claim(db, a, t, actor)
         params = {"comment": t.body}
         if t.group:
             params["group_id"] = int(t.group)
@@ -153,7 +161,7 @@ async def submit_one(aid, tid, actor, *, preview=False):
             params["user_id"] = int(t.qq)
         try:
             if check:
-                await check.send(peer)
+                await check.send(peer, since, previous)
             else:
                 await peer.rpc("add_friend" if t.kind == "add_friend" else "add_group", **params)
         except asyncio.CancelledError:
@@ -197,7 +205,8 @@ def receipt_source(db, aid, tid):
     )
     link = napcat_friends.channel(db.get(NapCatBinding, aid))
     require(link and not db.get(IcalinguaBinding, aid), napcat_friends.OFFLINE, 409)
-    return link, connection(a, link), t.qq, attempt.created
+    previous = last_attempt(db, aid, t.kind, t.qq, before=attempt.created)
+    return link, connection(a, link), t.qq, attempt.created, previous
 
 
 @router.post("/accounts/{aid}/requests/{tid}/friend-receipt")
@@ -214,8 +223,19 @@ async def friend_receipt(aid: int, tid: int, u=Depends(staff)):
             if state in ("outgoing", "declined"):
                 t.subtype = "submitted" if state == "outgoing" else "failed"
                 t.result = reason
-            elif state == "missing" and t.result == "QQ 客户端已受理，等待好友名单核验。":
-                # Earlier clients counted a zero return code alone as acceptance.
+            elif state in ("verification", "verify_info", "flagged") or (
+                state in ("missing", "earlier", "outside", "unmatched", "overlap")
+                and (
+                    t.result == "QQ 客户端已受理，等待好友名单核验。"
+                    or t.subtype == "uncertain"
+                    and t.result
+                    not in {
+                        napcat_friends.RECEIPTS[key]
+                        for key in ("verification", "verify_info", "flagged")
+                    }
+                )
+            ):
+                # Keep the original attempt immutable and the most recent useful evidence visible.
                 t.subtype, t.result = "uncertain", reason
         hub.push("tickets", aid)
         return {"id": tid, "state": state, "reason": reason}

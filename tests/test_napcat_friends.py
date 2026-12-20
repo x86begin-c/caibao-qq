@@ -162,6 +162,12 @@ def test_verified_single_and_batch(admin, acct, slot, group):
         ("rejected", "failed"),
         ("unknown", "uncertain"),
         ("verification", "uncertain"),
+        ("verify_info", "uncertain"),
+        ("flagged", "uncertain"),
+        ("earlier", "uncertain"),
+        ("outside", "uncertain"),
+        ("unmatched", "uncertain"),
+        ("overlap", "uncertain"),
         ("missing", "uncertain"),
         ("ack_only", "uncertain"),
         ("unavailable", "uncertain"),
@@ -247,7 +253,10 @@ def test_delayed_qq_record_never_repeats_the_write(admin, acct, slot, monkeypatc
         answer(ws, FIRST)
         for _ in range(1 if proof == "outgoing" else 2):
             rpc(ws, "get_login_info", {"user_id": int(QQ)})
-        assert ok(future.result(4))["items"][0]["state"] == expected
+        item = ok(future.result(4))["items"][0]
+        assert item["state"] == expected
+        if proof == "missing":
+            assert item["reason"] == friends.RECEIPTS["missing"]
         assert submit(admin, acct, [tid]).status_code == 409
         assert [r["action"] for r in slot.calls].count("apply") == 1
         assert all(p["target"] == FIRST for p in slot.calls)
@@ -273,3 +282,53 @@ def test_channel_rejects_wrong_correlation_id():
     with pytest.raises(Problem):
         asyncio.run(link.rpc({"action": "inspect", "id": "expected"}))
     assert link.writer.closed
+
+
+def test_receipt_previous_attempt_same_target_only_and_keeps_evidence(admin, acct, slot):
+    old, other = prepare(acct)
+    new = prepare(acct)[0]
+    with DB.begin() as db:
+        from app.db import now
+
+        earlier = now() - 1200
+        for tid, target, at in ((old, FIRST, earlier), (other, SECOND, earlier + 300)):
+            db.get(Ticket, tid).status = "rejected"
+            db.add(
+                RequestAttempt(
+                    ticket=tid,
+                    account=acct,
+                    kind="add_friend",
+                    target=target,
+                    actor="操作员",
+                    created=at,
+                    outcome="uncertain",
+                )
+            )
+    url = path(acct) + f"{new}/friend-receipt"
+    slot.result = "ack_only"
+    with connected(admin, acct) as ws, ThreadPoolExecutor() as pool:
+        future = pool.submit(submit, admin, acct, [new])
+        answer(ws, FIRST)
+        assert ok(future.result(4))["items"][0]["state"] == "uncertain"
+        applied = slot.calls[-1]
+        assert applied["action"] == "apply" and applied["previous"] == earlier
+        for state, stored in [
+            ("earlier", "earlier"),
+            ("missing", "missing"),
+            ("unavailable", "missing"),
+            ("flagged", "flagged"),
+            ("missing", "flagged"),
+        ]:
+            slot.receipt = state
+            future = pool.submit(admin.post, url)
+            rpc(ws, "get_login_info", {"user_id": int(QQ)})
+            assert ok(future.result(4))["state"] == state
+            read = slot.calls[-1]
+            assert read["action"] == "receipt"
+            assert (read["previous"], read["since"]) == (earlier, applied["since"])
+            with DB() as db:
+                row = db.get(Ticket, new)
+                assert row.result == friends.RECEIPTS[stored] and row.subtype == "uncertain"
+                assert db.get(RequestAttempt, new).outcome == "uncertain"
+                assert db.get(Ticket, old).status == "rejected"
+        assert sum(packet["action"] == "apply" for packet in slot.calls) == 1

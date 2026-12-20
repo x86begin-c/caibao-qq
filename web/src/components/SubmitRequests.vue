@@ -35,9 +35,11 @@ async function inspect(row: Row) {
       true,
     )
     row.requirement = result.rule === 0 ? '允许直接添加' : '需要对方通过验证'
+    row.noGreeting = result.rule === 1 && !row.body?.trim()
     row.checkFailed = false
   } catch (error) {
     row.requirement = error instanceof Error ? error.message : '核对失败，未发送'
+    row.noGreeting = false
     row.checkFailed = true
   } finally {
     checking.value = false
@@ -139,11 +141,16 @@ async function send() {
               检查要求
             </el-button>
           </div>
+          <p v-if="r.noGreeting" class="note amber">
+            验证消息为空。对方需要确认，建议说明来意，财宝不会代填。
+          </p>
         </div>
       </div>
       <div class="terms">
         <ShieldCheck :size="17" />
-        <span>逐条提交，遇到拒绝、断线或回执不明会停止。发出后无法从财宝撤回。</span>
+        <span>
+          逐条提交，遇到拒绝、断线或回执不明会停止。发出后无法从财宝撤回。QQ 有外发记录也需对方确认收到。
+        </span>
       </div>
       <el-checkbox v-model="accepted" class="consent">
         已核对名单，所选联系人同意接收好友申请

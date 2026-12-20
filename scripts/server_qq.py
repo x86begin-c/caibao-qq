@@ -17,9 +17,9 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.8"
-PREVIOUS = "1.8.7"
-MANAGED = (PREVIOUS, "1.8.6")
+VERSION = "1.8.9"
+PREVIOUS = "1.8.8"
+MANAGED = (PREVIOUS, "1.8.7", "1.8.6")
 SUPPORTED = ("1.8.4", "1.8.5", *MANAGED, VERSION)
 UPSTREAM = "ghcr.io/xueyuanpang-google/napcat@sha256:062a222b39540fbe2d825502cf47938905b0f7813eda382b432c954bc36fda4d"
 UPSTREAM_ID = "sha256:f4111095de91cdd40bac7ad56667c85ffafb9af18d6244e1256d30e1c4e0f573"
@@ -142,7 +142,7 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.8.sqlite3'
+out = d / 'before-qq-1.8.9.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
@@ -488,18 +488,22 @@ def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(context, base, name):
+def bundle_digest(context, base):
     digest = hashlib.sha256(base.encode())
     for file in sorted(context.rglob("*")):
         if file.is_file():
             digest.update(str(file.relative_to(context)).encode())
             digest.update(file.read_bytes())
-    tag = name + ":" + VERSION + "-" + digest.hexdigest()[:12]
+    return digest.hexdigest()
+
+
+def build(context, base, name):
+    digest = bundle_digest(context, base)
+    tag = name + ":" + VERSION + "-" + digest[:12]
     existing = inspect("image", tag, optional=True)
     if existing:
         need(
-            existing["Config"].get("Labels", {}).get("club.aizc.caibao.bundle")
-            == digest.hexdigest(),
+            existing["Config"].get("Labels", {}).get("club.aizc.caibao.bundle") == digest,
             "本地同名镜像不匹配，禁止覆盖",
         )
     else:
@@ -512,7 +516,7 @@ def build(context, base, name):
             "--tag",
             tag,
             "--label",
-            "club.aizc.caibao.bundle=" + digest.hexdigest(),
+            "club.aizc.caibao.bundle=" + digest,
             ".",
             cwd=context,
             timeout=360,
@@ -722,7 +726,7 @@ class Install:
             "python",
             "-c",
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
-            error="此升级工具仅适用于财宝 1.8.4 至 1.8.8 的原版 Compose 部署",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.9 的原版 Compose 部署",
         )
         uid = run(
             "exec",
@@ -755,6 +759,7 @@ class Install:
             source = upstream()
             guard(self.before, 1050)
             note("校验组件并在本机构建 · 不下载 npm 或 Python 依赖")
+            client_bundle = bundle_digest(context / "scripts/linux-qq", UPSTREAM_ID)
             qq_image = build(context / "scripts/linux-qq", source, "caibao-qq")
             app_image = build(context, self.state["base"], "caibao-console")
             index = fingerprint(context / "web/dist/index.html")
@@ -807,6 +812,7 @@ class Install:
             private=merged["networks"][NETWORK]["name"],
             app=app_image,
             qq=qq_image,
+            client_bundle=client_bundle,
             index=index,
         )
 
@@ -1125,7 +1131,7 @@ class Install:
     def upgrade_console(self, old, ids):
         """Keep the original overlay immutable. Only replace QQ for the new native interface."""
         old_config = old.config(original=False)
-        change_qq = old_config["services"]["console"]["environment"].get("CAIBAO_QQ_FRIENDS") != "1"
+        enabled = old_config["services"]["console"]["environment"].get("CAIBAO_QQ_FRIENDS") == "1"
         qq_image = old.state["qq"]
         previous_qq_id = inspect("container", self.qq)["Image"]
         previous_id = inspect("container", self.console)["Image"]
@@ -1133,6 +1139,9 @@ class Install:
             context = Path(d)
             prepare(context)
             guard(self.before, 1024)
+            # A matching opt-in flag alone cannot verify the client implementation.
+            client_bundle = bundle_digest(context / "scripts/linux-qq", UPSTREAM_ID)
+            change_qq = not enabled or old.state.get("client_bundle") != client_bundle
             if change_qq:
                 note("为已配对的 QQ 构建好友申请组件 · 保留原配置与登录资料")
                 qq_image = build(context / "scripts/linux-qq", upstream(), "caibao-qq")
@@ -1155,6 +1164,7 @@ class Install:
             previous_version=old.version,
             previous_qq_id=previous_qq_id,
             qq=qq_image,
+            client_bundle=client_bundle,
             overlay=fingerprint(self.patch_file),
             app=app,
             index=index,

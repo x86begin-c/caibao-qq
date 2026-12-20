@@ -84,7 +84,8 @@ function client(override = {}, fn) {
       },
       async getBuddyReq() {
         state.listener.onBuddyReqChange({ buddyReqs: state.rows() })
-        return { result: 0 }
+        state.afterRefresh?.(state.listener)
+        return { result: state.listResult || 0 }
       },
       reqToAddFriends(...args) {
         state.calls.push(args)
@@ -106,6 +107,7 @@ test('read-only stranger lookup and one confirmed request, preserving unsigned Q
   assert.equal(calls[0][0].buddyUin, inspect.target)
   assert.equal(calls[0][0].buddyUid, 'internal')
   assert.equal(calls[0][0].verifyInfo, inspect.comment)
+  assert.equal(calls[0][0].answer, inspect.comment)
   assert.equal(calls[0][0].addFriendSetting, 1)
 })
 
@@ -242,7 +244,7 @@ test('success code alone, old records and incoming requests cannot confirm a sen
     const row = c.rows()[0]
     c.rows = () => [{ ...row, ...change }]
     await c.handle(inspect)
-    assert.deepEqual(await c.handle(commit), { state: 'missing' })
+    assert.deepEqual(await c.handle(commit), { state: 'reqTime' in change ? 'outside' : 'missing' })
     assert.equal((await c.handle(commit)).state, 'changed')
     assert.equal(c.calls.length, 1)
     assert.equal(c.listener, null)
@@ -264,4 +266,66 @@ test('verification is surfaced without relaying a URL, receipts are read-only', 
   assert.deepEqual(await c.handle(receipt), { state: 'missing' })
   assert.equal(c.calls.length, 1)
   assert.equal(c.listener, null)
+})
+
+test('a partial notification is not the final refresh and never triggers a second send', async () => {
+  const c = client()
+  const rows = c.rows()
+  c.rows = () => []
+  c.afterRefresh = (listener) => setTimeout(() => listener.onBuddyReqChange({ buddyReqs: rows }), 30)
+  await c.handle(inspect)
+  assert.equal((await c.handle(commit)).state, 'submitted')
+  assert.equal(c.calls.length, 1)
+  assert.equal(c.listener, null)
+})
+
+test('a numeric placeholder can only be matched via a verified local contact mapping', async () => {
+  const c = client()
+  c.profile = { uid: 'u_***' }
+  const since = Math.floor(Date.now() / 1000)
+  const query = { ...inspect, action: 'receipt', since }
+  c.rows = () => [{ isInitiator: true, friendUin: '0', friendUid: 'local', reqTime: since }]
+  assert.deepEqual(await c.handle(query), { state: 'unmatched' })
+  c.cached = inspect.target
+  assert.deepEqual(await c.handle(query), { state: 'outgoing' })
+  c.rows = () => [{ isInitiator: true, friendUin: '12345678', friendUid: 'local', reqTime: since }]
+  assert.deepEqual(await c.handle(query), { state: 'missing' })
+  assert.equal(c.calls.length, 0)
+})
+
+test('old, overlapping and flagged records never establish this application', async () => {
+  const c = client()
+  const since = Math.floor(Date.now() / 1000)
+  const query = { ...inspect, action: 'receipt', since, previous: since - 600 }
+  const row = { isInitiator: true, friendUid: 'internal', reqTime: since }
+  c.rows = () => [{ ...row, reqTime: query.previous }]
+  assert.deepEqual(await c.handle(query), { state: 'earlier' })
+  c.rows = () => [row]
+  assert.deepEqual(await c.handle({ ...query, previous: since - 45 }), { state: 'overlap' })
+  assert.deepEqual(await c.handle({ ...query, previous: since }), { state: 'invalid' })
+  c.rows = () => [row, { ...row, isDoubt: true }]
+  assert.deepEqual(await c.handle(query), { state: 'flagged' })
+  c.rows = () => [{ ...row, isDecide: true, isAgreed: false, isBuddy: false }]
+  assert.deepEqual(await c.handle(query), { state: 'declined' })
+  c.rows = () => []
+  c.listResult = 19
+  assert.deepEqual(await c.handle(query), { state: 'unavailable' })
+  assert.equal(c.calls.length, 0)
+  assert.equal(c.listener, null)
+})
+
+test('a verification payload wins over a zero response without disclosing its contents', async () => {
+  for (const bytes of [new Uint8Array([1]), new Uint8Array()]) {
+    const c = client()
+    let count = 0
+    c.modern = async () => {
+      count++
+      return { result: 0, rsp: { result: 0, targetInfo: { uin: inspect.target }, verify: bytes } }
+    }
+    await c.handle(inspect)
+    assert.deepEqual(await c.handle(commit), { state: bytes.length ? 'verify_info' : 'submitted' })
+    assert.equal((await c.handle(commit)).state, 'changed')
+    assert.equal(count, 1)
+    assert.equal(c.listener, null)
+  }
 })
