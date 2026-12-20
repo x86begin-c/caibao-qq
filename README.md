@@ -6,6 +6,17 @@
 
 财宝免费开源，会员服务可选，模型 API 单独计费。
 
+## 财宝 1.8.5
+
+[服务器扫码升级与回滚](https://github.com/x86begin-c/caibao-qq/blob/v1.8.5/docs/server-qq.md#现有财宝一键升级) · [Windows 升级](https://github.com/x86begin-c/caibao-qq/blob/v1.8.5/docs/windows.md#增量升级) · [财宝QQ机器人反馈](https://qm.qq.com/q/ZAW9BD8Ewi)
+
+- **[Linux 现有服务升级工具 · 0.86 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-linux-x64.pyz.sha256)
+- **[Windows 1.8.3 / 1.8.4 增量包 · 2.17 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-update.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-update.zip.sha256)
+- **[Windows x64 运行包 · 68.50 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5-windows-x64.zip.sha256)
+- **[通用版 ZIP · 8.78 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.5/caibao-1.8.5.zip.sha256)
+
+Linux x86_64 工具用于现有财宝 1.8.4 / 1.8.5 标准 Compose 部署。管理员启用服务器个人 QQ 后，网页直接扫码，自动配对。工具会另行下载固定版本的第三方社区镜像，使用前请阅读来源、授权和资源要求。Windows 增量包可合并到原启动程序所在目录。公开下载文件不含 QQ 客户端、NapCat、密钥或账号资料。
+
 ## 财宝 1.8.4
 
 **[Windows 1.8.3 → 1.8.4 增量包 · 1.18 MiB](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip)** · [SHA-256](https://raw.githubusercontent.com/x86begin-c/caibao-qq/downloads/v1.8.4/caibao-1.8.4-update-from-1.8.3.zip.sha256) · [覆盖升级说明](https://github.com/x86begin-c/caibao-qq/blob/v1.8.4/docs/windows.md#从-183-覆盖升级)
