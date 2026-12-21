@@ -374,6 +374,10 @@ function chat(c: Row) {
             <UsersRound />
             批量加群
           </button>
+          <button v-if="group && canWrite" @click="router.push('/requests?tab=groups&start=import')">
+            <UsersRound />
+            从其他账号导入
+          </button>
           <button v-if="!group && canWrite" @click="router.push('/requests?tab=friends&start=friends')">
             <UserRoundPlus />
             批量添加好友

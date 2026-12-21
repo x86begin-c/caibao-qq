@@ -91,6 +91,7 @@ class Account(Row):
     __tablename__ = "accounts"
     qq = Column(String(20), unique=True, nullable=False)
     label = Column(String(80), default="")
+    category = Column(String(48), default="", server_default="", nullable=False)
     nickname = Column(Text, default="")
     login_url = Column(Text, default="")
     token = Column(Text, nullable=False)
@@ -101,6 +102,68 @@ class Account(Row):
     policy = Column(JSON, default=dict)
     ai = Column(JSON, default=dict)
     site = Column(JSON, default=dict)
+
+
+class WeChatSpace(Row):
+    """One administrator's address book, bound only after a local identity check."""
+
+    __tablename__ = "wechat_spaces"
+    owner = Column(ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(60), nullable=False)
+    category = Column(String(48), default="", nullable=False)
+    identity = Column(String(64), nullable=False, default="")
+    salt = Column(String(48), nullable=False)
+    synced_friends = Column(BigInteger, default=0)
+    synced_groups = Column(BigInteger, default=0)
+
+
+class WeChatContact(Row):
+    __tablename__ = "wechat_contacts"
+    __table_args__ = (UniqueConstraint("space", "kind", "name"),)
+    space = Column(ForeignKey("wechat_spaces.id"), nullable=False, index=True)
+    kind = Column(String(12), nullable=False)
+    name = Column(String(128), nullable=False)
+    alias = Column(String(100), nullable=False, default="")
+    category = Column(String(80), nullable=False, default="")
+    tags = Column(JSON, nullable=False, default=list)
+    notes = Column(Text, nullable=False, default="")
+    stage = Column(String(16), nullable=False, default="lead")
+    consent = Column(String(16), nullable=False, default="unknown")
+    proof = Column(Text, nullable=False, default="")
+    follow_at = Column(BigInteger, nullable=False, default=0)
+    pinned = Column(Boolean, nullable=False, default=False)
+    starred = Column(Boolean, nullable=False, default=False)
+    muted = Column(Boolean, nullable=False, default=False)
+    checked = Column(BigInteger, nullable=False, default=0)
+    ambiguous = Column(Boolean, nullable=False, default=False)
+
+
+class WeChatTask(Row):
+    """Only never-dispatched items can return to waiting."""
+
+    __tablename__ = "wechat_tasks"
+    space = Column(ForeignKey("wechat_spaces.id"), nullable=False, index=True)
+    state = Column(String(16), nullable=False, index=True)
+    action = Column(String(16), nullable=False)
+    request_key = Column(String(64), nullable=False, unique=True)
+    body = Column(Text, nullable=False)
+    rows = Column(JSON, nullable=False)
+    next_at = Column(BigInteger, nullable=False, index=True)
+    interval = Column(Integer, nullable=False)
+    detail = Column(String(200), nullable=False, default="")
+
+
+class ConversationFlag(Base):
+    """Console preferences belong to the current reader, never to a QQ bot."""
+
+    __tablename__ = "conversation_flags"
+    user_id = Column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    account = Column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    kind = Column(String(16), primary_key=True)
+    target = Column(String(20), primary_key=True)
+    pinned = Column(Boolean, nullable=False, default=False)
+    starred = Column(Boolean, nullable=False, default=False)
+    muted = Column(Boolean, nullable=False, default=False)
 
 
 class NapCatBinding(Base):
@@ -358,6 +421,7 @@ def initialize_schema():
     """Create new databases and upgrade the early single-folder development schema in place."""
     Base.metadata.create_all(engine)
     additions = (
+        ("accounts", "category", "VARCHAR(48) NOT NULL DEFAULT ''"),
         ("messages", "thread_qq", "VARCHAR(20) DEFAULT ''"),
         ("sessions", "device", "VARCHAR(64) DEFAULT ''"),
         ("request_attempts", "cooldown_until", "BIGINT NOT NULL DEFAULT 0"),

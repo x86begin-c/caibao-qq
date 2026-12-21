@@ -1,13 +1,14 @@
 """Conversation inbox. No read operations here change the state on QQ."""
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import StrictBool
 from sqlalchemy import and_, case, exists, func, or_, select
 
 from .auth import current
 from .core import Problem, account, contact, hub, one, require
-from .db import DB, Contact, ConversationRead, Message, MessageRead
+from .db import DB, Contact, ConversationFlag, ConversationRead, Message, MessageRead
 from .delivery import authorized
-from .schemas import QQ, Kind, MessageMark, Target
+from .schemas import QQ, Form, Kind, MessageMark, Target
 
 router = APIRouter(prefix="/api/accounts/{aid}")
 
@@ -47,17 +48,66 @@ def annotate_read(db, user_id, aid, items):
         row["unread"] = row["direction"] == "in" and row["id"] > position
 
 
+class ChatFlags(Form):
+    pinned: StrictBool
+    starred: StrictBool
+    muted: StrictBool
+
+
+def flags(db, user_id, aid, kind, target):
+    f = db.get(ConversationFlag, (user_id, aid, kind, target))
+    return {k: bool(f and getattr(f, k)) for k in ("pinned", "starred", "muted")}
+
+
+def preferences(uid):
+    return and_(
+        ConversationFlag.user_id == uid,
+        ConversationFlag.account == Message.account,
+        ConversationFlag.kind == Message.kind,
+        ConversationFlag.target == Message.target,
+    )
+
+
+@router.put("/conversations/{kind}/{target}/preferences")
+async def set_flags(aid: int, kind: Kind, target: QQ, data: ChatFlags, u=Depends(current)):
+    account(aid)
+    with DB.begin() as db:
+        require(
+            contact(db, aid, kind, target)
+            or db.scalar(
+                select(Message.id).filter_by(account=aid, kind=kind, target=target).limit(1)
+            ),
+            "找不到该会话",
+            404,
+        )
+        row = db.get(ConversationFlag, (u.id, aid, kind, target))
+        if not row:
+            row = ConversationFlag(user_id=u.id, account=aid, kind=kind, target=target)
+            db.add(row)
+        for key, value in data.model_dump().items():
+            setattr(row, key, value)
+    hub.push("reads", aid)
+    return data
+
+
 @router.get("/unread")
 def unread_summary(aid: int, u=Depends(current)):
     account(aid)
     with DB() as db:
         last = read_position(db, u.id, aid)
-        count, through = db.execute(
-            select(func.count(Message.id), func.max(Message.id)).where(
-                Message.account == aid, unread_filter(db, u.id, aid, last)
+        count, through, muted = db.execute(
+            select(
+                func.count(Message.id),
+                func.max(Message.id),
+                func.count(case((ConversationFlag.muted.is_(True), 1))),
             )
+            .outerjoin(ConversationFlag, preferences(u.id))
+            .where(Message.account == aid, unread_filter(db, u.id, aid, last))
         ).one()
-    return {"count": count, "through": through or last, "last": last}
+    result = {"count": count, "through": through or last, "last": last}
+    if muted:
+        result["attention"] = count - muted
+    return result
 
 
 def advance(aid, user_id, through, kind=None, target=None):
@@ -122,6 +172,7 @@ def conversations(
     aid: int,
     kind: Kind | None = None,
     unread: bool = False,
+    starred: bool = False,
     q: str = Query("", max_length=100),
     before: int | None = Query(None, ge=1, le=2**63 - 1),
     size: int = Query(30, ge=1, le=100),
@@ -133,15 +184,26 @@ def conversations(
         # the same active conversation reappear on every page of older results.
         latest = func.max(Message.id)
         count = func.count(case((unread_filter(db, u.id, aid), 1)))
+        pin = func.max(case((ConversationFlag.pinned.is_(True), 1), else_=0))
         stmt = (
-            select(latest.label("last"), count.label("unread"))
+            select(latest.label("last"), count.label("unread"), pin.label("pin"))
+            .outerjoin(ConversationFlag, preferences(u.id))
             .where(Message.account == aid)
             .group_by(Message.kind, Message.target)
         )
         if kind:
             stmt = stmt.where(Message.kind == kind)
+        if starred:
+            stmt = stmt.where(ConversationFlag.starred.is_(True))
         if before is not None:
-            stmt = stmt.having(latest < before)
+            anchor = db.get(Message, before)
+            pinned = bool(
+                anchor
+                and anchor.account == aid
+                and flags(db, u.id, aid, anchor.kind, anchor.target)["pinned"]
+            )
+            # A pinned conversation may be much older than the first ordinary row.
+            stmt = stmt.having(or_(pin < int(pinned), and_(pin == int(pinned), latest < before)))
         if unread:
             stmt = stmt.having(count > 0)
         if term := q.strip():
@@ -156,12 +218,13 @@ def conversations(
             stmt = stmt.outerjoin(Contact, directory_join()).having(
                 func.count(case((match, 1))) > 0
             )
-        page = stmt.order_by(latest.desc()).limit(size + 1).subquery()
+        page = stmt.order_by(pin.desc(), latest.desc()).limit(size + 1).subquery()
         rows = db.execute(
-            select(Message, Contact, page.c.unread)
+            select(Message, Contact, page.c.unread, ConversationFlag)
             .join(page, page.c.last == Message.id)
             .outerjoin(Contact, directory_join())
-            .order_by(Message.id.desc())
+            .outerjoin(ConversationFlag, preferences(u.id))
+            .order_by(page.c.pin.desc(), Message.id.desc())
         ).all()
         items = [
             dict(
@@ -176,10 +239,43 @@ def conversations(
                 preview=m.body[:140] if m.body else "",
                 image=m.image,
                 status=m.status,
+                pinned=bool(flag and flag.pinned),
+                starred=bool(flag and flag.starred),
+                muted=bool(flag and flag.muted),
             )
-            for m, person, number in rows[:size]
+            for m, person, number, flag in rows[:size]
         ]
         return {"items": items, "more": len(rows) > size}
+
+
+@router.get("/conversations/user/{target}/groups")
+def group_history(aid: int, target: QQ, u=Depends(current)):
+    """Only groups with saved inbound messages. This is not a live membership probe."""
+    account(aid)
+    with DB() as db:
+        seen = (
+            select(Message.target.label("number"), func.max(Message.created).label("last"))
+            .filter_by(account=aid, kind="group", direction="in", sender=target)
+            .group_by(Message.target)
+            .subquery()
+        )
+        rows = db.execute(
+            select(seen.c.number, seen.c.last, Contact)
+            .outerjoin(
+                Contact,
+                and_(Contact.account == aid, Contact.kind == "group", Contact.qq == seen.c.number),
+            )
+            .order_by(seen.c.last.desc(), seen.c.number)
+        )
+        return [
+            {
+                "number": number,
+                "name": title("group", number, c, None),
+                "last": last,
+                "listed": bool(c and c.listed),
+            }
+            for number, last, c in rows
+        ]
 
 
 @router.get("/conversations/{kind}/{target}")
@@ -238,6 +334,7 @@ def history(
             listed=bool(peer and peer.listed),
             blocked=blocked,
             unread=count,
+            flags=flags(db, u.id, aid, kind, target),
             read_through=floor,
             through=through or 0,
         )

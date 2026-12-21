@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AccountCategories from '../components/AccountCategories.vue'
+import GroupImport from '../components/GroupImport.vue'
 import AccountUsage from '../components/AccountUsage.vue'
 import ConnectionGuide from '../components/ConnectionGuide.vue'
 import QQScan from '../components/QQScan.vue'
@@ -28,6 +30,7 @@ import {
   warn,
   nameOf,
   isAdmin,
+  canWrite,
   choose,
   copy,
   clone,
@@ -39,6 +42,20 @@ import {
 } from '../state'
 const route = useRoute(),
   router = useRouter()
+const organizing = ref<InstanceType<typeof AccountCategories>>()
+const transfer = ref<InstanceType<typeof GroupImport>>()
+const categories = computed(() =>
+  [...new Set<string>(state.accounts.map((a) => a.category).filter(Boolean))].sort(),
+)
+const groupFilter = ref('')
+async function grouped() {
+  groupFilter.value = ''
+  await loadAccounts()
+}
+function visitGroup(id: number) {
+  choose(id)
+  void router.push('/requests?tab=groups')
+}
 const filter = ref('all'),
   search = ref('')
 const usage = ref<Row>(),
@@ -53,7 +70,9 @@ const available = computed(() =>
           : filter.value === 'check'
             ? a.enabled && !a.online
             : !a.enabled)) &&
-      [a.qq, a.nickname, a.label, a.protocol].some((field) =>
+      (!groupFilter.value ||
+        (groupFilter.value === 'none' ? !a.category : a.category === groupFilter.value.slice(2))) &&
+      [a.qq, a.nickname, a.label, a.category, a.protocol].some((field) =>
         String(field || '')
           .toLowerCase()
           .includes(term),
@@ -213,6 +232,7 @@ function openLogin() {
 </script>
 <template>
   <Heading note="接入个人 QQ，独立管理每个账号的登录方式和好友规则。">
+    <el-button v-if="isAdmin" @click="router.push('/wechat')">接入微信</el-button>
     <el-button :icon="Logs" @click="router.push('/logs?area=connection')">连接日志</el-button>
     <el-button v-if="isAdmin" :icon="QrCode" type="default" @click="ica?.open()">
       Icalingua++ 登录
@@ -239,7 +259,7 @@ function openLogin() {
     </section>
     <ConnectionGuide v-if="!state.accounts.length" @create="scan?.open()" />
     <template v-else>
-      <div v-if="state.accounts.length > 1" class="account-tools between">
+      <div class="account-tools between">
         <div class="views" role="group" aria-label="账号状态">
           <button
             v-for="v in views"
@@ -251,7 +271,33 @@ function openLogin() {
             <span>{{ v.n }}</span>
           </button>
         </div>
-        <el-input v-model="search" placeholder="搜索账号、昵称或协议" :prefix-icon="Search" clearable />
+        <div class="actions category-tools">
+          <el-input
+            v-if="state.accounts.length > 1"
+            v-model="search"
+            placeholder="搜索账号、昵称或协议"
+            :prefix-icon="Search"
+            clearable
+          />
+          <el-select
+            v-if="categories.length"
+            v-model="groupFilter"
+            clearable
+            aria-label="按账号分类筛选"
+            placeholder="全部分类"
+          >
+            <el-option value="none" label="未分类" />
+            <el-option v-for="v in categories" :key="v" :value="'c:' + v" :label="v" />
+          </el-select>
+          <AccountCategories
+            v-if="isAdmin"
+            ref="organizing"
+            channel="qq"
+            :items="state.accounts"
+            @changed="grouped"
+          />
+          <el-button v-if="canWrite" @click="transfer?.show(state.aid)">跨账号导入群聊</el-button>
+        </div>
       </div>
       <div class="ac-grid" :class="{ solo: available.length === 1 }">
         <section
@@ -275,6 +321,15 @@ function openLogin() {
               />
             </div>
             <div class="between account-scope">
+              <button
+                v-if="isAdmin"
+                class="text-link category-name"
+                :title="a.category || '设置账号分类'"
+                @click="organizing?.show(a)"
+              >
+                {{ a.category || '设置分类' }}
+              </button>
+              <small v-else>{{ a.category || '未分类' }}</small>
               <span v-if="a.id === state.aid" class="row">
                 <Check :size="15" />
                 当前使用的账号
@@ -336,6 +391,9 @@ function openLogin() {
                 切至 {{ a.protocol === 'icalingua' ? 'NapCat' : 'Icalingua++' }}
               </el-button>
               <el-button v-if="isAdmin" :icon="Settings2" @click="show(a)">账号配置</el-button>
+              <el-button v-if="canWrite && state.accounts.length > 1" @click="transfer?.show(a.id)">
+                导出群聊给其他账号
+              </el-button>
               <el-button :icon="Logs" @click="go(a, '/logs?area=connection&aid=' + a.id)">
                 日志
               </el-button>
@@ -378,6 +436,7 @@ function openLogin() {
             @click="
               () => {
                 filter = 'all'
+                groupFilter = ''
                 search = ''
               }
             "
@@ -590,8 +649,41 @@ function openLogin() {
       </div>
     </article>
   </el-drawer>
+  <GroupImport
+    v-if="canWrite"
+    ref="transfer"
+    channel="qq"
+    :accounts="state.accounts"
+    @visit="visitGroup"
+  />
 </template>
 <style scoped>
+.category-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: inline-block;
+  max-width: 48%;
+  text-align: left;
+}
+.category-tools .el-input {
+  max-width: 220px;
+}
+.category-tools .el-select {
+  max-width: 150px;
+}
+@media (max-width: 680px) {
+  .category-tools {
+    width: 100%;
+  }
+  .category-tools .el-input {
+    max-width: none;
+    flex: 1 1 55%;
+  }
+  .category-tools .el-select {
+    flex: 1 1 34%;
+  }
+}
 .login-methods {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));

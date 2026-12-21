@@ -15,10 +15,11 @@ const online = computed(() => state.accounts.filter((a) => a.online).length)
 const accounts = computed(() => {
   const term = q.value.trim().toLowerCase()
   return state.accounts.filter((a) =>
-    [a.qq, a.nickname, a.label, a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat'].some((v) =>
-      String(v || '')
-        .toLowerCase()
-        .includes(term),
+    [a.qq, a.nickname, a.label, a.category, a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat'].some(
+      (v) =>
+        String(v || '')
+          .toLowerCase()
+          .includes(term),
     ),
   )
 })
@@ -105,7 +106,7 @@ onBeforeUnmount(() => {
             v-model="q"
             ref="search"
             type="search"
-            placeholder="搜索 QQ 号、昵称或协议"
+            placeholder="搜索 QQ 号、昵称、分类或协议"
             aria-label="搜索 QQ 账号"
             @keydown.enter.prevent="!$event.isComposing && accounts[0] && pick(accounts[0].id)"
           />
@@ -136,7 +137,10 @@ onBeforeUnmount(() => {
             </span>
             <span class="who">
               <strong class="clamp">{{ nameOf(a) }}</strong>
-              <small>{{ a.qq }} · {{ a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }}</small>
+              <small class="clamp">
+                {{ a.category ? a.category + ' · ' : '' }}{{ a.qq }} ·
+                {{ a.protocol === 'icalingua' ? 'Icalingua++' : 'NapCat' }}
+              </small>
             </span>
             <small :class="{ on: a.online }">{{ a.online ? '在线' : '离线' }}</small>
             <Check v-if="state.aid === a.id" :size="17" :stroke-width="2.4" />

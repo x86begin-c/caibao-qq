@@ -1,7 +1,7 @@
 {
   "name": "caibao-console",
   "private": true,
-  "version": "1.8.18",
+  "version": "1.8.19",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,8 @@
     "build": "npm run check && vite build",
     "test:napcat-friends": "node ../scripts/napcat-friends-test.mjs",
     "test:friend-actions": "node ../scripts/friend-actions-test.mjs",
+    "test:group-import": "node ../scripts/group-import-test.mjs",
+    "test:wechat": "node ../scripts/wechat-test.mjs",
     "test:ui": "node ../scripts/browser-test.mjs",
     "test:phone": "node ../scripts/phone-test.mjs",
     "test:workbench": "node ../scripts/workbench-test.mjs",

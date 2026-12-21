@@ -197,6 +197,15 @@ async def run(sock, port, webui=None):
                     value = {"user_id": action["params"]["user_id"], "nickname": "按号查找测试"}
                     if value["user_id"] in task_members and value["user_id"] % 1000 == 4:
                         value["qqLevel"] = 10
+                if op == "get_group_list" and os.getenv("UI_TEST_GROUP_IMPORT") == "1":
+                    value = [
+                        {
+                            "group_id": 7800000 + i,
+                            "group_name": f"模拟群 {i}",
+                            "member_count": 20 + i,
+                        }
+                        for i in range(35)
+                    ]
                 if test_requests and op == "get_group_list" and not announced:
                     announced = True
                     if os.getenv("UI_TEST_REPORTS") == "1":

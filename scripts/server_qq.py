@@ -17,10 +17,11 @@ import time
 import zipfile
 from pathlib import Path
 
-VERSION = "1.8.18"
-PREVIOUS = "1.8.17"
+VERSION = "1.8.19"
+PREVIOUS = "1.8.18"
 MANAGED = (
     PREVIOUS,
+    "1.8.17",
     "1.8.16",
     "1.8.15",
     "1.8.14",
@@ -155,7 +156,7 @@ os.umask(0o077)
 d = p.parent / 'backups'
 assert not d.is_symlink()
 d.mkdir(exist_ok=True)
-out = d / 'before-qq-1.8.18.sqlite3'
+out = d / 'before-qq-1.8.19.sqlite3'
 assert not out.is_symlink()
 if not out.exists():
     import tempfile
@@ -742,7 +743,7 @@ class Install:
             "python",
             "-c",
             f"from pathlib import Path; text=Path('/app/app/main.py').read_text(); assert any('version=\"'+v+'\"' in text for v in {SUPPORTED!r})",
-            error="此升级工具仅适用于财宝 1.8.4 至 1.8.18 的原版 Compose 部署",
+            error="此升级工具仅适用于财宝 1.8.4 至 1.8.19 的原版 Compose 部署",
         )
         uid = run(
             "exec",

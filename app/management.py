@@ -200,12 +200,17 @@ async def read_template(tid: int, u=Depends(current)):
 @router.get("/knowledge")
 async def knowledge(
     aid: int | None = None,
+    reply_only: bool = False,
     q: str = "",
     page: int = Query(1, ge=1),
     size: int = Query(40, ge=1, le=200),
     u=Depends(current),
 ):
     stmt = select(Knowledge)
+    if reply_only:
+        stmt = stmt.where(Knowledge.active.is_(True))
+        if aid is None:
+            stmt = stmt.where(Knowledge.account.is_(None))
     if aid is not None:
         stmt = stmt.where(or_(Knowledge.account == aid, Knowledge.account.is_(None)))
     if q:

@@ -131,3 +131,73 @@ def test_inbox_upgrade_and_send_eligibility(admin, acct):
     with DB.begin() as db:
         db.get(Contact, c.id).consent = "unsubscribed"
     assert "退订" in ok(admin.get(path))["blocked"]
+
+
+def test_conversation_preferences_pin_before_paging_and_keep_unread(admin, acct):
+    other = create(admin, qq="77776543", token="private-other-test-qq")
+    base = f"/api/accounts/{acct}"
+    endpoint = base + "/conversations"
+    first = record(acct)
+    group = record(acct, kind="group")
+    second = record(acct, "78001")
+    latest = record(acct, "89001")
+    record(other)
+    prefs = dict(pinned=True, starred=True, muted=True)
+    path = endpoint + "/user/88001"
+    assert ok(admin.put(path + "/preferences", json=prefs)) == prefs
+    assert admin.put(endpoint + "/user/50111/preferences", json=prefs).status_code == 404
+    assert ok(admin.get(path))["flags"] == prefs
+    assert ok(admin.get(base + "/unread")) == dict(count=4, through=latest, last=0, attention=3)
+    assert ok(admin.get(f"/api/accounts/{other}/unread"))["count"] == 1
+    assert "attention" not in ok(admin.get(f"/api/accounts/{other}/unread"))
+    assert [r["last"] for r in ok(admin.get(endpoint + "?size=2"))["items"]] == [first, latest]
+    assert [r["last"] for r in ok(admin.get(endpoint + f"?size=3&before={first}"))["items"]] == [
+        latest,
+        second,
+        group,
+    ]
+    assert [r["last"] for r in ok(admin.get(endpoint + "?starred=true"))["items"]] == [first]
+    assert not ok(admin.get(endpoint + "/group/88001"))["flags"]["muted"]
+    viewer = {"name": "another-reader", "password": TEST_PASSWORD}
+    ok(admin.post("/api/users", json={**viewer, "role": "viewer"}))
+    ok(admin.post("/api/logout"))
+    ok(admin.post("/api/login", json=viewer))
+    assert not any(ok(admin.get(path))["flags"].values())
+    assert "attention" not in ok(admin.get(base + "/unread"))
+    assert not ok(admin.get(endpoint + "?starred=true"))["items"]
+
+
+def test_shared_reply_knowledge_filters_accounts_and_disabled(admin, acct):
+    other = create(admin, qq="77776543", token="private-other-test-qq")
+    for ident, title, active in [
+        (acct, "甲专用", True),
+        (other, "乙专用", True),
+        (None, "通用", True),
+        (None, "停用", False),
+    ]:
+        ok(
+            admin.post(
+                "/api/knowledge",
+                json=dict(account=ident, title=title, content=title, active=active),
+            )
+        )
+    path = "/api/knowledge?reply_only=true"
+    assert [r["title"] for r in ok(admin.get(path))["items"]] == ["通用"]
+    assert {r["title"] for r in ok(admin.get(path + f"&aid={acct}"))["items"]} == {"甲专用", "通用"}
+    assert ok(admin.get("/api/knowledge"))["total"] == 4
+
+
+def test_group_history_only_counts_received_from_this_peer(admin, acct):
+    other = create(admin, qq="77776543", token="private-other-test-qq")
+    record(acct, "81001", kind="group")
+    record(acct, "81001", kind="group", body="又一条消息")
+    record(acct, "81002", kind="group", outgoing=True)
+    record(acct, "81003", kind="user")
+    record(other, "81004", kind="group")
+    with DB.begin() as db:
+        db.add(Contact(account=acct, kind="group", qq="81001", alias="班会", listed=True))
+    path = f"/api/accounts/{acct}/conversations/user/"
+    groups = ok(admin.get(path + "45819/groups"))
+    assert len(groups) == 1 and groups[0]["number"] == "81001"
+    assert groups[0]["name"] == "班会" and groups[0]["listed"] and groups[0]["last"]
+    assert ok(admin.get(path + "12345678/groups")) == []

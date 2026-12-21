@@ -57,7 +57,7 @@ def test_backup_is_consistent_and_not_overwritten(tmp_path, monkeypatch):
             db.execute("insert into t values (2)")
             db.commit()
             exec(code, {})
-        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.18.sqlite3") as db:
+        with sqlite3.connect(tmp_path / "backups/before-qq-1.8.19.sqlite3") as db:
             assert db.execute("select id from t").fetchall() == [(1,)]
     finally:
         os.umask(mask)

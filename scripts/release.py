@@ -33,6 +33,8 @@ FILES = (
     "start.cmd",
     "start-qq.cmd",
     "start-windows.cmd",
+    "start-wechat.cmd",
+    "scripts/wechat-windows.lock.json",
     "start.sh",
     "scripts/qq-entrypoint.sh",
     "scripts/linux-qq/Dockerfile",

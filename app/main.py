@@ -18,6 +18,7 @@ from . import (
     friend_tasks,
     group_batches,
     group_chats,
+    group_import,
     hosted,
     icalingua,
     integrations,
@@ -29,6 +30,9 @@ from . import (
     outreach,
     people,
     submission,
+    wechat,
+    wechat_link,
+    wechat_tasks,
 )
 from .core import Problem, hub, identity, log, reveal, unique_event
 from .db import (
@@ -83,6 +87,7 @@ def recover():
             .values(subtype="uncertain", result="服务中断，结果待核实，请同步名单后在 QQ 核对")
         )
         friend_tasks.recover(db)
+        wechat_tasks.recover(db)
         interrupted = list(db.scalars(select(Run.job_id).filter_by(state="running")))
         if interrupted:
             db.execute(
@@ -146,6 +151,7 @@ async def lifespan(app):
     )
     scheduler.add_job(reminders, "interval", seconds=30, max_instances=1, coalesce=True)
     scheduler.add_job(friend_tasks.tick, "interval", seconds=1, max_instances=1, coalesce=True)
+    scheduler.add_job(wechat_tasks.tick, "interval", seconds=2, max_instances=1, coalesce=True)
     scheduler.add_job(maintenance, "cron", hour=3, minute=10, misfire_grace_time=3600)
     hub.scheduler = scheduler
     scheduler.add_job(icalingua.expire, "interval", seconds=5, max_instances=1)
@@ -156,6 +162,7 @@ async def lifespan(app):
         yield
     finally:
         scheduler.shutdown(wait=False)
+        await wechat_link.shutdown()
         await icalingua.shutdown()
         await napcat_friends.shutdown()
         await napcat.shutdown()
@@ -168,7 +175,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="财宝 QQ 运营中心",
-    version="1.8.18",
+    version="1.8.19",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -266,12 +273,16 @@ for m in (
     friend_tasks,
     group_batches,
     group_chats,
+    group_import,
     integrations,
     jobs,
     management,
     napcat,
     icalingua,
     submission,
+    wechat,
+    wechat_link,
+    wechat_tasks,
 ):
     app.include_router(m.router)
 

@@ -39,6 +39,7 @@ import {
   warn,
   type Row,
 } from '../state'
+import GroupImport from '../components/GroupImport.vue'
 import GroupFriends from '../components/GroupFriends.vue'
 import FriendTasks from '../components/FriendTasks.vue'
 import QQProfileLink from '../components/QQProfileLink.vue'
@@ -46,6 +47,12 @@ import RequestBatch from '../components/RequestBatch.vue'
 import RequestRules from '../components/RequestRules.vue'
 import BatchProgress from '../components/BatchProgress.vue'
 import SubmitRequests from '../components/SubmitRequests.vue'
+const transfer = ref<InstanceType<typeof GroupImport>>()
+function visitImported(id: number) {
+  choose(id)
+  navigate('groups')
+  if (id === aid) void load()
+}
 const submit = ref<InstanceType<typeof SubmitRequests>>()
 const tasks = ref<InstanceType<typeof FriendTasks>>()
 const router = useRouter(),
@@ -541,6 +548,7 @@ function startGroups() {
 function startBulk() {
   const task = Number(route.query.task)
   if (friends.value && Number.isSafeInteger(task) && task > 0) tasks.value?.open(task)
+  if (route.query.start === 'import') transfer.value?.show(undefined, aid)
   if (route.query.start === 'groups') batch.value?.show()
   if (route.query.start === 'friends') members.value?.show(undefined, true)
   if (route.query.start) navigate(tab.value)
@@ -641,6 +649,13 @@ function viewRules() {
           @click="router.push('/accounts?new=1')"
         >
           扫码配对
+        </el-button>
+        <el-button
+          v-if="canWrite && tab === 'groups'"
+          :disabled="busy"
+          @click="transfer?.show(undefined, aid)"
+        >
+          从其他账号导入群聊
         </el-button>
         <el-button v-if="nativeGroups && activeBatch" :icon="ListChecks" @click="submit?.resumeGroups()">
           {{
@@ -1016,6 +1031,14 @@ function viewRules() {
   </el-dialog>
   <GroupFriends v-if="canWrite" ref="members" />
   <FriendTasks v-if="canWrite" ref="tasks" @finished="submitted" />
+  <GroupImport
+    v-if="canWrite"
+    ref="transfer"
+    channel="qq"
+    :accounts="state.accounts"
+    @visit="visitImported"
+    @saved="load"
+  />
   <RequestBatch v-if="canWrite" ref="batch" @saved="load" @finished="submitted" />
   <SubmitRequests v-if="canWrite" ref="submit" @finished="submitted" />
   <BatchProgress ref="progress" />

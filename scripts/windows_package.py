@@ -190,6 +190,7 @@ def build(cache: Path):
                         raise ValueError("Unexpected runtime file " + file.name)
                     add(file.relative_to(directory.parent).as_posix(), file.read_bytes())
             add("启动财宝.cmd", z.read(NAME + "/start-windows.cmd"))
+            add("启动微信助手.cmd", z.read(NAME + "/start-wechat.cmd"))
             add(
                 "启动财宝-Icalingua++.cmd",
                 b'@echo off\r\n"%~dp0start-windows.cmd" --icalingua\r\n',

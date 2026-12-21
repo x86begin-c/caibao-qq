@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import ChatFlags, { type ChatFlag } from './ChatFlags.vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowDown,
@@ -36,6 +37,7 @@ import {
   type Row,
 } from '../state'
 import { sendManual } from '../manualMessage'
+import ReplyLibrary from './ReplyLibrary.vue'
 import ImageInput from './ImageInput.vue'
 
 const props = defineProps<{
@@ -50,6 +52,7 @@ const aid = state.aid
 const uid = state.user?.id
 const path = base(aid) + '/conversations/' + kind + '/' + target
 type Meta = {
+  flags: Record<ChatFlag, boolean>
   name: string
   blocked: string
   consent: string
@@ -59,6 +62,21 @@ type Meta = {
   read_through: number
 }
 const meta = ref<Meta>()
+const savingFlag = ref(false)
+async function flag(key: ChatFlag) {
+  if (!meta.value || !alive() || savingFlag.value) return
+  savingFlag.value = true
+  try {
+    const prefs = { ...meta.value.flags, [key]: !meta.value.flags[key] }
+    const value = await api(path + '/preferences', 'PUT', prefs)
+    if (!alive()) return
+    meta.value.flags = value
+    emit('change')
+    void refreshUnread()
+  } finally {
+    savingFlag.value = false
+  }
+}
 const history = ref<Row[]>([])
 const loading = ref(false),
   busy = ref(false),
@@ -238,6 +256,25 @@ function openContact() {
   const path = kind === 'group' ? '/groups' : meta.value?.listed ? '/friends' : '/crm'
   router.push({ path, query: { q: target } })
 }
+const groupList = ref<Row[]>([])
+const showingGroups = ref(false)
+const groupSearch = ref('')
+const groupMatches = computed(() =>
+  groupList.value.filter((g) =>
+    (g.name + ' ' + g.number).toLowerCase().includes(groupSearch.value.trim().toLowerCase()),
+  ),
+)
+async function showGroups() {
+  const data = await api<Row[]>(path + '/groups')
+  if (!alive()) return
+  groupSearch.value = ''
+  groupList.value = data
+  showingGroups.value = true
+}
+function openGroup(number: string) {
+  showingGroups.value = false
+  router.push({ path: '/messages', query: { talk: 'group/' + number, aid } })
+}
 function showFeed() {
   router.push({ path: '/messages', query: { kind, target } })
 }
@@ -263,6 +300,14 @@ function shortcut(event: KeyboardEvent) {
         </button>
       </div>
       <Badge v-if="meta" :value="meta.consent" :label="consents[meta.consent]" />
+      <ChatFlags
+        v-if="meta?.flags"
+        :value="meta.flags"
+        :busy="savingFlag"
+        :groups="kind === 'user'"
+        @groups="showGroups"
+        @change="flag"
+      />
       <button class="icon-btn" aria-label="查看会话流水" title="查看会话流水" @click="showFeed">
         <History />
       </button>
@@ -277,6 +322,24 @@ function shortcut(event: KeyboardEvent) {
         <span>标为已读</span>
       </button>
     </header>
+    <el-dialog v-model="showingGroups" title="同群记录" width="500px" append-to-body>
+      <div class="stack">
+        <div class="note">
+          根据当前账号保存的群消息，列出对方曾发言的群。对方目前是否仍在群内，请以 QQ 群成员列表为准。
+        </div>
+        <el-input v-if="groupList.length" v-model="groupSearch" clearable placeholder="搜索群名或群号" />
+        <div v-if="groupMatches.length" class="common-list">
+          <button v-for="g in groupMatches" :key="g.number" class="between" @click="openGroup(g.number)">
+            <span class="column">
+              <strong>{{ g.name }} · {{ g.number }}</strong>
+              <small>最近发言 {{ fmt(g.last) }}{{ g.listed ? '' : ' · 当前群列表未收录' }}</small>
+            </span>
+            <ArrowUpRight :size="16" />
+          </button>
+        </div>
+        <p v-else class="hint">当前没有匹配的同群记录。</p>
+      </div>
+    </el-dialog>
     <div class="transcript">
       <div class="chat-scroll" ref="tail" @scroll="scroll" tabindex="0" aria-label="聊天记录">
         <button v-if="more" class="earlier text-link" :disabled="loading" @click="load(true)">
@@ -365,6 +428,12 @@ function shortcut(event: KeyboardEvent) {
             <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </div>
+        <ReplyLibrary
+          v-model="draft.body"
+          :limit="4000"
+          :aid="aid"
+          :disabled="busy || applying || paused"
+        />
         <ImageInput :key="kind + target" compact v-model="draft.image" />
         <button class="text-link contact" @click="openContact">
           <ShieldCheck :size="15" />
@@ -397,6 +466,25 @@ function shortcut(event: KeyboardEvent) {
   </section>
 </template>
 <style scoped>
+.common-list {
+  overflow: auto;
+  max-height: 45vh;
+}
+.common-list button {
+  width: 100%;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.common-list small {
+  color: var(--muted);
+}
+.common-list button:hover {
+  color: var(--primary);
+  background: var(--fog);
+}
 .room {
   display: flex;
   flex-direction: column;

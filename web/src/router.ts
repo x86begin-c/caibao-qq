@@ -16,6 +16,7 @@ import {
   ScrollText,
   Settings2,
   UserRoundCog,
+  MessageCircle as WeChatIcon,
 } from 'lucide-vue-next'
 const dash = () => import('./pages/Dashboard.vue')
 const people = () => import('./pages/People.vue')
@@ -32,6 +33,13 @@ export const sections = [
         label: 'QQ 账号管理',
         icon: UserRoundCog,
         component: () => import('./pages/Accounts.vue'),
+      },
+      {
+        path: '/wechat',
+        label: '微信工作台',
+        icon: WeChatIcon,
+        admin: true,
+        component: () => import('./pages/WeChat.vue'),
       },
       { path: '/friends', label: '好友管理', icon: ContactRound, component: people },
       { path: '/groups', label: '群组管理', icon: Users, component: people },

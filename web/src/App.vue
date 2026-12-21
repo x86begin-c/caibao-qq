@@ -80,7 +80,10 @@ watch(
 )
 onMounted(() => desktop.addEventListener('change', viewport))
 onUnmounted(() => desktop.removeEventListener('change', viewport))
-const unread = computed(() => ((state.unread?.count || 0) > 99 ? '99+' : state.unread?.count))
+const unread = computed(() => {
+  const count = state.unread?.attention ?? state.unread?.count ?? 0
+  return count > 99 ? '99+' : count
+})
 const favorites = [
   { path: '/', icon: LayoutDashboard, label: '概览' },
   { path: '/friends', icon: ContactRound, label: '好友' },
@@ -231,7 +234,8 @@ onMounted(start)
         </div>
         <div class="row top-actions">
           <QuickFind ref="quickFind" />
-          <AccountPicker />
+          <AccountPicker v-if="route.path !== '/wechat'" />
+          <router-link v-else class="text-link" to="/accounts">返回 QQ</router-link>
           <Appearance />
           <FeedbackGroup @open="promo?.dismissFloating()" />
           <button
@@ -281,7 +285,9 @@ onMounted(start)
         <router-view v-else v-slot="{ Component }">
           <component
             :is="Component"
-            :key="route.path === '/accounts' ? 'accounts' : route.path + '-' + state.aid"
+            :key="
+              ['/accounts', '/wechat'].includes(route.path) ? route.path : route.path + '-' + state.aid
+            "
           />
         </router-view>
       </main>

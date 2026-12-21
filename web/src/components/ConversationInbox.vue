@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Search, MessagesSquare, UsersRound, RefreshCw, ChevronDown } from 'lucide-vue-next'
+import {
+  BellOff,
+  Pin,
+  Star,
+  Search,
+  MessagesSquare,
+  UsersRound,
+  RefreshCw,
+  ChevronDown,
+} from 'lucide-vue-next'
 import { api, base, query, listen, state, fmt, stamp } from '../state'
 import { dayString } from '../reports'
 import ConversationRoom from './ConversationRoom.vue'
@@ -9,6 +18,9 @@ import ConversationRoom from './ConversationRoom.vue'
 type Channel = { kind: 'group' | 'user'; target: string }
 type Preview = Channel & {
   name: string
+  pinned: boolean
+  starred: boolean
+  muted: boolean
   unread: number
   last: number
   created: number
@@ -105,6 +117,7 @@ async function load(append = false) {
           query({
             q: term.value,
             kind,
+            starred: filter.value === '星标' || undefined,
             unread: filter.value === '未读' || undefined,
             before: cursor,
             size: Math.min(100, needed - items.length),
@@ -178,7 +191,7 @@ watch([term, filter], () => {
         />
         <div role="group" aria-label="会话分类" class="thread-filters">
           <button
-            v-for="item in ['全部', '私聊', '群聊', '未读']"
+            v-for="item in ['全部', '私聊', '群聊', '未读', '星标']"
             :key="item"
             :aria-pressed="filter === item"
             @click="filter = item"
@@ -206,6 +219,15 @@ watch([term, filter], () => {
           <span class="thread-info">
             <span class="between">
               <b class="clamp">
+                <Pin v-if="t.pinned" :size="13" class="pin-flag" aria-label="已置顶" />
+                <Star
+                  v-if="t.starred"
+                  :size="13"
+                  class="star-flag"
+                  aria-label="已星标"
+                  fill="currentColor"
+                />
+                <BellOff v-if="t.muted" :size="13" aria-label="已免打扰" />
                 <UsersRound v-if="t.kind === 'group'" :size="14" />
                 {{ t.name }}
               </b>
@@ -217,7 +239,9 @@ watch([term, filter], () => {
                 {{ drafts[keyOf(t)]?.body || '[图片]' }}
               </span>
               <span v-else class="clamp preview">{{ preview(t) }}</span>
-              <b v-if="t.unread" class="count">{{ t.unread > 99 ? '99+' : t.unread }}</b>
+              <b v-if="t.unread" class="count" :class="{ silent: t.muted }">
+                {{ t.unread > 99 ? '99+' : t.unread }}
+              </b>
             </span>
           </span>
         </button>
@@ -254,6 +278,16 @@ watch([term, filter], () => {
   </div>
 </template>
 <style scoped>
+.pin-flag {
+  color: var(--primary);
+}
+.star-flag {
+  color: #cb8600;
+}
+.count.silent {
+  background: var(--muted);
+}
+
 .conversations {
   display: grid;
   grid-template-columns: clamp(277px, 23vw, 365px) minmax(0, 1fr);
@@ -280,7 +314,7 @@ watch([term, filter], () => {
 .thread-filters {
   margin-top: 12px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 5px;
 }
 .thread-filters button {

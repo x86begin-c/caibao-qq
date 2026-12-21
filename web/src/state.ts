@@ -25,7 +25,7 @@ export const state = reactive({
   accounts: [] as Row[],
   aid: Number(localStorage.aid) || 0,
   pending: 0,
-  unread: null as { count: number; through: number; last: number } | null,
+  unread: null as { count: number; through: number; last: number; attention?: number } | null,
   drawer: '',
   ticketKind: '',
   confirmation: '',

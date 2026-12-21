@@ -212,7 +212,8 @@ try {
   const pages = [
     ...(await page.locator('.sidebar nav a').evaluateAll((a) => a.map((x) => x.getAttribute('href')))),
   ]
-  assert.equal(pages.length, 16)
+  assert.equal(pages.length, 17)
+  assert.ok(pages.includes('#/wechat'))
   assert.ok(pages.includes('#/requests'))
   await nav('运营概览')
   await page.locator('.plot > svg').waitFor()
@@ -251,7 +252,7 @@ try {
   await page.locator('.enter').click()
   await page.locator('.workspace').waitFor()
   assert.deepEqual(errors, [])
-  console.log('16 个页面、明暗主题、移动端布局、退出与重新登录通过')
+  console.log('17 个页面、明暗主题、移动端布局、退出与重新登录通过')
 } catch (e) {
   if (page) {
     console.error('Browser: ', page.url(), errors)
